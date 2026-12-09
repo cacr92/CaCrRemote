@@ -21,3 +21,4 @@ png = "0.17"
 flate2 = "1"
 argon2 = "0.5"
 crossdesk-minirtc-sys = { path = "../crossdesk-minirtc-sys" }
+openssl = "0.10"

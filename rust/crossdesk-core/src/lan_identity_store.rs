@@ -56,6 +56,12 @@ pub struct LanIdentity {
 }
 
 impl LanIdentity {
+    /// Loads with the bundled OpenSSL certificate implementation.
+    pub fn open(directory: impl Into<PathBuf>) -> Result<Self, String> {
+        let mut files = crate::lan_certificate::OpenSslIdentityFiles;
+        Self::load(directory, &mut files)
+    }
+
     pub fn load(
         directory: impl Into<PathBuf>,
         files: &mut dyn IdentityFiles,
