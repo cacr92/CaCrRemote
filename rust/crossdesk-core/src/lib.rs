@@ -15,6 +15,7 @@ pub mod desktop_automation;
 pub mod device_login;
 pub mod device_presence;
 pub mod gui_state;
+pub mod history_record;
 pub mod host_session;
 pub mod hpke;
 pub mod identity_cache;
