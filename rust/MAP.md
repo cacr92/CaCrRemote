@@ -24,7 +24,7 @@
 | # | 单元 | 目标 | 状态 | 验证 |
 | ---: | --- | --- | --- | --- |
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
-| 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2g、2i 已 gate；2h、2j、2k 待迁移 |
+| 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2i 已 gate；2j、2k 待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
@@ -66,7 +66,7 @@
 | 2e | `mobile_cursor_presentation.h` | `cursor_presentation.rs` | gated | 单测 + `DisplayScale` 差分（PNG 解码待单元 8） |
 | 2f | `mobile_game_input.h` | `game_input.rs` | gated | 差分：事件序列的输出动作逐字节一致 |
 | 2g | `file_transfer_core.h` | `file_transfer_core.rs` | gated | 单测 14 项 + 20 条脚本化差分 + 随机 fuzz |
-| 2h | `file_browser.h/.cpp`、`controller_files.cpp` | 待定 | todo | 文件系统 + JSON |
+| 2h | `file_browser.h/.cpp`、`controller_files.cpp` | `file_browser.rs`、`controller_files.rs` | gated | 目录/分页/目标路径 + 控制器命令差分；线程语义由单测覆盖（ADR-009） |
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
 | 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | 待定 | todo | MiniRTC/平台，随单元 6/8/9 |
 | 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | 待定 | todo | MiniRTC/LAN，随单元 9 |

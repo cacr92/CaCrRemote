@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 50 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 57 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -27,18 +27,23 @@ rust/difftest/fuzz.py --seed 1 --count 4000
 oracle 的编译命令与仓库一致：
 
 ```sh
-clang++ -std=c++17 -O1 -ffp-contract=off \
+clang++ -std=c++20 -O1 -ffp-contract=off \
   -I libs/wire/include -I libs/controller/include -I libs/terminal/include \
   -I deps/submodules/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
   libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
   libs/controller/src/mobile_game_layout.cpp \
   libs/controller/src/mobile_device_trust.cpp \
+  libs/controller/src/controller_files.cpp \
   libs/terminal/src/terminal_metrics.cpp libs/terminal/src/terminal_status.cpp \
   libs/terminal/src/terminal_renderer.cpp libs/terminal/src/sixel_renderer.cpp \
-  libs/terminal/src/input.cpp -lz \
+  libs/terminal/src/input.cpp -lz -pthread \
   $(pkg-config --cflags --libs openssl) -o oracle
 ```
+
+`file_browser.cpp` 使用 C++20；oracle 在 `cpp/main.cpp` 里直接 `#include` 该文件，以便测试
+其文件内匿名命名空间的 `Page`/`ParseCursor`/`Text`/`Destination`/`WireDirectory`；
+`controller_files.cpp` 链接同一份 `FileBrowser` 符号。
 
 `-ffp-contract=off` 让 oracle 与 Rust 都按严格 IEEE 双精度计算。C++ 正式构建默认
 允许 FMA 收缩，面积重采样在个别像素上可能相差 1 个 RGB 级，属量化噪声。
@@ -106,6 +111,13 @@ Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头
 | `kitty_ack` | `hex`（应答） | `parsed`、`image_id`、`ok` |
 | `kitty_reply` | `hex`（应答） | `reply`（bool） |
 | `term_input` | `steps[]`(hex)、`grid`?、`viewport{...}`、`width`、`height`、`seed`、`init{control,command_mode,native,zoom,center_x,center_y}`、`pointer_ok`?、`text_ok`? | `events[]`、`exit`、`control`、`native`、`command_mode`、`error`、`zoom`/`center_x`/`center_y`（位模式）、计数器、`kitty_ack` |
+| `fb_directory` | `path`（`@fixture` 指向测试目录；`@roots` 列出根） | `out`（目录 JSON） |
+| `fb_page` | `listing{path,parent,entries[]}`、`offset`、`snapshot` | `out`（分页 JSON）或 `error` |
+| `fb_cursor` | `cursor` | `token`、`offset` 或 `error` |
+| `fb_text` | `value{}`、`key` | `text` 或 `error` |
+| `fb_wire` | `relative`、`windows` | `out` 或 `error` |
+| `fb_destination` | `root`（`@dest`）、`relative`、`separator`（47/92/0） | `path`（相对 root）或 `error` |
+| `cf_command` | `commands[]`（控制器请求序列） | `results[]{out}` / `{error}` |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。
@@ -141,7 +153,11 @@ Rust 的 `String`/枚举无法表示 C++ 的某些未定义或非法状态。以
    字符中间时，C++ 的 `strncpy` 产生非法 UTF-8，`dump()` 抛异常（整行变成
    `{"error":"[json.exception.type_error.316] ..."}`）；Rust 回退到字符边界并正常输出。
    `host_name`（63 字节）同理，但仅当截断点切断多字节字符时。
-6. **游戏布局的畸形 `saved`**：C++ 只捕获 `json::exception`；Rust 的 `serde_json` 同样
+6. **`ControllerFiles::Command` 的畸形请求**：缺少字段或字段类型错误时，C++ 抛出
+   nlohmann 的 `out_of_range`/`type_error`（消息含 `[json.exception...]` 前缀），Rust
+   统一返回 `INVALID_ARGUMENT`；不存在的目录在 `download` 的 `canonical` 中也只保证
+   “报错”，不保证平台错误文本。语料只覆盖两边的稳定错误码。
+7. **游戏布局的畸形 `saved`**：C++ 只捕获 `json::exception`；Rust 的 `serde_json` 同样
    拒绝非法 JSON 与孤立代理项，两者都会回退到默认 WASD 布局，输出一致。损坏到无法
    解析的 `saved` 在两边都回退；类型错误的 `saved`（如数字）在两边都返回空串。
 

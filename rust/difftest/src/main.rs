@@ -7,8 +7,13 @@
 use std::io::{self, BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
+use crossdesk_controller::controller_files::ControllerFiles;
 use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
 use crossdesk_controller::device_trust::DeviceTrustIdentity;
+use crossdesk_controller::file_browser::{
+    destination as fb_destination, directory as fb_directory_fn, page as fb_page,
+    parse_cursor as fb_parse_cursor, text as fb_text, wire_directory as fb_wire_directory,
+};
 use crossdesk_controller::file_transfer_core::{
     Options as TransferOptions, ReceiveState as TransferReceiveState, Session as TransferSession,
 };
@@ -861,6 +866,21 @@ fn build_action(spec: &Value) -> RemoteAction {
     action
 }
 
+fn fixture_path(value: &str) -> String {
+    if value != "@fixture" && value != "@dest" {
+        return value.to_string();
+    }
+    let base = std::env::var("DIFFTEST_FIXTURE").unwrap_or_default();
+    if value == "@fixture" {
+        base
+    } else {
+        std::path::Path::new(&base)
+            .parent()
+            .map(|parent| parent.join("dest").to_string_lossy().into_owned())
+            .unwrap_or(base)
+    }
+}
+
 fn handle(command: &Value) -> Value {
     let null = Value::Null;
     let op = command.get("op").and_then(Value::as_str).unwrap_or("");
@@ -1691,6 +1711,78 @@ fn handle(command: &Value) -> Value {
                 "mouse_send_failures": input.mouse_send_failures,
                 "kitty_ack": kitty_ack,
             })
+        }
+        "fb_directory" => {
+            let path = fixture_path(&value_string(command, "path"));
+            json!({ "out": fb_directory_fn(&path, None) })
+        }
+        "fb_page" => {
+            let listing = command.get("listing").cloned().unwrap_or(Value::Null);
+            let offset = value_u64(command, "offset", 0) as usize;
+            let snapshot = value_string(command, "snapshot");
+            match fb_page(&listing, offset, &snapshot) {
+                Ok(page) => json!({ "out": page }),
+                Err(error) => json!({ "error": error }),
+            }
+        }
+        "fb_cursor" => match fb_parse_cursor(&value_string(command, "cursor")) {
+            Ok((token, offset)) => json!({ "token": token, "offset": offset }),
+            Err(error) => json!({ "error": error }),
+        },
+        "fb_text" => {
+            let value = command.get("value").cloned().unwrap_or(Value::Null);
+            let key = value_string(command, "key");
+            match fb_text(&value, &key) {
+                Ok(text) => json!({ "text": text }),
+                Err(error) => json!({ "error": error }),
+            }
+        }
+        "fb_wire" => {
+            let relative = std::path::PathBuf::from(value_string(command, "relative"));
+            match fb_wire_directory(&relative, value_bool(command, "windows", false)) {
+                Ok(out) => json!({ "out": out }),
+                Err(error) => json!({ "error": error }),
+            }
+        }
+        "fb_destination" => {
+            let root = std::path::PathBuf::from(fixture_path(&value_string(command, "root")));
+            let _ = std::fs::remove_dir_all(&root);
+            if std::fs::create_dir_all(&root).is_err() {
+                json!({ "error": "directory_not_writable" })
+            } else {
+                let separator = match value_i64(command, "separator", 47) {
+                    92 => '\\',
+                    0 => '\0',
+                    _ => '/',
+                };
+                match fb_destination(&root, &value_string(command, "relative"), separator) {
+                    Ok(created) => {
+                        let relative = if created == root {
+                            ".".to_string()
+                        } else {
+                            created
+                                .strip_prefix(&root)
+                                .map(|path| path.to_string_lossy().into_owned())
+                                .unwrap_or_default()
+                        };
+                        json!({ "path": relative })
+                    }
+                    Err(error) => json!({ "error": error }),
+                }
+            }
+        }
+        "cf_command" => {
+            let files = ControllerFiles::new(std::sync::Arc::new(|_, _| true));
+            let mut results = Vec::new();
+            if let Some(commands) = command.get("commands").and_then(Value::as_array) {
+                for item in commands {
+                    match files.command(item) {
+                        Ok(out) => results.push(json!({ "out": out })),
+                        Err(error) => results.push(json!({ "error": error })),
+                    }
+                }
+            }
+            json!({ "results": results })
         }
         "kitty_shared" => {
             match kitty_shared_upload(

@@ -23,6 +23,11 @@
 #include <remote_cursor_presentation.h>
 #include <web_clipboard_protocol.h>
 
+// Compiled in so the oracle can reach FileBrowser's file-local helpers; the
+// exported FileBrowser symbols are shared with controller_files.cpp.
+#include "../../../libs/controller/src/file_browser.cpp"
+#include <controller_files.h>
+
 #include <nlohmann/json.hpp>
 #include <zlib.h>
 
@@ -61,6 +66,16 @@ using crossdesk::RemoteAction;
 using json = nlohmann::json;
 
 namespace {
+
+namespace fs = std::filesystem;
+
+std::string FixturePath(const std::string& value) {
+  if (value != "@fixture" && value != "@dest") return value;
+  const char* fixture = std::getenv("DIFFTEST_FIXTURE");
+  const fs::path base = fixture ? fs::path(fixture) : fs::path();
+  if (value == "@fixture") return base.string();
+  return (base.parent_path() / "dest").string();
+}
 
 std::vector<std::string> g_input_events;
 bool g_pointer_ok = true;
@@ -1265,6 +1280,73 @@ json Handle(const json& command) {
         out["tail"] = ToHex(tail.data(), tail.size());
       }
     }
+  } else if (op == "fb_directory") {
+    out["out"] = crossdesk::FileBrowser::Directory(
+        FixturePath(command.value("path", std::string{})));
+  } else if (op == "fb_page") {
+    try {
+      out["out"] = crossdesk::Page(command.at("listing"),
+                                   command.value("offset", size_t{}),
+                                   command.value("snapshot", std::string{}));
+    } catch (const std::exception& error) {
+      out["error"] = error.what();
+    }
+  } else if (op == "fb_cursor") {
+    try {
+      const auto [token, offset] = crossdesk::ParseCursor(
+          command.value("cursor", std::string{}));
+      out["token"] = token;
+      out["offset"] = offset;
+    } catch (const std::exception& error) {
+      out["error"] = error.what();
+    }
+  } else if (op == "fb_text") {
+    try {
+      out["text"] = crossdesk::Text(
+          command.contains("value") ? command["value"] : json(),
+          command.value("key", std::string{}).c_str());
+    } catch (const std::exception& error) {
+      out["error"] = error.what();
+    }
+  } else if (op == "fb_wire") {
+    try {
+      out["out"] = crossdesk::WireDirectory(
+          fs::u8path(command.value("relative", std::string{})),
+          command.value("windows", false));
+    } catch (const std::exception& error) {
+      out["error"] = error.what();
+    }
+  } else if (op == "fb_destination") {
+    const auto root = fs::u8path(FixturePath(command.value("root", std::string{})));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    if (ec) {
+      out["error"] = "directory_not_writable";
+    } else {
+      try {
+        auto created = crossdesk::Destination(
+            root, command.value("relative", std::string{}),
+            static_cast<char>(command.value("separator", 47)));
+        out["path"] = crossdesk::Utf8(created.lexically_relative(root));
+      } catch (const std::exception& error) {
+        out["error"] = error.what();
+      }
+    }
+  } else if (op == "cf_command") {
+    crossdesk::ControllerFiles files(
+        [](const char*, const std::string&) { return true; });
+    json results = json::array();
+    for (const auto& item : command.value("commands", json::array())) {
+      json entry;
+      try {
+        entry["out"] = files.Command(item);
+      } catch (const std::exception& error) {
+        entry["error"] = error.what();
+      }
+      results.push_back(std::move(entry));
+    }
+    out["results"] = std::move(results);
   } else {
     out["error"] = "unknown op";
   }

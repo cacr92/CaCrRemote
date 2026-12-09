@@ -717,6 +717,42 @@ def rnd_term_input(rng):
     return command
 
 
+def rnd_cursor(rng):
+    alphabet = "ab01:_-+./"
+    return "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 70)))
+
+
+def rnd_text_value(rng):
+    kind = rng.randrange(5)
+    if kind == 0:
+        return rng.choice([1, 0, -1, 1.5, True, False, None])
+    if kind == 1:
+        return [rnd_ascii(rng, 4) for _ in range(rng.randrange(3))]
+    if kind == 2:
+        return {"x": rnd_ascii(rng, 4)}
+    if kind == 3:
+        return "x" * rng.choice([0, 1, 100, 4095, 4096, 4097])
+    return "".join(rng.choice("ab\x00字 ") for _ in range(rng.randrange(8)))
+
+
+def rnd_relative(rng):
+    alphabet = "ab/\\._-"
+    return "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 12)))
+
+
+def rnd_fb_page(rng):
+    count = rng.randrange(0, 24)
+    entries = [
+        {"name": rnd_ascii(rng, 12), "directory": maybe(rng), "size": rng.randrange(1 << 20),
+         "modified": "", "modified_ms": None, "link": maybe(rng)}
+        for _ in range(count)
+    ]
+    return {"op": "fb_page",
+            "listing": {"path": "/p", "parent": "/", "entries": entries},
+            "offset": rng.choice([0, 1, count, count + 1, count + 5]),
+            "snapshot": rng.choice(["", "s", "tok", "x" * 65])}
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -736,7 +772,9 @@ def rnd_command(rng):
          "term_render", "term_render", "term_render",
          "term_sixel", "term_sixel", "sixel_reply",
          "kitty", "kitty", "kitty_ack",
-         "term_input", "term_input", "term_input"]
+         "term_input", "term_input", "term_input",
+         "fb_cursor", "fb_cursor", "fb_text", "fb_text", "fb_wire",
+         "fb_page", "fb_page", "fb_page"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -786,6 +824,14 @@ def rnd_command(rng):
         return rnd_kitty_ack(rng)
     if op == "term_input":
         return rnd_term_input(rng)
+    if op == "fb_cursor":
+        return {"op": op, "cursor": rnd_cursor(rng)}
+    if op == "fb_text":
+        return {"op": op, "key": "a", "value": {"a": rnd_text_value(rng)}}
+    if op == "fb_wire":
+        return {"op": op, "relative": rnd_relative(rng), "windows": maybe(rng)}
+    if op == "fb_page":
+        return rnd_fb_page(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

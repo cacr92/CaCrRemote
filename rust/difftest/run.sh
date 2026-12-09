@@ -42,8 +42,10 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/terminal_status.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/terminal_renderer.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/sixel_renderer.cpp" -nt "$oracle" ] ||
-  [ "$repo/libs/terminal/src/input.cpp" -nt "$oracle" ]; then
-  "$cxx" -std=c++17 -O1 -ffp-contract=off -I "$repo/libs/wire/include" \
+  [ "$repo/libs/terminal/src/input.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/controller/src/controller_files.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/controller/src/file_browser.cpp" -nt "$oracle" ]; then
+  "$cxx" -std=c++20 -O1 -ffp-contract=off -I "$repo/libs/wire/include" \
     -I "$repo/libs/controller/include" -I "$repo/libs/terminal/include" \
     -I "$repo/deps/submodules/minirtc/src/api" \
     -I "$deps" \
@@ -57,7 +59,8 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
     "$repo/libs/terminal/src/terminal_status.cpp" \
     "$repo/libs/terminal/src/terminal_renderer.cpp" \
     "$repo/libs/terminal/src/sixel_renderer.cpp" \
-    "$repo/libs/terminal/src/input.cpp" -lz \
+    "$repo/libs/terminal/src/input.cpp" \
+    "$repo/libs/controller/src/controller_files.cpp" -lz -pthread \
     $openssl_flags \
     -o "$oracle"
 fi
@@ -65,6 +68,17 @@ fi
 cargo build --release --quiet --manifest-path "$here/Cargo.toml"
 twin="$here/target/release/difftest"
 corpus="$here/corpus/wire.jsonl"
+
+fixture="$build/fixture"
+rm -rf "$fixture"
+mkdir -p "$fixture/sub"
+printf 'hello' >"$fixture/a.txt"
+printf 'bee' >"$fixture/B.txt"
+printf 'binary' >"$fixture/sub/c.bin"
+printf 'hidden' >"$fixture/.crossdesk-hidden"
+ln -s a.txt "$fixture/link"
+touch -t 202401020304.05 "$fixture/sub/c.bin" "$fixture/a.txt" "$fixture/B.txt" "$fixture/sub"
+export DIFFTEST_FIXTURE="$fixture"
 
 "$oracle" <"$corpus" >"$build/oracle.out"
 "$twin" <"$corpus" >"$build/rust.out"

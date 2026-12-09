@@ -176,3 +176,41 @@ zlib-rs 与系统 zlib 对同一输入的压缩字节**不保证相同**（实�
 **后果**：输入逻辑与网络会话解耦，可移植到 Tauri 前端事件循环。依赖墙钟的
 80 ms 单独 ESC 超时不进入差分（只由 Rust 单测覆盖）；正式运行时仍按 80 ms
 合键。
+
+## ADR-009 文件浏览与控制器文件会话：线程、时间与错误文本
+
+**状态**：已接受（2026-12-09）
+
+**背景**：`file_browser.cpp` 用一条 worker 线程串行化文件系统操作，并通过
+`generation` 丢弃断线后的旧任务；`controller_files.cpp` 在其上组合
+`file_transfer_core` 与会话状态。两者都使用 C++20（`std::u8string`、
+`requires`、`std::erase_if`、`std::string::starts_with`），并依赖本地时区
+格式化目录时间。
+
+**决策**：
+- Rust 用 `std::thread` + `Mutex`/`Condvar` 复刻同一条 worker 与
+  `VecDeque` 任务队列；`generation`、pending 12 s 超时、目录快照 30 s
+  过期与 16 个/peer 上限逐项保留。任务 panic 被 `catch_unwind` 吞掉，与
+  C++ `catch (...)` 一致。
+- 本地时间格式化使用 `chrono` 的 `Local`（不新增 C 绑定）；`modified_ms`
+  仍是 `SystemTime` 相对 epoch 的毫秒数。
+- 差分 oracle 以 `-std=c++20` 编译。`file_browser.cpp` 的 `Page`/
+  `ParseCursor`/`Text`/`Destination`/`WireDirectory` 位于匿名命名空间，
+  oracle 直接 `#include` 该 `.cpp` 以取得它们；`controller_files.cpp` 链接
+  同一份 `FileBrowser` 符号。
+- `controller_files::command` 返回 `Result<Json, String>`：C++ 的
+  `std::invalid_argument("INVALID_ARGUMENT")` 等稳定错误码逐字保留；
+  nlohmann 对缺字段/类型错误的 `out_of_range`/`type_error` 文本，
+  以及 `fs::canonical` 的平台错误文本，不逐字复刻，统一为
+  `INVALID_ARGUMENT` 或系统错误字符串。
+
+**验证**：固定语料新增 52 条：目录（含固定 mtime 的 fixture、符号链接、
+隐藏文件、根列表）、分页（512 条/45000 字节上限、截断与游标、超大条目）、
+游标、路径文本校验、目标路径（分隔符 47/92/0、`..`、绝对路径、Windows
+盘符）、以及两段 `ControllerFiles::Command` 序列（校验、列表生命周期、
+上传/冲突/取消）。随机 fuzz 覆盖游标、文本、wire 路径与分页，四个 seed
+全部逐字节一致。线程与超时路径由 Rust 单测覆盖。
+
+**后果**：worker 的时序不进入差分（与 C++ 一样依赖调度）；Rust 侧
+`Utf8` 用 `to_string_lossy`，Unix 上非法 UTF-8 文件名会被替换字符代替，
+C++ 会原样输出字节，差异仅在非法文件名出现时。
