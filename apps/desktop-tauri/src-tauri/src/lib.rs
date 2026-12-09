@@ -547,6 +547,28 @@ fn session_select_display(state: tauri::State<'_, AppState>, index: i32) -> Resu
 }
 
 #[tauri::command]
+fn session_resolution(
+    state: tauri::State<'_, AppState>,
+    display: i32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    state.session.change_resolution(display, width, height)
+}
+
+#[tauri::command]
+fn session_video_settings(
+    state: tauri::State<'_, AppState>,
+    quality: i32,
+    frame_rate: i32,
+    preference: i32,
+) -> Result<(), String> {
+    state
+        .session
+        .change_video_settings(quality, frame_rate, preference)
+}
+
+#[tauri::command]
 fn session_file_browser(
     state: tauri::State<'_, AppState>,
     request: Value,
@@ -1015,6 +1037,8 @@ pub fn run() {
             session_text,
             session_set_preview,
             session_select_display,
+            session_resolution,
+            session_video_settings,
             session_file_browser,
             session_clipboard,
             start_host,

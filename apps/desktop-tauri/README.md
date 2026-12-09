@@ -37,7 +37,10 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   `identity.json` is read from the trusted-devices directory.
 - The connect panel logs in as a controller (`cli` identity), joins a remote
   device ID and runs `crossdesk_controller::ControllerSession`: capability
-  exchange, preview subscription, clipboard and input acknowledgements.
+  exchange, preview subscription, clipboard and input acknowledgements, plus
+  live video quality/frame-rate/policy and per-display mode changes when the
+  host advertises them. Confirmed preferences are stored per device in
+  `remote_display_resolutions.json` next to the cache directory.
 - Decoded NV12 frames are converted to RGBA in Rust and streamed to the
   webview through a Tauri channel; the canvas renders them directly.
 - Pointer, wheel and keyboard events on the canvas are sent to the remote host
@@ -57,8 +60,8 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   device presence, and requests the macOS screen lock after the last controller
   leaves (`DisconnectLockPolicy` + `SACLockScreenImmediate`).
 - The window shows recent connections with previews and presence, a session
-  panel with display selection and a remote file browser, and an About page
-  that exports a bounded diagnostic ZIP.
+  panel with display selection, remote resolution and video settings, and a
+  remote file browser, and an About page that exports a bounded diagnostic ZIP.
 - Saving settings applies the macOS login item; the app starts hosting when an
   identity exists and shows a tray icon (show, settings, quit), hiding the
   window instead of exiting.

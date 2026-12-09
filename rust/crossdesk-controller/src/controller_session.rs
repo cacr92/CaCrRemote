@@ -17,15 +17,19 @@ use std::time::{Duration, Instant};
 
 use crossdesk_wire::constants::{
     is_video_frame_rate, AUDIO_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM,
-    FILE_STREAM, MAX_CLIPBOARD_BYTES, WEB_CONTROL_STREAM,
+    FILE_STREAM, MAX_CLIPBOARD_BYTES, VIDEO_FRAME_RATES, WEB_CONTROL_STREAM,
 };
 use crossdesk_wire::cursor::HostPlatform;
+use crossdesk_wire::display_resolution::{
+    supports_display_resolution, DisplayResolution, DisplayResolutionChange, DisplayResolutionInfo,
+    DisplayResolutionPreference,
+};
 use crossdesk_wire::display_stream_id::make_display_stream_id;
 use crossdesk_wire::first_frame_retry::FirstFrameRetry;
 use crossdesk_wire::preview_subscription::PreviewSubscription;
 use crossdesk_wire::remote_action::{
-    make_host_information, HostDisplay, Key, KeyFlag, Mouse, MouseFlag, Payload, RemoteAction,
-    MAX_TEXT_INPUT_BYTES,
+    make_host_information, valid_video_settings, HostDisplay, HostInfo, Key, KeyFlag, Mouse,
+    MouseFlag, Payload, RemoteAction, VideoSettings, MAX_TEXT_INPUT_BYTES,
 };
 use crossdesk_wire::web_clipboard;
 use serde_json::{json, Value};
@@ -393,6 +397,26 @@ pub struct ControllerSession {
     host_platform: HostPlatform,
     host_name: String,
     displays: Vec<HostDisplay>,
+    /// Remote display modes from the host's latest host information.
+    resolution_displays: Vec<DisplayResolutionInfo>,
+    resolution_request: DisplayResolutionChange,
+    resolution_pending: bool,
+    resolution_failed: bool,
+    resolution_request_at: Instant,
+    /// Set when the host confirms a change (or the current mode is picked);
+    /// the owner saves it to its per-device store.
+    resolution_confirmed: Option<DisplayResolutionPreference>,
+    video_settings_supported: bool,
+    video_settings: VideoSettings,
+    applied_video_settings: VideoSettings,
+    video_settings_pending: bool,
+    video_settings_failed: bool,
+    video_settings_save_failed: bool,
+    video_settings_request_at: Instant,
+    initial_video_settings_request: u32,
+    video_settings_confirmed: Option<VideoSettings>,
+    /// Per-host settings supplied by the owner before the first host information.
+    saved_video_settings: Option<VideoSettings>,
     keys: BTreeSet<i32>,
     buttons: BTreeSet<i32>,
     action_keys: BTreeSet<i32>,
@@ -405,6 +429,16 @@ pub struct ControllerSession {
 impl Default for ControllerSession {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Host defaults for live encoder settings.
+fn default_video_settings() -> VideoSettings {
+    VideoSettings {
+        quality: 2,
+        frame_rate: 60,
+        preference: 1,
+        ..VideoSettings::default()
     }
 }
 
@@ -471,6 +505,22 @@ impl ControllerSession {
             host_platform: HostPlatform::Unknown,
             host_name: String::new(),
             displays: Vec::new(),
+            resolution_displays: Vec::new(),
+            resolution_request: DisplayResolutionChange::default(),
+            resolution_pending: false,
+            resolution_failed: false,
+            resolution_request_at: Instant::now(),
+            resolution_confirmed: None,
+            video_settings_supported: false,
+            video_settings: default_video_settings(),
+            applied_video_settings: default_video_settings(),
+            video_settings_pending: false,
+            video_settings_failed: false,
+            video_settings_save_failed: false,
+            video_settings_request_at: Instant::now(),
+            initial_video_settings_request: 0,
+            video_settings_confirmed: None,
+            saved_video_settings: None,
             keys: BTreeSet::new(),
             buttons: BTreeSet::new(),
             action_keys: BTreeSet::new(),
@@ -627,6 +677,12 @@ impl ControllerSession {
                     }
                 }
             }
+        }
+        if self.resolution_pending
+            && now.duration_since(self.resolution_request_at) >= Duration::from_secs(10)
+        {
+            self.resolution_pending = false;
+            self.resolution_failed = true;
         }
         if self.connected() && self.options.fps > 0 {
             let waiting = match self.shared.data.lock() {
@@ -874,12 +930,19 @@ impl ControllerSession {
         let Some(action) = RemoteAction::from_json(&message.to_string()) else {
             return;
         };
-        if action.control_type() != crossdesk_wire::remote_action::ControlType::HostInformation {
-            return;
+        match &action.payload {
+            Payload::HostInformation(info) => {
+                self.apply_host_information(info, action.display_resolutions.clone());
+            }
+            Payload::DisplayResolutionStatus(change) => {
+                self.apply_resolution_status(change, action.display_resolutions.clone());
+            }
+            Payload::VideoSettingsStatus(settings) => self.apply_video_settings_status(*settings),
+            _ => {}
         }
-        let Payload::HostInformation(info) = action.payload else {
-            return;
-        };
+    }
+
+    fn apply_host_information(&mut self, info: &HostInfo, displays: Vec<DisplayResolutionInfo>) {
         self.host_platform = info.platform;
         self.host_name = crate::latest_frame::safe_text(&info.host_name, 160);
         self.displays = info
@@ -894,6 +957,7 @@ impl ControllerSession {
                 bottom: display.bottom,
             })
             .collect();
+        self.resolution_displays = displays;
         self.preview_supported = info.supports_deskhub_preview;
         self.resolution = info.supports_deskhub_resolution;
         self.fps15 = info.supports_deskhub_fps15;
@@ -901,10 +965,101 @@ impl ControllerSession {
         self.bandwidth = info.supports_deskhub_bandwidth;
         self.text_supported = info.supports_text_input;
         self.clipboard_chunked = info.supports_chunked_clipboard_text;
+        // Live video settings are negotiated once per connection: the first
+        // host information that advertises them sends the remembered values.
+        let restore = info.supports_video_settings && !self.video_settings_supported;
+        if restore {
+            let next = self.video_settings.request_id.wrapping_add(1);
+            self.video_settings = self
+                .saved_video_settings
+                .unwrap_or_else(default_video_settings);
+            self.video_settings.request_id = next;
+            self.initial_video_settings_request = next;
+            self.applied_video_settings = default_video_settings();
+            self.video_settings_save_failed = false;
+        }
+        if !self.high_frame_rate {
+            self.video_settings.frame_rate = self.video_settings.frame_rate.min(60);
+            self.applied_video_settings.frame_rate = self.applied_video_settings.frame_rate.min(60);
+        }
+        self.video_settings_supported = info.supports_video_settings;
+        if restore {
+            self.video_settings_pending = true;
+            self.video_settings_request_at = Instant::now();
+            let action = RemoteAction {
+                payload: Payload::VideoSettings(self.video_settings),
+                ..RemoteAction::default()
+            };
+            self.send(CONTROL_STREAM, action.to_json().as_bytes());
+        }
         if !self.select_display(self.options.display, false) {
             self.fail("display_not_available");
         } else {
             self.preview();
+        }
+    }
+
+    fn apply_resolution_status(
+        &mut self,
+        response: &DisplayResolutionChange,
+        displays: Vec<DisplayResolutionInfo>,
+    ) {
+        if response.request_id != self.resolution_request.request_id
+            || response.display_id != self.resolution_request.display_id
+            || response.display_key != self.resolution_request.display_key
+            || response.resolution != self.resolution_request.resolution
+        {
+            return;
+        }
+        self.resolution_displays = displays;
+        self.resolution_pending = false;
+        self.resolution_failed = !response.accepted;
+        if response.accepted {
+            let confirmed = self.resolution_displays.iter().find(|display| {
+                display.display_id == response.display_id
+                    && display.display_key == response.display_key
+                    && display.current == response.resolution
+            });
+            match confirmed {
+                Some(display) => self.resolution_confirmed = Some(display.current_preference()),
+                None => self.resolution_failed = true,
+            }
+        }
+    }
+
+    fn apply_video_settings_status(&mut self, settings: VideoSettings) {
+        if !self.video_settings_supported
+            || (settings.frame_rate > 60 && !self.high_frame_rate)
+            || settings.request_id < self.initial_video_settings_request
+            || settings.request_id > self.video_settings.request_id
+        {
+            return;
+        }
+        if settings.accepted
+            && (!self.applied_video_settings.accepted
+                || settings.request_id > self.applied_video_settings.request_id)
+        {
+            self.applied_video_settings = settings;
+            if settings.request_id != self.initial_video_settings_request {
+                self.video_settings_confirmed = Some(VideoSettings {
+                    request_id: 0,
+                    accepted: false,
+                    ..settings
+                });
+            }
+        }
+        if settings.request_id != self.video_settings.request_id {
+            return;
+        }
+        self.video_settings_pending = false;
+        self.video_settings_failed = !settings.accepted;
+        if settings.accepted {
+            self.video_settings = settings;
+            self.applied_video_settings = settings;
+        } else {
+            let request_id = self.video_settings.request_id;
+            self.video_settings = self.applied_video_settings;
+            self.video_settings.request_id = request_id;
         }
     }
 
@@ -956,6 +1111,18 @@ impl ControllerSession {
 
     fn close_peers(&mut self) {
         self.files = None;
+        self.resolution_displays.clear();
+        self.resolution_request = DisplayResolutionChange::default();
+        self.resolution_pending = false;
+        self.resolution_failed = false;
+        self.resolution_confirmed = None;
+        self.video_settings_supported = false;
+        self.applied_video_settings.accepted = false;
+        self.video_settings_pending = false;
+        self.video_settings_failed = false;
+        self.video_settings_save_failed = false;
+        self.initial_video_settings_request = 0;
+        self.video_settings_confirmed = None;
         if let Ok(mut push) = self.push.lock() {
             if let Some(session) = push.take() {
                 session.cancel();
@@ -1023,6 +1190,121 @@ impl ControllerSession {
             ..RemoteAction::default()
         };
         self.send(CONTROL_STREAM, action.to_json().as_bytes())
+    }
+
+    /// Seeds the settings the owner remembered for this host. Applied when the
+    /// first host information advertises video settings support.
+    pub fn set_saved_video_settings(&mut self, settings: Option<VideoSettings>) {
+        self.saved_video_settings = settings.filter(valid_video_settings);
+    }
+
+    /// Asks the host to switch the streamed display to `width`x`height`.
+    /// Choosing the current mode only records the preference.
+    pub fn change_resolution(
+        &mut self,
+        display: i32,
+        width: i32,
+        height: i32,
+        now: Instant,
+    ) -> bool {
+        if !self.connected() || self.resolution_pending || display != self.options.display {
+            return false;
+        }
+        let mode = DisplayResolution { width, height };
+        let Some(info) = self
+            .resolution_displays
+            .iter()
+            .find(|info| info.display_id == display)
+        else {
+            return false;
+        };
+        let selection = DisplayResolutionChange {
+            display_id: display,
+            display_key: info.display_key.clone(),
+            resolution: mode,
+            ..DisplayResolutionChange::default()
+        };
+        if !supports_display_resolution(info, &selection) {
+            return false;
+        }
+        if info.current == mode {
+            self.resolution_confirmed = Some(info.current_preference());
+            return true;
+        }
+        let mut next = self.resolution_request.request_id.wrapping_add(1);
+        if next == 0 {
+            next = 1;
+        }
+        let change = DisplayResolutionChange {
+            request_id: next,
+            ..selection
+        };
+        self.resolution_request = change.clone();
+        self.resolution_pending = true;
+        self.resolution_failed = false;
+        self.resolution_request_at = now;
+        let action = RemoteAction {
+            payload: Payload::DisplayResolution(change),
+            ..RemoteAction::default()
+        };
+        if self.send(CONTROL_STREAM, action.to_json().as_bytes()) {
+            return true;
+        }
+        self.resolution_pending = false;
+        self.resolution_failed = true;
+        false
+    }
+
+    /// Takes a preference the owner should persist (confirmed change or an
+    /// explicit choice of the current mode).
+    pub fn take_resolution_preference(&mut self) -> Option<DisplayResolutionPreference> {
+        self.resolution_confirmed.take()
+    }
+
+    /// Asks the host to apply live encoder settings.
+    pub fn change_video_settings(
+        &mut self,
+        quality: i32,
+        frame_rate: i32,
+        preference: i32,
+        now: Instant,
+    ) -> bool {
+        if !self.connected() || !self.video_settings_supported {
+            return false;
+        }
+        let settings = VideoSettings {
+            quality,
+            frame_rate,
+            preference,
+            request_id: self.video_settings.request_id.wrapping_add(1),
+            accepted: false,
+        };
+        if !valid_video_settings(&settings) || (frame_rate > 60 && !self.high_frame_rate) {
+            return false;
+        }
+        let action = RemoteAction {
+            payload: Payload::VideoSettings(settings),
+            ..RemoteAction::default()
+        };
+        if !self.send(CONTROL_STREAM, action.to_json().as_bytes()) {
+            return false;
+        }
+        self.video_settings = settings;
+        self.video_settings_pending = true;
+        self.video_settings_failed = false;
+        self.video_settings_request_at = now;
+        true
+    }
+
+    /// Takes settings the host accepted and the owner should persist. The
+    /// automatic request sent at connection time is not persisted.
+    pub fn take_video_settings_confirmation(&mut self) -> Option<VideoSettings> {
+        self.video_settings_confirmed.take()
+    }
+
+    /// Reports whether the owner could persist a confirmation.
+    pub fn mark_video_settings_saved(&mut self, saved: bool) {
+        self.video_settings_save_failed = !saved;
     }
 
     pub fn set_video_output(&self, enabled: bool, request_keyframe: bool) {
@@ -1626,6 +1908,53 @@ impl ControllerSession {
                 })
             })
             .collect();
+        let resolution_displays: Vec<Value> = self
+            .resolution_displays
+            .iter()
+            .map(|display| {
+                let modes: Vec<Value> = display
+                    .modes
+                    .iter()
+                    .map(|mode| json!({"width": mode.width, "height": mode.height}))
+                    .collect();
+                json!({
+                    "display_id": display.display_id,
+                    "display_key": display.display_key,
+                    "current": {
+                        "width": display.current.width,
+                        "height": display.current.height,
+                    },
+                    "modes": modes,
+                    "pixel_size": display.pixel_size.map(|size| json!({
+                        "width": size.width,
+                        "height": size.height,
+                    })),
+                })
+            })
+            .collect();
+        let display_resolution = json!({
+            "supported": !self.resolution_displays.is_empty(),
+            "displays": resolution_displays,
+            "pending": self.resolution_pending,
+            "failed": self.resolution_failed,
+            "request_id": self.resolution_request.request_id,
+        });
+        let video_settings = json!({
+            "supported": self.video_settings_supported,
+            "quality": self.video_settings.quality,
+            "frame_rate": self.video_settings.frame_rate,
+            "preference": self.video_settings.preference,
+            "pending": self.video_settings_pending,
+            "failed": self.video_settings_failed,
+            "save_failed": self.video_settings_save_failed,
+            "request_id": self.video_settings.request_id,
+            "applied": {
+                "quality": self.applied_video_settings.quality,
+                "frame_rate": self.applied_video_settings.frame_rate,
+                "preference": self.applied_video_settings.preference,
+            },
+            "frame_rates": VIDEO_FRAME_RATES,
+        });
         let Ok(state) = self.shared.data.lock() else {
             return Value::Null;
         };
@@ -1666,6 +1995,8 @@ impl ControllerSession {
             "preview_height": self.options.preview_height,
             "preview_quality": self.options.quality,
             "preview_bitrate_bps": self.options.max_bitrate_bps,
+            "display_resolution": display_resolution,
+            "video_settings": video_settings,
             "native_video_decoder": state.network.video_decoder,
             "frames": {
                 "received": frames.received,
@@ -1818,6 +2149,99 @@ mod tests {
                 .find(|(stream, _)| stream == CONTROL_STREAM)
                 .expect("control message");
             serde_json::from_str(payload).expect("json")
+        }
+
+        fn controls(&self, kind: i64) -> Vec<Value> {
+            self.sent()
+                .iter()
+                .filter(|(stream, _)| stream == CONTROL_STREAM)
+                .filter_map(|(_, payload)| serde_json::from_str::<Value>(payload).ok())
+                .filter(|value| value["type"].as_i64() == Some(kind))
+                .collect()
+        }
+    }
+
+    const VIDEO_SETTINGS_TYPE: i64 = 11;
+    const DISPLAY_RESOLUTION_TYPE: i64 = 15;
+
+    fn resolution(width: i32, height: i32) -> DisplayResolution {
+        DisplayResolution { width, height }
+    }
+
+    fn host_action(displays: Vec<DisplayResolutionInfo>) -> RemoteAction {
+        let mut action = make_host_information(
+            "Host",
+            &[HostDisplay {
+                name: "Main".into(),
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            }],
+            false,
+            "1.0",
+            HostPlatform::MacOS,
+        );
+        if let Payload::HostInformation(info) = &mut action.payload {
+            info.supports_video_settings = true;
+            info.supports_deskhub_preview = true;
+        }
+        action.display_resolutions = displays;
+        action
+    }
+
+    fn feed(harness: &mut Harness, action: RemoteAction) {
+        harness
+            .callbacks
+            .data(action.to_json().as_bytes(), CONTROL_STREAM);
+        harness.session.tick(Instant::now());
+    }
+
+    fn video_status(
+        request_id: u32,
+        quality: i32,
+        frame_rate: i32,
+        preference: i32,
+        accepted: bool,
+    ) -> RemoteAction {
+        RemoteAction {
+            payload: Payload::VideoSettingsStatus(VideoSettings {
+                quality,
+                frame_rate,
+                preference,
+                request_id,
+                accepted,
+            }),
+            ..RemoteAction::default()
+        }
+    }
+
+    fn display_info(current: DisplayResolution) -> DisplayResolutionInfo {
+        DisplayResolutionInfo {
+            display_id: 0,
+            display_key: "d0".into(),
+            current,
+            modes: vec![resolution(1280, 720), resolution(1920, 1080)],
+            pixel_size: None,
+        }
+    }
+
+    fn resolution_status(
+        request_id: u32,
+        resolution: DisplayResolution,
+        accepted: bool,
+        displays: Vec<DisplayResolutionInfo>,
+    ) -> RemoteAction {
+        RemoteAction {
+            payload: Payload::DisplayResolutionStatus(DisplayResolutionChange {
+                display_id: 0,
+                display_key: "d0".into(),
+                resolution,
+                request_id,
+                accepted,
+            }),
+            display_resolutions: displays,
+            ..RemoteAction::default()
         }
     }
 
@@ -2058,6 +2482,181 @@ mod tests {
         assert_eq!(preview["type"], "deskhub_preview");
         assert_eq!(preview["fps"], 8);
         assert_eq!(preview["width"], 1920);
+    }
+
+    #[test]
+    fn host_information_negotiates_video_settings_once() {
+        let mut harness = harness();
+        harness.connect();
+        feed(&mut harness, host_action(Vec::new()));
+        let status = harness.session.status();
+        assert_eq!(status["video_settings"]["supported"], true);
+        assert_eq!(status["video_settings"]["pending"], true);
+        assert_eq!(status["video_settings"]["request_id"], 1);
+        let settings = harness.controls(VIDEO_SETTINGS_TYPE);
+        assert_eq!(settings.len(), 1);
+        assert_eq!(settings[0]["video_settings"]["quality"], 2);
+        assert_eq!(settings[0]["video_settings"]["frame_rate"], 60);
+        assert_eq!(settings[0]["video_settings"]["preference"], 1);
+        feed(&mut harness, host_action(Vec::new()));
+        assert_eq!(harness.controls(VIDEO_SETTINGS_TYPE).len(), 1);
+        // The automatic request is applied but never persisted.
+        feed(&mut harness, video_status(1, 1, 30, 0, true));
+        let status = harness.session.status();
+        assert_eq!(status["video_settings"]["pending"], false);
+        assert_eq!(status["video_settings"]["frame_rate"], 30);
+        assert!(harness.session.take_video_settings_confirmation().is_none());
+    }
+
+    #[test]
+    fn video_settings_changes_are_gated_and_confirmed() {
+        let mut harness = harness();
+        harness.connect();
+        feed(&mut harness, host_action(Vec::new()));
+        // Replies outside the open request window are ignored.
+        feed(&mut harness, video_status(0, 0, 30, 0, true));
+        feed(&mut harness, video_status(2, 0, 30, 0, true));
+        assert_eq!(harness.session.status()["video_settings"]["pending"], true);
+        feed(&mut harness, video_status(1, 2, 60, 1, true));
+        // Frame rates above 60 require the host's high-frame-rate support.
+        assert!(!harness
+            .session
+            .change_video_settings(0, 120, 0, Instant::now()));
+        assert!(harness
+            .session
+            .change_video_settings(0, 30, 2, Instant::now()));
+        assert_eq!(harness.session.status()["video_settings"]["request_id"], 2);
+        feed(&mut harness, video_status(2, 1, 30, 2, false));
+        let status = harness.session.status();
+        assert_eq!(status["video_settings"]["failed"], true);
+        assert_eq!(status["video_settings"]["frame_rate"], 60);
+        assert_eq!(status["video_settings"]["request_id"], 2);
+        assert!(harness
+            .session
+            .change_video_settings(1, 30, 2, Instant::now()));
+        feed(&mut harness, video_status(3, 1, 30, 2, true));
+        let confirmed = harness
+            .session
+            .take_video_settings_confirmation()
+            .expect("confirmation");
+        assert_eq!(confirmed.quality, 1);
+        assert_eq!(confirmed.frame_rate, 30);
+        assert_eq!(confirmed.preference, 2);
+        assert_eq!(confirmed.request_id, 0);
+        assert!(!confirmed.accepted);
+        assert!(harness.session.take_video_settings_confirmation().is_none());
+        let status = harness.session.status();
+        assert_eq!(status["video_settings"]["pending"], false);
+        assert_eq!(status["video_settings"]["quality"], 1);
+    }
+
+    #[test]
+    fn resolution_changes_wait_for_the_matching_status() {
+        let mut harness = harness();
+        harness.connect();
+        feed(
+            &mut harness,
+            host_action(vec![display_info(resolution(1920, 1080))]),
+        );
+        let status = harness.session.status();
+        assert_eq!(status["display_resolution"]["supported"], true);
+        assert_eq!(
+            status["display_resolution"]["displays"][0]["current"]["width"],
+            1920
+        );
+        assert!(harness
+            .session
+            .change_resolution(0, 1280, 720, Instant::now()));
+        let sent = harness.controls(DISPLAY_RESOLUTION_TYPE);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["display_resolution"]["request_id"], 1);
+        assert_eq!(sent[0]["display_resolution"]["width"], 1280);
+        assert_eq!(
+            harness.session.status()["display_resolution"]["pending"],
+            true
+        );
+        // One request at a time, and the mode must be advertised by the host.
+        assert!(!harness
+            .session
+            .change_resolution(0, 1920, 1080, Instant::now()));
+        // A reply to another request is ignored.
+        feed(
+            &mut harness,
+            resolution_status(
+                2,
+                resolution(1280, 720),
+                true,
+                vec![display_info(resolution(1280, 720))],
+            ),
+        );
+        assert_eq!(
+            harness.session.status()["display_resolution"]["pending"],
+            true
+        );
+        feed(
+            &mut harness,
+            resolution_status(
+                1,
+                resolution(1280, 720),
+                true,
+                vec![display_info(resolution(1280, 720))],
+            ),
+        );
+        let status = harness.session.status();
+        assert_eq!(status["display_resolution"]["pending"], false);
+        let preference = harness
+            .session
+            .take_resolution_preference()
+            .expect("preference");
+        assert_eq!(preference.display_key, "d0");
+        assert_eq!(preference.resolution, resolution(1280, 720));
+        assert!(harness.session.take_resolution_preference().is_none());
+        // Picking the current mode records the preference without a request.
+        assert!(harness
+            .session
+            .change_resolution(0, 1280, 720, Instant::now()));
+        assert_eq!(harness.controls(DISPLAY_RESOLUTION_TYPE).len(), 1);
+        assert!(harness.session.take_resolution_preference().is_some());
+    }
+
+    #[test]
+    fn resolution_requests_expire_and_report_failure() {
+        let mut harness = harness();
+        harness.connect();
+        feed(
+            &mut harness,
+            host_action(vec![display_info(resolution(1920, 1080))]),
+        );
+        let now = Instant::now();
+        assert!(harness.session.change_resolution(0, 1280, 720, now));
+        harness.session.tick(now + Duration::from_secs(9));
+        assert_eq!(
+            harness.session.status()["display_resolution"]["pending"],
+            true
+        );
+        harness.session.tick(now + Duration::from_secs(11));
+        let status = harness.session.status();
+        assert_eq!(status["display_resolution"]["pending"], false);
+        assert_eq!(status["display_resolution"]["failed"], true);
+        // A failed request can be retried with a fresh id.
+        assert!(harness
+            .session
+            .change_resolution(0, 1280, 720, now + Duration::from_secs(12)));
+        let sent = harness.controls(DISPLAY_RESOLUTION_TYPE);
+        assert_eq!(sent.last().unwrap()["display_resolution"]["request_id"], 2);
+        feed(
+            &mut harness,
+            resolution_status(
+                2,
+                resolution(1280, 720),
+                false,
+                vec![display_info(resolution(1920, 1080))],
+            ),
+        );
+        assert_eq!(
+            harness.session.status()["display_resolution"]["failed"],
+            true
+        );
     }
 
     #[test]

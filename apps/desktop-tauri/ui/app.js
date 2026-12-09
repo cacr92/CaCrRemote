@@ -132,9 +132,65 @@
       }
     }
     displaySelect.value = String(snapshot.display);
+    renderDisplaySettings(snapshot);
     $("#session-files").disabled = snapshot.signal !== "connected";
     const browser = $("#file-browser");
     if (browser.open && snapshot.signal !== "connected") browser.close();
+  }
+
+  function renderDisplaySettings(snapshot) {
+    const resolution = snapshot.displayResolution || {};
+    const modes = Array.isArray(resolution.modes) ? resolution.modes : [];
+    const resolutionField = $("#session-resolution-field");
+    resolutionField.hidden =
+      snapshot.signal !== "connected" || !resolution.supported || !modes.length;
+    const resolutionSelect = $("#session-resolution");
+    if (resolutionSelect.options.length !== modes.length) {
+      resolutionSelect.replaceChildren();
+      modes.forEach((mode, index) => {
+        resolutionSelect.add(new Option(mode.width + " × " + mode.height, String(index)));
+      });
+    }
+    resolutionSelect.value = String(resolution.selected ?? -1);
+    resolutionSelect.disabled = Boolean(resolution.pending);
+    const resolutionMessage = resolution.failed
+      ? "调整失败，请重试。"
+      : resolution.pending
+        ? "正在应用…"
+        : "";
+    const resolutionFeedback = $("#session-resolution-feedback");
+    resolutionFeedback.textContent = resolutionMessage ? i18n.t(resolutionMessage) : "";
+    resolutionFeedback.hidden = !resolutionMessage;
+
+    const video = snapshot.videoSettings || {};
+    const supported = snapshot.signal === "connected" && video.supported;
+    for (const selector of ["#session-quality-field", "#session-frame-rate-field", "#session-preference-field"]) {
+      $(selector).hidden = !supported;
+    }
+    const videoMessage = video.failed
+      ? "调整失败，请重试。"
+      : video.pending
+        ? "正在应用…"
+        : video.saveFailed
+          ? "保存失败，请重试"
+          : "";
+    const videoFeedback = $("#session-video-feedback");
+    videoFeedback.textContent = videoMessage ? i18n.t(videoMessage) : "";
+    videoFeedback.hidden = !videoMessage;
+    if (!supported) return;
+    const rates =
+      Array.isArray(video.frameRates) && video.frameRates.length ? video.frameRates : [30, 60];
+    const rateSelect = $("#session-frame-rate");
+    if (rateSelect.options.length !== rates.length) {
+      rateSelect.replaceChildren();
+      for (const rate of rates) rateSelect.add(new Option(rate + " fps", String(rate)));
+    }
+    $("#session-quality").value = String(video.quality);
+    rateSelect.value = String(video.frameRate);
+    $("#session-preference").value = String(video.preference);
+    for (const selector of ["#session-quality", "#session-frame-rate", "#session-preference"]) {
+      $(selector).disabled = Boolean(video.pending);
+    }
   }
 
   const FILE_STATE_LABELS = {
@@ -1164,6 +1220,28 @@
         (error) => toast(String(error), true)
       );
     });
+
+    $("#session-resolution").addEventListener("change", (event) => {
+      const modes =
+        (lastSnapshot && lastSnapshot.displayResolution && lastSnapshot.displayResolution.modes) || [];
+      const mode = modes[Number(event.target.value)];
+      if (!mode || !lastSnapshot) return;
+      invoke("session_resolution", {
+        display: lastSnapshot.display,
+        width: mode.width,
+        height: mode.height,
+      }).catch((error) => toast(String(error), true));
+    });
+
+    for (const selector of ["#session-quality", "#session-frame-rate", "#session-preference"]) {
+      $(selector).addEventListener("change", () => {
+        invoke("session_video_settings", {
+          quality: Number($("#session-quality").value),
+          frameRate: Number($("#session-frame-rate").value),
+          preference: Number($("#session-preference").value),
+        }).catch((error) => toast(String(error), true));
+      });
+    }
 
     $("#copy-id").addEventListener("click", async () => {
       try {

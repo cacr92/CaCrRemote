@@ -21,6 +21,7 @@ use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use crossdesk_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
 use crossdesk_core::recent_connection_ids::is_remote_id;
 use crossdesk_core::recent_connections_store;
+use crossdesk_core::remote_display_settings_store::RemoteDisplaySettingsStore;
 use crossdesk_core::thumbnail_image;
 use crossdesk_wire::cursor::HostPlatform;
 use serde::Serialize;
@@ -50,6 +51,8 @@ pub struct SessionSnapshot {
     pub srtp: bool,
     pub displays: Vec<DisplaySnapshot>,
     pub display: i32,
+    pub display_resolution: DisplayResolutionSnapshot,
+    pub video_settings: VideoSettingsSnapshot,
 }
 
 /// One remote display the controller may switch to.
@@ -60,6 +63,43 @@ pub struct DisplaySnapshot {
     pub name: String,
     pub width: i32,
     pub height: i32,
+}
+
+/// A display mode in physical pixels.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolutionModeSnapshot {
+    pub width: i32,
+    pub height: i32,
+}
+
+/// The selected display's resolution choices and request state.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayResolutionSnapshot {
+    pub supported: bool,
+    pub pending: bool,
+    pub failed: bool,
+    pub modes: Vec<ResolutionModeSnapshot>,
+    pub current: ResolutionModeSnapshot,
+    /// Index of the current mode in `modes`, or -1.
+    pub selected: i32,
+}
+
+/// Live encoder settings the host accepts.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoSettingsSnapshot {
+    pub supported: bool,
+    pub pending: bool,
+    pub failed: bool,
+    pub save_failed: bool,
+    /// 0 low, 1 medium, 2 high.
+    pub quality: i32,
+    pub frame_rate: i32,
+    /// 0 frame rate, 1 quality, 2 balanced.
+    pub preference: i32,
+    pub frame_rates: Vec<i32>,
 }
 
 /// Progress of the file the viewer is sending to the controlled host.
@@ -106,6 +146,13 @@ pub struct Session {
     ticket: Arc<AtomicU64>,
     viewer: Arc<ViewerState>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
+    display_settings: Arc<Mutex<DisplaySettingsTarget>>,
+}
+
+/// Per-remote-device resolution preferences and live video settings.
+struct DisplaySettingsTarget {
+    store: RemoteDisplaySettingsStore,
+    key: String,
 }
 
 struct PreviewFrame {
@@ -148,6 +195,10 @@ impl Session {
             running: Arc::new(AtomicBool::new(false)),
             ticket: Arc::new(AtomicU64::new(0)),
             clipboard: Arc::new(Mutex::new(None)),
+            display_settings: Arc::new(Mutex::new(DisplaySettingsTarget {
+                store: RemoteDisplaySettingsStore::default(),
+                key: String::new(),
+            })),
         }
     }
 
@@ -175,6 +226,17 @@ impl Session {
             options.proxy_username.clear();
             options.proxy_credential.clear();
         }
+        let settings_path = history_directory
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("remote_display_resolutions.json");
+        let settings_key =
+            serde_json::json!(["signal", options.host, options.port, device]).to_string();
+        let saved_video = self.display_settings.lock().ok().and_then(|mut target| {
+            target.store.load(&settings_path);
+            target.key = settings_key;
+            target.store.video_settings(&target.key)
+        });
 
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
         let (device_id, device_name) = trust
@@ -188,6 +250,7 @@ impl Session {
             device_id,
             device_name,
         );
+        session.set_saved_video_settings(saved_video);
         let peer_config = crossdesk_client::controller_peer_config(&options);
         crossdesk_client::connect(&mut session, options, device, credential, &peer_config)?;
         let snapshot = snapshot_of(&session);
@@ -232,6 +295,7 @@ impl Session {
             Arc::clone(&self.ticket),
             Arc::clone(&self.viewer),
             Arc::clone(&self.clipboard),
+            Arc::clone(&self.display_settings),
             ticket,
         );
         Ok(snapshot)
@@ -386,6 +450,34 @@ impl Session {
         })?
     }
 
+    /// Switches the remote display to an advertised mode.
+    pub fn change_resolution(&self, display: i32, width: i32, height: i32) -> Result<(), String> {
+        let sent =
+            self.with(|session| session.change_resolution(display, width, height, Instant::now()))?;
+        if sent {
+            Ok(())
+        } else {
+            Err("Resolution unavailable".into())
+        }
+    }
+
+    /// Applies live quality, frame rate and adaptation policy.
+    pub fn change_video_settings(
+        &self,
+        quality: i32,
+        frame_rate: i32,
+        preference: i32,
+    ) -> Result<(), String> {
+        let sent = self.with(|session| {
+            session.change_video_settings(quality, frame_rate, preference, Instant::now())
+        })?;
+        if sent {
+            Ok(())
+        } else {
+            Err("Video settings unavailable".into())
+        }
+    }
+
     pub fn with<T>(&self, action: impl FnOnce(&mut ControllerSession) -> T) -> Result<T, String> {
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
         Ok(action(&mut session))
@@ -409,6 +501,7 @@ fn spawn_ticker(
     ticket: Arc<AtomicU64>,
     viewer: Arc<ViewerState>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
+    display_settings: Arc<Mutex<DisplaySettingsTarget>>,
     mine: u64,
 ) {
     thread::spawn(move || {
@@ -436,6 +529,22 @@ fn spawn_ticker(
                     break;
                 };
                 session.tick(now);
+                if let Some(preference) = session.take_resolution_preference() {
+                    if let Ok(mut target) = display_settings.lock() {
+                        let key = target.key.clone();
+                        let _ = target.store.remember_resolution(&key, &preference);
+                    }
+                }
+                if let Some(settings) = session.take_video_settings_confirmation() {
+                    let saved = display_settings
+                        .lock()
+                        .map(|mut target| {
+                            let key = target.key.clone();
+                            target.store.remember_video_settings(&key, &settings)
+                        })
+                        .unwrap_or(false);
+                    session.mark_video_settings_saved(saved);
+                }
                 let packets = session.take_native_clipboard();
                 let connected = session.connected();
                 let control = session.control_enabled();
@@ -569,6 +678,44 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
     let network = &status["network"];
     let state = status["state"].as_str().unwrap_or("idle");
     let connected = session.connected();
+    let display = status["display"].as_i64().unwrap_or(0) as i32;
+    let mode = |value: &Value| ResolutionModeSnapshot {
+        width: value["width"].as_i64().unwrap_or(0) as i32,
+        height: value["height"].as_i64().unwrap_or(0) as i32,
+    };
+    let resolution = &status["display_resolution"];
+    let selected_display = resolution["displays"].as_array().and_then(|displays| {
+        displays
+            .iter()
+            .find(|entry| entry["display_id"].as_i64() == Some(i64::from(display)))
+    });
+    let current = selected_display
+        .map(|entry| mode(&entry["current"]))
+        .unwrap_or_default();
+    let modes: Vec<ResolutionModeSnapshot> = selected_display
+        .and_then(|entry| entry["modes"].as_array())
+        .map(|modes| modes.iter().map(mode).collect())
+        .unwrap_or_default();
+    let selected = modes
+        .iter()
+        .position(|entry| *entry == current)
+        .map(|index| index as i32)
+        .unwrap_or(-1);
+    let video = &status["video_settings"];
+    let high_frame_rate = status["high_frame_rate_supported"]
+        .as_bool()
+        .unwrap_or(false);
+    let mut frame_rates: Vec<i32> = video["frame_rates"]
+        .as_array()
+        .map(|rates| {
+            rates
+                .iter()
+                .filter_map(Value::as_i64)
+                .map(|rate| rate as i32)
+                .collect()
+        })
+        .unwrap_or_default();
+    frame_rates.retain(|rate| *rate <= 60 || high_frame_rate);
     SessionSnapshot {
         signal: state.to_string(),
         peer_id: status["client_id"].as_str().unwrap_or_default().to_string(),
@@ -610,7 +757,25 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
                     .collect()
             })
             .unwrap_or_default(),
-        display: status["display"].as_i64().unwrap_or(0) as i32,
+        display,
+        display_resolution: DisplayResolutionSnapshot {
+            supported: resolution["supported"].as_bool().unwrap_or(false) && !modes.is_empty(),
+            pending: resolution["pending"].as_bool().unwrap_or(false),
+            failed: resolution["failed"].as_bool().unwrap_or(false),
+            modes,
+            current,
+            selected,
+        },
+        video_settings: VideoSettingsSnapshot {
+            supported: video["supported"].as_bool().unwrap_or(false),
+            pending: video["pending"].as_bool().unwrap_or(false),
+            failed: video["failed"].as_bool().unwrap_or(false),
+            save_failed: video["save_failed"].as_bool().unwrap_or(false),
+            quality: video["quality"].as_i64().unwrap_or(2) as i32,
+            frame_rate: video["frame_rate"].as_i64().unwrap_or(60) as i32,
+            preference: video["preference"].as_i64().unwrap_or(1) as i32,
+            frame_rates,
+        },
     }
 }
 

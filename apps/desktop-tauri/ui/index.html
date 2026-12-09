@@ -59,6 +59,32 @@
             <span data-i18n="显示器">显示器</span>
             <select id="session-display"></select>
           </label>
+          <label id="session-resolution-field" class="field" hidden>
+            <span data-i18n="分辨率">分辨率</span>
+            <select id="session-resolution"></select>
+          </label>
+          <p id="session-resolution-feedback" class="muted" hidden></p>
+          <label id="session-quality-field" class="field" hidden>
+            <span data-i18n="画面质量">画面质量</span>
+            <select id="session-quality">
+              <option value="0" data-i18n="低">低</option>
+              <option value="1" data-i18n="中">中</option>
+              <option value="2" data-i18n="高">高</option>
+            </select>
+          </label>
+          <label id="session-frame-rate-field" class="field" hidden>
+            <span data-i18n="帧率">帧率</span>
+            <select id="session-frame-rate"></select>
+          </label>
+          <label id="session-preference-field" class="field" hidden>
+            <span data-i18n="画面偏好">画面偏好</span>
+            <select id="session-preference">
+              <option value="0" data-i18n="帧率优先">帧率优先</option>
+              <option value="1" data-i18n="平衡">平衡</option>
+              <option value="2" data-i18n="画质优先">画质优先</option>
+            </select>
+          </label>
+          <p id="session-video-feedback" class="muted" hidden></p>
           <canvas id="remote-screen" width="1280" height="720" tabindex="0"></canvas>
           <label class="toggle"><input id="session-control" type="checkbox" /><span data-i18n="远程控制">远程控制</span></label>
           <label class="toggle"><input id="session-audio" type="checkbox" /><span data-i18n="声音">声音</span></label>

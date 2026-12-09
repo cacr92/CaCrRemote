@@ -4,6 +4,9 @@
 //! filesystem code. Each portable piece lands here and is held to the C++
 //! behavior by the differential harness under `rust/difftest`.
 
+// The session status object is one deeply nested `json!` literal.
+#![recursion_limit = "256"]
+
 pub mod controller_files;
 pub mod controller_session;
 pub mod cursor_presentation;
