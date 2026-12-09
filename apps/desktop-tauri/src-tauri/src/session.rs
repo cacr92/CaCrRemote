@@ -12,11 +12,14 @@ use std::time::{Duration, Instant};
 
 use crossdesk_controller::controller_session::{ControllerSession, SessionOptions};
 use crossdesk_controller::frame_image::nv12_to_rgba;
+use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::{Channel, Response};
 use tauri::Emitter;
+
+use crate::viewer_clipboard::{ViewerClipboard, ViewerState};
 
 const TICK: Duration = Duration::from_millis(15);
 const STATUS_INTERVAL: Duration = Duration::from_millis(200);
@@ -39,21 +42,31 @@ pub struct SessionSnapshot {
 }
 
 /// The desktop owns at most one controller session.
-#[derive(Default)]
 pub struct Session {
     inner: Arc<Mutex<ControllerSession>>,
     frames: Arc<Mutex<Option<Channel<Response>>>>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
+    viewer: Arc<ViewerState>,
+    clipboard: Arc<Mutex<Option<ClipboardController>>>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Session {
     pub fn new() -> Self {
+        let inner = Arc::new(Mutex::new(ControllerSession::new()));
         Self {
-            inner: Arc::new(Mutex::new(ControllerSession::new())),
+            viewer: Arc::new(ViewerState::new(Arc::clone(&inner))),
+            inner,
             frames: Arc::new(Mutex::new(None)),
             running: Arc::new(AtomicBool::new(false)),
             ticket: Arc::new(AtomicU64::new(0)),
+            clipboard: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -87,6 +100,20 @@ impl Session {
         drop(session);
 
         let ticket = self.ticket.fetch_add(1, Ordering::Relaxed) + 1;
+        let sync = config.is_clipboard_sync_enabled();
+        self.viewer.started(device, ticket);
+        self.viewer.set_sync_enabled(sync);
+        let controller = ClipboardController::new(
+            Arc::new(ViewerClipboard::new(Arc::clone(&self.viewer))),
+            Arc::new(crate::clipboard::PlatformClipboard),
+            Arc::new(|| {}),
+        );
+        controller.initialize(sync);
+        if let Ok(mut slot) = self.clipboard.lock() {
+            if let Some(previous) = slot.replace(controller.clone()) {
+                previous.shutdown();
+            }
+        }
         self.running.store(true, Ordering::Relaxed);
         spawn_ticker(
             app.clone(),
@@ -94,6 +121,8 @@ impl Session {
             Arc::clone(&self.frames),
             Arc::clone(&self.running),
             Arc::clone(&self.ticket),
+            Arc::clone(&self.viewer),
+            Arc::clone(&self.clipboard),
             ticket,
         );
         Ok(snapshot)
@@ -102,6 +131,12 @@ impl Session {
     pub fn stop(&self, app: &tauri::AppHandle) {
         self.running.store(false, Ordering::Relaxed);
         self.ticket.fetch_add(1, Ordering::Relaxed);
+        self.viewer.stopped();
+        if let Ok(mut slot) = self.clipboard.lock() {
+            if let Some(controller) = slot.take() {
+                controller.shutdown();
+            }
+        }
         let snapshot = match self.inner.lock() {
             Ok(mut session) => {
                 session.disconnect();
@@ -113,6 +148,21 @@ impl Session {
             *frames = None;
         }
         let _ = app.emit("session", &snapshot);
+    }
+
+    /// Window focus gates clipboard sync, as the native viewport did.
+    pub fn set_focused(&self, focused: bool) {
+        self.viewer.set_focused(focused);
+    }
+
+    /// Applies the clipboard-sync setting to the running viewer session.
+    pub fn set_clipboard_sync(&self, enabled: bool) {
+        self.viewer.set_sync_enabled(enabled);
+        if let Ok(slot) = self.clipboard.lock() {
+            if let Some(controller) = slot.as_ref() {
+                controller.set_sync_enabled(enabled, Instant::now());
+            }
+        }
     }
 
     pub fn subscribe(&self, channel: Channel<Response>) {
@@ -141,12 +191,18 @@ impl Session {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the ticker owns every session handle it must outlive"
+)]
 fn spawn_ticker(
     app: tauri::AppHandle,
     inner: Arc<Mutex<ControllerSession>>,
     frames: Arc<Mutex<Option<Channel<Response>>>>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
+    viewer: Arc<ViewerState>,
+    clipboard: Arc<Mutex<Option<ClipboardController>>>,
     mine: u64,
 ) {
     thread::spawn(move || {
@@ -156,11 +212,15 @@ fn spawn_ticker(
                 break;
             }
             let now = Instant::now();
-            let (frame, snapshot, changed) = {
+            let (frame, snapshot, changed, packets, connected, control, chunked) = {
                 let Ok(mut session) = inner.lock() else {
                     break;
                 };
                 session.tick(now);
+                let packets = session.take_native_clipboard();
+                let connected = session.connected();
+                let control = session.control_enabled();
+                let chunked = session.clipboard_chunked();
                 let frame = session.take_frame(None).and_then(|frame| {
                     let rgba = nv12_to_rgba(&frame.nv12, frame.width, frame.height)?;
                     let mut payload = Vec::with_capacity(8 + rgba.len());
@@ -171,8 +231,14 @@ fn spawn_ticker(
                 });
                 let snapshot = snapshot_of(&session);
                 let changed = now.duration_since(last_status) >= STATUS_INTERVAL;
-                (frame, snapshot, changed)
+                (
+                    frame, snapshot, changed, packets, connected, control, chunked,
+                )
             };
+            viewer.update(connected, control, chunked);
+            if let Some(controller) = clipboard.lock().ok().and_then(|slot| slot.clone()) {
+                viewer.pump(&controller, &packets, chunked, now);
+            }
             if let Some(payload) = frame {
                 if let Ok(frames) = frames.lock() {
                     if let Some(channel) = frames.as_ref() {

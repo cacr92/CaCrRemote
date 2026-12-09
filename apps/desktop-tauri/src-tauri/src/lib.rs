@@ -7,6 +7,7 @@
 mod clipboard;
 mod host;
 mod session;
+mod viewer_clipboard;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -26,6 +27,7 @@ use crossdesk_minirtc::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::Manager;
 
 const APP_NAME: &str = "CrossDesk";
 const LANGUAGES: &str = include_str!("../../../../localization/catalog.json");
@@ -215,6 +217,7 @@ fn save_settings(
     settings.apply(&mut config)?;
     drop(config);
     state.host.set_clipboard_sync(settings.clipboard_sync);
+    state.session.set_clipboard_sync(settings.clipboard_sync);
     Ok(())
 }
 
@@ -513,6 +516,11 @@ pub fn run() {
     let state = initialize();
     tauri::Builder::default()
         .manage(state)
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(focused) = event {
+                window.state::<AppState>().session.set_focused(*focused);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             settings,
             save_settings,
