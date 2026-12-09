@@ -2,7 +2,8 @@
 
 Tauri 2 shell for the Rust desktop client. The window talks to the ported
 business layer in `rust/crossdesk-core` and opens one MiniRTC signaling session
-through `rust/crossdesk-minirtc`; platform capture/input arrives with unit 8.
+through `rust/crossdesk-minirtc`; the controlled-host path uses the platform
+capture/input backends.
 
 ## Run
 
@@ -45,9 +46,13 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   events; `session_status` exposes the full controller state as JSON.
 - Accept `device` or `device@credential` in the remote ID field; without an
   `@credential` the join uses an empty credential.
-- The server-assigned `device@credential` identity for hosting is still read
-  from `secure_cache*.enc`; controller sessions never overwrite it.
+- The server-assigned `device@credential` identity for hosting is read from
+  `secure_cache*.enc`; controller sessions never overwrite it.
+- The host panel starts a MiniRTC peer with that identity, announces host
+  information, captures each display with ScreenCaptureKit, paces frames onto
+  the registered `DisplayN` streams and injects mouse/keyboard/text on macOS.
+  State arrives as `host` events; `host_snapshot` returns it directly.
 
-Screen capture and encoded-frame sending (the hosting side) need unit 8; until
-then this window can view and control remote hosts but cannot share its own
-screen. Device list and announcements follow the same units.
+Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows and
+Linux capture/input backends, the privacy overlay, tray, unlock and the recent
+device list still follow the platform units.
