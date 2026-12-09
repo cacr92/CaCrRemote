@@ -29,7 +29,7 @@
 | 4 | `apps/cli` | `rust/crossdesk-cli` | gated | 4a gate；4b 终端 IO、View（自适应预览/Kitty/Sixel/共享图像）、stdio 桥、`doctor`/`diagnostics`、预览 WebSocket、agent 自动化全部 gate（27 项单测）；Windows 控制台随单元 8 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6x 已 gate；6d/6f/6h 随 2/8/9 |
-| 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `crossdesk-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；被控端 `host.rs` 已接真实 MiniRTC Peer、ScreenCaptureKit 采集队列与 macOS 输入注入（`start_host`/`stop_host`/`host_snapshot` + 主机面板），5 项单测；Windows/Linux 采集与输入、隐私覆盖/托盘/解锁待平台单元 |
+| 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `crossdesk-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；被控端 `host.rs` 已接真实 MiniRTC Peer、ScreenCaptureKit 采集队列与 macOS 输入注入（`start_host`/`stop_host`/`host_snapshot` + 主机面板），剪贴板控制器已接入被控端主循环（`web-clipboard`/`clipboard`/`clipboard_files` 流、macOS 剪贴板采样、运行中同步开关），7 项单测；Windows/Linux 采集与输入、原生文件粘贴、隐私覆盖/托盘/解锁待平台单元 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | porting | 8a 采集缓冲所有权、8b-1 macOS 分辨率策略、8c-1 Windows 采集策略、8e NV12 缩放已 gate（29 项单测）；采集/输入后端待各平台 |
 | 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` + `rust/crossdesk-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；安全 `Peer`（创建/Init/Join/Leave/销毁、信令交换、视频/音频/数据/网络/编码视频回调、加流、可靠/非可靠发送、NV12 视频与 960 字节 PCM 发送、远端关键帧请求）11 项单测；日志 ABI（`install_log_sink`/`disable_logging`）1 项单测并接入控制器诊断；`FitVideoResolution`/`EncoderResolutionSelector` 7 项单测、`SdrColor` 5 项单测 + 40 组随机差分逐字节一致；采集侧发送随单元 8 |
 | 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |
@@ -168,7 +168,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6as | `thumbnail/thumbnail.cpp`（最近连接目录：`<id>.json` 读取/校验、按写入时间排序、原子保存、删除记录与预览） | `recent_connections_store.rs` | gated | 单测 2 项（保存/列举过滤坏 JSON 与杂项、加载、删除记录与预览）；PNG 预览写入与旧文件迁移随 8 |
 | 6ar | `gui/rendering/video_latency.h`（帧延迟样本、节奏桶、帧间隙、流水线阶段与窗口诊断） | `video_latency.rs` | gated | 单测 10 项（节奏桶边界与均值、呈现优先/估计回退与升级、非法捕获时间、1s/240 样本裁剪、按估计分槽的间隙与进行中间隙、阶段去重与提交等待、tick/wake 统计、乱序到达、重置尾部快照与 id 失效、主机时钟换算）；渲染器与主机时钟接入随 Tauri 单元 |
 | 6at | `gui/features/clipboard/clipboard_file_transfer.cpp`、`tools/clipboard_file_promise.*`（poll 驱动的文件会话：offer 校验/令牌、分块与 ACK、缓存目录、超时、撤销代次、进度聚合） | `clipboard_file_transfer.rs` | gated | 单测 7 项（入站队列预算、畸形 offer 拒绝、绝对路径/常规文件校验、promise 只请求一次并可取消、未解析 promise 失败与缓存目录清理、撤销撤回 offer 并清空队列、双引擎回环收发两个文件）；`clipboard_files` 流与原生剪贴板 offer 接入随 Tauri 单元 |
-| 6au | `gui/features/clipboard/clipboard_controller.{h,cpp}`、`clipboard_files_controller.cpp`（原生/网页剪贴板与文件会话编排：同步代次、本地采样轮询 250ms/2s、web HELLO/READY/READ/CLEAR、pending 替换与 32 读取上限、文件 offer 发布/撤销/通知、设备级同步开关） | `clipboard_controller.rs` | gated | 单测 8 项（本地复制基线与去重、失焦延迟后补发、web 握手与 READ 文本/EMPTY、web 写入 APPLIED、旧写 REJECTED 仅最新生效、禁用同步拒绝 READ 且丢弃半包、超限文本通知去重与关闭、文件 offer 发布与撤销）；SDL 事件、平台剪贴板后端与 Tauri 接线随 8 |
+| 6au | `gui/features/clipboard/clipboard_controller.{h,cpp}`、`clipboard_files_controller.cpp`（原生/网页剪贴板与文件会话编排：同步代次、本地采样轮询 250ms/2s、web HELLO/READY/READ/CLEAR、pending 替换与 32 读取上限、文件 offer 发布/撤销/通知、设备级同步开关） | `clipboard_controller.rs` | gated | 单测 8 项（本地复制基线与去重、失焦延迟后补发、web 握手与 READ 文本/EMPTY、web 写入 APPLIED、旧写 REJECTED 仅最新生效、禁用同步拒绝 READ 且丢弃半包、超限文本通知去重与关闭、文件 offer 发布与撤销）；被控端已被 Tauri 主循环接入（7 项接线单测），Windows/Linux 平台剪贴板后端与原生文件粘贴随 8 |
 
 ## 单元 4：`apps/cli` 拆分
 

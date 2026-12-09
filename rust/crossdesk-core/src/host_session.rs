@@ -42,12 +42,13 @@ pub trait HostTransport {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum DataOutcome {
     Input(PushResult),
     PrivacyCommand(PrivacyCommand),
     VideoSettings(VideoSettings),
     DisplaySelected(i32),
+    HostInformation(HostInfo),
     Ignored,
     Invalid,
 }
@@ -200,6 +201,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
                 self.input.backend_mut().set_display(display);
                 DataOutcome::DisplaySelected(display)
             }
+            Payload::HostInformation(info) if control => DataOutcome::HostInformation(info),
             Payload::TextInput(_) if stream != KEYBOARD_STREAM && stream != CONTROL_STREAM => {
                 DataOutcome::Ignored
             }
@@ -395,6 +397,29 @@ mod tests {
         assert!(host.tick(start) > 0);
         assert_eq!(host.tick(start), 0);
         assert_eq!(host.input().backend().applied.len(), 1);
+    }
+
+    #[test]
+    fn controller_host_information_is_surfaced_for_clipboard_support() {
+        let start = Instant::now();
+        let (mut host, _frames) = session(1, 60);
+        host.controller_connected("peer");
+        let info = HostInfo {
+            host_name: "Controller".into(),
+            supports_chunked_clipboard_text: true,
+            ..HostInfo::default()
+        };
+        let text = RemoteAction {
+            payload: Payload::HostInformation(info.clone()),
+            ..RemoteAction::default()
+        }
+        .to_json();
+        let outcome = host.data("peer", CONTROL_STREAM, text.as_bytes(), start);
+        let DataOutcome::HostInformation(info) = outcome else {
+            panic!("expected host information, got {outcome:?}");
+        };
+        assert_eq!(info.host_name, "Controller");
+        assert!(info.supports_chunked_clipboard_text);
     }
 
     #[test]

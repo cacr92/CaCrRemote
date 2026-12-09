@@ -1,0 +1,250 @@
+//! Clipboard glue between the Tauri host loop and [`ClipboardController`].
+//!
+//! The desktop window hosts controllers only (viewer sessions arrive with the
+//! remote-control window unit), so [`HostClipboard`] exposes the controller
+//! side of the runtime: one event token and one text-channel set per connected
+//! controller. The platform clipboard is polled; the macOS pasteboard backend
+//! lives in `crossdesk-platform`.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crossdesk_core::clipboard_controller::{
+    ClipboardBackend, ClipboardHost, EventToken, SessionView,
+};
+use crossdesk_core::clipboard_text_channels::ClipboardTextChannels;
+use crossdesk_minirtc::Peer;
+
+struct ControllerEntry {
+    remote: String,
+    token: u64,
+    channels: Arc<ClipboardTextChannels>,
+}
+
+/// Connected controllers and the clipboard channel identities they own.
+#[derive(Default)]
+pub struct ClipboardState {
+    controllers: Mutex<Vec<ControllerEntry>>,
+    next_token: AtomicU64,
+}
+
+impl ClipboardState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a controller after its connection is established.
+    pub fn connected(&self, remote: &str) {
+        let Ok(mut controllers) = self.controllers.lock() else {
+            return;
+        };
+        if controllers.iter().any(|entry| entry.remote == remote) {
+            return;
+        }
+        let token = self.next_token.fetch_add(1, Ordering::Relaxed) + 1;
+        controllers.push(ControllerEntry {
+            remote: remote.to_string(),
+            token,
+            channels: Arc::new(ClipboardTextChannels::new()),
+        });
+    }
+
+    pub fn disconnected(&self, remote: &str) {
+        if let Ok(mut controllers) = self.controllers.lock() {
+            controllers.retain(|entry| entry.remote != remote);
+        }
+    }
+
+    pub fn token(&self, remote: &str) -> Option<EventToken> {
+        let controllers = self.controllers.lock().ok()?;
+        controllers
+            .iter()
+            .find(|entry| entry.remote == remote)
+            .map(|entry| EventToken(entry.token))
+    }
+
+    pub fn is_connected(&self, remote: &str) -> bool {
+        self.controllers
+            .lock()
+            .map(|controllers| controllers.iter().any(|entry| entry.remote == remote))
+            .unwrap_or(false)
+    }
+
+    fn token_connected(&self, token: u64) -> bool {
+        self.controllers
+            .lock()
+            .map(|controllers| controllers.iter().any(|entry| entry.token == token))
+            .unwrap_or(false)
+    }
+
+    pub fn connected_controllers(&self) -> Vec<String> {
+        self.controllers
+            .lock()
+            .map(|controllers| {
+                controllers
+                    .iter()
+                    .map(|entry| entry.remote.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn channels(&self, token: u64) -> Option<Arc<ClipboardTextChannels>> {
+        let controllers = self.controllers.lock().ok()?;
+        controllers
+            .iter()
+            .find(|entry| entry.token == token)
+            .map(|entry| Arc::clone(&entry.channels))
+    }
+
+    /// Records whether a controller accepts chunked clipboard text, from its
+    /// host-information announcement.
+    pub fn set_support(&self, remote: &str, supported: bool) {
+        let channels = self.controllers.lock().ok().and_then(|controllers| {
+            controllers
+                .iter()
+                .find(|entry| entry.remote == remote)
+                .map(|entry| Arc::clone(&entry.channels))
+        });
+        if let Some(channels) = channels {
+            channels.set_support(remote, supported);
+        }
+    }
+}
+
+/// Runtime side of the clipboard controller for a controlled-host session.
+pub struct HostClipboard {
+    state: Arc<ClipboardState>,
+    peer: Arc<Mutex<Option<Peer>>>,
+}
+
+impl HostClipboard {
+    pub fn new(state: Arc<ClipboardState>, peer: Arc<Mutex<Option<Peer>>>) -> Self {
+        Self { state, peer }
+    }
+}
+
+impl ClipboardHost for HostClipboard {
+    fn send_controller_data(&self, remote_id: &str, stream: &str, data: &[u8]) -> bool {
+        if !self.state.is_connected(remote_id) {
+            return false;
+        }
+        let Ok(peer) = self.peer.lock() else {
+            return false;
+        };
+        peer.as_ref()
+            .is_some_and(|peer| peer.send_reliable(stream, data))
+    }
+
+    fn send_viewer_data(&self, _session: &SessionView, _stream: &str, _data: &[u8]) -> bool {
+        // Viewer sessions arrive with the remote-control window unit.
+        false
+    }
+
+    fn is_authorized_controller(&self, remote_id: &str) -> bool {
+        self.state.is_connected(remote_id)
+    }
+
+    fn controller_events(&self, remote_id: &str) -> Option<EventToken> {
+        self.state.token(remote_id)
+    }
+
+    fn data_allowed(&self, events: EventToken) -> bool {
+        self.state.channels(events.0).is_some() && self.state.token_connected(events.0)
+    }
+
+    fn connected_controllers(&self) -> Vec<String> {
+        self.state.connected_controllers()
+    }
+
+    fn find_remote_session(&self, _remote_id: &str) -> Option<SessionView> {
+        None
+    }
+
+    fn remote_sessions(&self) -> Vec<SessionView> {
+        Vec::new()
+    }
+
+    fn clipboard_text(&self, events: EventToken) -> Option<Arc<ClipboardTextChannels>> {
+        self.state.channels(events.0)
+    }
+
+    fn set_device_sync_enabled(
+        &self,
+        _device_preference_key: &str,
+        _enabled: bool,
+    ) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+}
+
+/// The local OS clipboard used by the host loop.
+pub struct PlatformClipboard;
+
+#[cfg(target_os = "macos")]
+impl ClipboardBackend for PlatformClipboard {
+    fn change_count(&self) -> u64 {
+        crossdesk_platform::macos_clipboard::change_count()
+    }
+
+    // Native file offers (paste promises) arrive with the platform offer unit,
+    // so `clipboard_files` stays unadvertised until then.
+    fn files_supported(&self) -> bool {
+        false
+    }
+
+    fn read_text(&self) -> Option<String> {
+        Some(crossdesk_platform::macos_clipboard::get_text())
+    }
+
+    fn set_text(&self, text: &str) -> bool {
+        crossdesk_platform::macos_clipboard::set_text(text)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl ClipboardBackend for PlatformClipboard {
+    fn read_text(&self) -> Option<String> {
+        Some(String::new())
+    }
+
+    fn set_text(&self, _text: &str) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controllers_get_stable_tokens_until_disconnect() {
+        let state = ClipboardState::new();
+        state.connected("peer");
+        let token = state.token("peer").expect("token");
+        assert!(state.is_connected("peer"));
+        assert!(state.token_connected(token.0));
+        assert_eq!(state.connected_controllers(), vec!["peer".to_string()]);
+        assert!(state.channels(token.0).is_some());
+
+        state.disconnected("peer");
+        assert!(!state.is_connected("peer"));
+        assert!(state.token("peer").is_none());
+        assert!(!state.token_connected(token.0));
+        assert!(state.connected_controllers().is_empty());
+
+        // A reconnect gets a fresh token, so stale callbacks are rejected.
+        state.connected("peer");
+        assert_ne!(state.token("peer"), Some(token));
+    }
+
+    #[test]
+    fn duplicate_connections_keep_one_entry() {
+        let state = ClipboardState::new();
+        state.connected("peer");
+        let token = state.token("peer");
+        state.connected("peer");
+        assert_eq!(state.token("peer"), token);
+        assert_eq!(state.connected_controllers().len(), 1);
+    }
+}

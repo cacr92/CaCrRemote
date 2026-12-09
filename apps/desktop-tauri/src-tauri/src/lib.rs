@@ -4,6 +4,7 @@
 //! capture/input and the MiniRTC session land in their own units and are not
 //! wired into this shell yet.
 
+mod clipboard;
 mod host;
 mod session;
 
@@ -211,7 +212,10 @@ fn save_settings(
         return Err("Invalid proxy settings".into());
     }
     let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
-    settings.apply(&mut config)
+    settings.apply(&mut config)?;
+    drop(config);
+    state.host.set_clipboard_sync(settings.clipboard_sync);
+    Ok(())
 }
 
 #[tauri::command]

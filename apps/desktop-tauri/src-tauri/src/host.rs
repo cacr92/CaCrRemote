@@ -11,27 +11,31 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use crossdesk_core::host_session::{
-    FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
+    DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
 use crossdesk_core::remote_input::{InputBackend, InputOutcome};
 use crossdesk_minirtc::{
     ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
 };
 use crossdesk_wire::constants::{
-    CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM, KEYBOARD_STREAM, MOUSE_STREAM,
+    CLIPBOARD_FILES_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
+    KEYBOARD_STREAM, MOUSE_STREAM,
 };
 use crossdesk_wire::cursor::HostPlatform;
 use crossdesk_wire::display_stream_id::make_display_stream_id;
 use crossdesk_wire::remote_action::{
     HostDisplay, HostInfo, Payload, PrivacyCommandFlag, RemoteAction,
 };
+use crossdesk_wire::web_clipboard;
 use serde::Serialize;
 use tauri::Emitter;
 
+use crate::clipboard::{ClipboardState, HostClipboard, PlatformClipboard};
+
 const AUDIO_STREAM: &str = "control_audio";
-const CLIPBOARD_STREAM: &str = "clipboard";
 const TICK: Duration = Duration::from_millis(10);
 const STATUS_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -52,6 +56,7 @@ pub struct Host {
     snapshot: Arc<Mutex<HostSnapshot>>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
+    clipboard: Arc<Mutex<Option<ClipboardController>>>,
 }
 
 impl Host {
@@ -87,6 +92,20 @@ impl Host {
         }
         let fps = fps.clamp(1, 120);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
+        let slot = Arc::new(Mutex::new(None));
+        let clipboard_state = Arc::new(ClipboardState::new());
+        let clipboard = ClipboardController::new(
+            Arc::new(HostClipboard::new(
+                Arc::clone(&clipboard_state),
+                Arc::clone(&slot),
+            )),
+            Arc::new(PlatformClipboard),
+            Arc::new(|| {}),
+        );
+        clipboard.initialize(config.is_clipboard_sync_enabled());
+        if let Ok(mut current) = self.clipboard.lock() {
+            *current = Some(clipboard.clone());
+        }
         let snapshot = Arc::clone(&self.snapshot);
         {
             let mut current = snapshot.lock().map_err(|_| "Host unavailable")?;
@@ -108,6 +127,9 @@ impl Host {
             peer_config,
             displays,
             fps,
+            slot,
+            clipboard_state,
+            clipboard,
         );
         Ok(self.snapshot())
     }
@@ -116,10 +138,27 @@ impl Host {
     pub fn stop(&self) {
         self.running.store(false, Ordering::Relaxed);
         self.ticket.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut current) = self.clipboard.lock() {
+            if let Some(clipboard) = current.take() {
+                clipboard.shutdown();
+            }
+        }
         if let Ok(mut snapshot) = self.snapshot.lock() {
             snapshot.running = false;
             snapshot.signal = "closed".into();
             snapshot.controllers.clear();
+        }
+    }
+
+    /// Applies the clipboard-sync setting to a running host.
+    pub fn set_clipboard_sync(&self, enabled: bool) {
+        let clipboard = self
+            .clipboard
+            .lock()
+            .ok()
+            .and_then(|current| current.clone());
+        if let Some(clipboard) = clipboard {
+            clipboard.set_sync_enabled(enabled, Instant::now());
         }
     }
 }
@@ -345,10 +384,12 @@ fn spawn(
     peer_config: PeerConfig,
     displays: Vec<DisplaySpec>,
     fps: u32,
+    slot: Arc<Mutex<Option<Peer>>>,
+    clipboard_state: Arc<ClipboardState>,
+    clipboard: ClipboardController,
 ) {
     thread::spawn(move || {
         let (tx, rx) = mpsc::channel();
-        let slot = Arc::new(Mutex::new(None));
         let setup = create_peer(&peer_config, &slot, tx, displays.len());
         if let Err(error) = setup {
             finish(&app, &snapshot, &running, error);
@@ -389,16 +430,40 @@ fn spawn(
                         }
                     }
                     Ok(Event::Connection(status, controller)) => match status {
-                        ConnectionStatus::Connected => host.controller_connected(&controller),
+                        ConnectionStatus::Connected => {
+                            clipboard_state.connected(&controller);
+                            host.controller_connected(&controller)
+                        }
                         ConnectionStatus::Disconnected
                         | ConnectionStatus::Failed
                         | ConnectionStatus::Closed => {
+                            clipboard_state.disconnected(&controller);
+                            clipboard.forget_web(&controller);
                             host.controller_disconnected(&controller, now)
                         }
                         _ => {}
                     },
                     Ok(Event::Data(data, controller, stream)) => {
-                        host.data(&controller, &stream, &data, now);
+                        let token = clipboard_state.token(&controller);
+                        if stream == web_clipboard::STREAM {
+                            if let Some(token) = token {
+                                clipboard.receive_web(&data, &controller, token);
+                            }
+                        } else if stream == CLIPBOARD_FILES_STREAM {
+                            if let Some(token) = token {
+                                clipboard.receive_files(&data, &controller, token);
+                            }
+                        } else if stream == CLIPBOARD_STREAM {
+                            if let Some(token) = token {
+                                clipboard.receive_native_text(&data, &controller, token, None);
+                            }
+                        } else {
+                            let outcome = host.data(&controller, &stream, &data, now);
+                            if let DataOutcome::HostInformation(info) = outcome {
+                                clipboard_state
+                                    .set_support(&controller, info.supports_chunked_clipboard_text);
+                            }
+                        }
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
@@ -414,6 +479,7 @@ fn spawn(
             }
             let _ = host.take_video_settings();
             host.tick(now);
+            clipboard.tick(now);
 
             if now.duration_since(last_status) >= STATUS_INTERVAL {
                 last_status = now;
@@ -447,6 +513,8 @@ fn create_peer(
         KEYBOARD_STREAM,
         CONTROL_STREAM,
         CLIPBOARD_STREAM,
+        CLIPBOARD_FILES_STREAM,
+        web_clipboard::STREAM,
         FILE_STREAM,
         FILE_FEEDBACK_STREAM,
     ] {
@@ -528,7 +596,8 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
         supports_relative_mouse: crossdesk_wire::remote_action::host_supports_relative_mouse(),
         supports_deskhub_preview: true,
         supports_deskhub_resolution: true,
-        supports_chunked_clipboard_text: false,
+        // The host implements the chunked native clipboard channel.
+        supports_chunked_clipboard_text: true,
         ..HostInfo::default()
     }
 }
