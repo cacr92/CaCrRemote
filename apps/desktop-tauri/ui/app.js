@@ -99,6 +99,76 @@
     $("#device-count").textContent = "";
   }
 
+  function renderTrustedDevices(devices) {
+    const list = $("#trusted-list");
+    list.replaceChildren();
+    $("#trusted-count").textContent = devices.length ? String(devices.length) : "";
+    if (!devices.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = i18n.t("暂无可信设备");
+      list.append(empty);
+      return;
+    }
+    devices.forEach((device) => {
+      const row = document.createElement("div");
+      row.className = "trusted-row";
+
+      const meta = document.createElement("div");
+      meta.className = "trusted-meta";
+      const name = document.createElement("strong");
+      name.textContent = device.name || device.deviceId;
+      const id = document.createElement("span");
+      id.className = "muted";
+      id.textContent = device.deviceId;
+      const fingerprint = document.createElement("code");
+      fingerprint.className = "fingerprint";
+      fingerprint.hidden = true;
+      fingerprint.textContent = device.fingerprint;
+      meta.append(name, id, fingerprint);
+
+      const actions = document.createElement("div");
+      actions.className = "trusted-actions";
+      const showFingerprint = document.createElement("button");
+      showFingerprint.className = "ghost";
+      showFingerprint.type = "button";
+      showFingerprint.textContent = i18n.t("查看指纹");
+      showFingerprint.addEventListener("click", () => {
+        fingerprint.hidden = !fingerprint.hidden;
+        showFingerprint.textContent = i18n.t(fingerprint.hidden ? "查看指纹" : "收起指纹");
+      });
+      const remove = document.createElement("button");
+      remove.className = "ghost";
+      remove.type = "button";
+      remove.textContent = i18n.t("移除信任");
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(i18n.t("移除信任") + "?")) return;
+        try {
+          await invoke("remove_trusted_device", { publicKey: device.publicKey });
+          await loadTrustedDevices();
+        } catch (error) {
+          toast(i18n.t("操作失败") + " " + error, true);
+        }
+      });
+      actions.append(showFingerprint, remove);
+      row.append(meta, actions);
+      list.append(row);
+    });
+  }
+
+  async function loadTrustedDevices() {
+    try {
+      renderTrustedDevices(await invoke("trusted_devices"));
+    } catch (error) {
+      const list = $("#trusted-list");
+      list.replaceChildren();
+      const failed = document.createElement("p");
+      failed.className = "muted";
+      failed.textContent = String(error);
+      list.append(failed);
+    }
+  }
+
   function showBuild(info) {
     $("#version").textContent = "v" + info.version;
     $("#about-version").textContent = info.version;
@@ -203,6 +273,7 @@
       showConnectionState();
       showIdentity(identity);
       showBuild(info);
+      await loadTrustedDevices();
       i18n.apply();
     } catch (error) {
       toast(String(error), true);

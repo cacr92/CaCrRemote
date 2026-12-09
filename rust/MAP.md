@@ -29,7 +29,7 @@
 | 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a 已 gate；其余待 2、9 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6t 已 gate；6d/6f/6h 随 2/8/9 |
-| 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/身份/本地化已接通；设备列表与串流窗口随 8/9 |
+| 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/身份/本地化/可信设备管理已接通；会话列表与串流窗口随 8/9 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
 | 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` | todo | 待 6 完成 |
 | 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |

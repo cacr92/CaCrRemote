@@ -365,3 +365,36 @@ input[type="radio"] {
     grid-template-columns: 1fr;
   }
 }
+.trusted-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trusted-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+}
+
+.trusted-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.trusted-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fingerprint {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}

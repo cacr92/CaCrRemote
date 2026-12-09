@@ -14,6 +14,7 @@ use crossdesk_core::config_center::{
 };
 use crossdesk_core::identity_store;
 use crossdesk_core::rd_log;
+use crossdesk_core::trusted_devices::TrustedDevices;
 use crossdesk_core::{log_info, log_warn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -184,6 +185,50 @@ fn identity(state: tauri::State<'_, AppState>) -> Result<Option<Value>, String> 
     identity_store::read(&state.paths.config_dir.join("trusted-devices"))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrustedDeviceDto {
+    public_key: String,
+    name: String,
+    device_id: String,
+    fingerprint: String,
+}
+
+fn open_trusted_devices(state: &AppState) -> Result<TrustedDevices, String> {
+    let require_existing = state
+        .config
+        .lock()
+        .map_err(|_| "Settings unavailable")?
+        .is_trusted_devices_only();
+    TrustedDevices::open(
+        &state.paths.config_dir.join("trusted-devices"),
+        &state.paths.cache_dir,
+        require_existing,
+    )
+}
+
+#[tauri::command]
+fn trusted_devices(state: tauri::State<'_, AppState>) -> Result<Vec<TrustedDeviceDto>, String> {
+    Ok(open_trusted_devices(&state)?
+        .list()
+        .into_iter()
+        .map(|device| TrustedDeviceDto {
+            fingerprint: TrustedDevices::fingerprint_of(&device.public_key).unwrap_or_default(),
+            public_key: device.public_key,
+            name: device.name,
+            device_id: device.device_id,
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn remove_trusted_device(
+    state: tauri::State<'_, AppState>,
+    public_key: String,
+) -> Result<(), String> {
+    open_trusted_devices(&state)?.remove(&public_key)
+}
+
 #[tauri::command]
 fn build_info() -> BuildInfo {
     let identity = build_identity();
@@ -273,6 +318,8 @@ pub fn run() {
             save_settings,
             localization_catalog,
             identity,
+            trusted_devices,
+            remove_trusted_device,
             build_info
         ])
         .run(tauri::generate_context!())
