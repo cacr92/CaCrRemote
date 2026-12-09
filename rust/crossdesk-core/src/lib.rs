@@ -24,6 +24,7 @@ pub mod rd_log;
 pub mod received_video_stats;
 pub mod session_lifecycle;
 pub mod trusted_devices;
+pub mod unlock_exchange;
 pub mod update_checker;
 pub mod update_controller;
 pub mod updater;
