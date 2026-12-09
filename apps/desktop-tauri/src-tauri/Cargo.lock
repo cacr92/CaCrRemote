@@ -686,6 +686,7 @@ name = "crossdesk-platform"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
+ "core-foundation",
  "crossdesk-minirtc-sys",
  "crossdesk-wire",
  "dispatch2",

@@ -12,6 +12,8 @@ pub mod macos_capture;
 #[cfg(target_os = "macos")]
 pub mod macos_clipboard;
 #[cfg(target_os = "macos")]
+pub mod macos_file_offer;
+#[cfg(target_os = "macos")]
 pub mod macos_input;
 #[cfg(target_os = "macos")]
 pub mod macos_paths;

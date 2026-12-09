@@ -9,9 +9,13 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "macos")]
+use crossdesk_core::clipboard_controller::FileOfferError;
 use crossdesk_core::clipboard_controller::{
     ClipboardBackend, ClipboardHost, EventToken, SessionView,
 };
+#[cfg(target_os = "macos")]
+use crossdesk_core::clipboard_file_transfer::ClipboardFilePromise;
 use crossdesk_core::clipboard_text_channels::ClipboardTextChannels;
 use crossdesk_minirtc::Peer;
 
@@ -181,16 +185,54 @@ impl ClipboardHost for HostClipboard {
 /// The local OS clipboard used by the host loop.
 pub struct PlatformClipboard;
 
+/// Adapts the shared file promise to the platform offer traits.
+#[cfg(target_os = "macos")]
+struct PromiseBatch(Arc<crossdesk_core::clipboard_file_transfer::PromiseFiles>);
+
+#[cfg(target_os = "macos")]
+impl crossdesk_platform::macos_file_offer::FileBatch for PromiseBatch {
+    fn paths(&self) -> Vec<String> {
+        self.0.paths()
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct PromiseOffer(Arc<crossdesk_core::clipboard_file_transfer::ClipboardFilePromise>);
+
+#[cfg(target_os = "macos")]
+impl crossdesk_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
+    fn fingerprint(&self) -> u64 {
+        Arc::as_ptr(&self.0) as u64
+    }
+
+    fn valid(&self) -> bool {
+        self.0.valid()
+    }
+
+    fn wait_files(&self) -> Option<Box<dyn crossdesk_platform::macos_file_offer::FileBatch>> {
+        self.0.wait().map(|files| {
+            Box::new(PromiseBatch(files))
+                as Box<dyn crossdesk_platform::macos_file_offer::FileBatch>
+        })
+    }
+
+    fn fail(&self) {
+        self.0.fail();
+    }
+}
+
 #[cfg(target_os = "macos")]
 impl ClipboardBackend for PlatformClipboard {
     fn change_count(&self) -> u64 {
         crossdesk_platform::macos_clipboard::change_count()
     }
 
-    // Native file offers (paste promises) arrive with the platform offer unit,
-    // so `clipboard_files` stays unadvertised until then.
     fn files_supported(&self) -> bool {
-        false
+        true
+    }
+
+    fn get_files(&self) -> Option<Vec<String>> {
+        crossdesk_platform::macos_clipboard::get_files()
     }
 
     fn read_text(&self) -> Option<String> {
@@ -199,6 +241,25 @@ impl ClipboardBackend for PlatformClipboard {
 
     fn set_text(&self, text: &str) -> bool {
         crossdesk_platform::macos_clipboard::set_text(text)
+    }
+
+    fn owns_file_offer(&self, offer: &Arc<ClipboardFilePromise>) -> bool {
+        crossdesk_platform::macos_file_offer::owns_file_offer(Arc::as_ptr(offer) as u64)
+    }
+
+    fn set_file_offer(&self, offer: Arc<ClipboardFilePromise>) -> Result<(), FileOfferError> {
+        if offer.entries().is_empty() {
+            return Err(FileOfferError::PublishFailed);
+        }
+        if crossdesk_platform::macos_file_offer::set_file_offer(Arc::new(PromiseOffer(offer))) {
+            Ok(())
+        } else {
+            Err(FileOfferError::PublishFailed)
+        }
+    }
+
+    fn clear_file_offer(&self) {
+        crossdesk_platform::macos_file_offer::clear_file_offer();
     }
 }
 
