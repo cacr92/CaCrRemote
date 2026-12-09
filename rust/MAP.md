@@ -108,6 +108,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | 待定 | todo | HTTP 代理与进程控制，随网络单元与单元 8 |
 | 6i | `gui/runtime/` 小型状态机（host_ip_policy、disconnect_lock_policy、connection_latency、device_presence_cache、confirmed_video_frame_rate、cursor_position、display_resolution_state、display_resolution_restoration） | `gui_state.rs` | gated | 单测 16 项（策略/去抖/过期/帧率确认/光标映射/分辨率握手与回滚） |
 | 6j | `gui/runtime/device_identity_store.*` | `identity_store.rs` | gated | 单测 7 项（私有 0600 文档、flock 争用、损坏/超限拒绝、无变化不重写）；Windows 锁随单元 8 |
+| 6k | `gui/runtime/announcement_inbox.*` | `announcement_inbox.rs` | gated | 单测 9 项（scope 分文件、摘要 200/正文 20 分页、12s 截止、pending_catalog、协议校验、已读/忽略持久化）；主机名规范化由单元 9 的 MiniRTC 适配层提供 |
 
 ## 单元 4：`apps/cli` 拆分
 

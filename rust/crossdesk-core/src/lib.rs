@@ -3,6 +3,7 @@
 //! Platform capture/input code, the MiniRTC bridge and the Tauri UI arrive in
 //! their own units; this crate starts with the portable state machines.
 
+pub mod announcement_inbox;
 pub mod build_identity;
 pub mod config_center;
 pub mod gui_state;
