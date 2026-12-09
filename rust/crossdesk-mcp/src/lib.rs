@@ -7,4 +7,5 @@ pub mod browser_host;
 pub mod common;
 pub mod environment;
 pub mod native;
+pub mod sessions;
 pub mod store;
