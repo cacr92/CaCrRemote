@@ -10,6 +10,8 @@ pub mod linux_cursor;
 pub mod macos_autostart;
 pub mod macos_capture;
 #[cfg(target_os = "macos")]
+pub mod macos_clipboard;
+#[cfg(target_os = "macos")]
 pub mod macos_input;
 #[cfg(target_os = "macos")]
 pub mod macos_paths;
