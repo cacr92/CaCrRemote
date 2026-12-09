@@ -106,6 +106,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9 |
 | 6g | `updater/update_core.*`（签名信封、发布文件名、包校验、安装顺序） | `updater.rs` | gated | 单测 8 项（Ed25519 签名/篡改、平台/版本/URL 规则、SHA-256、包与文本、安装顺序） |
 | 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | 待定 | todo | HTTP 代理与进程控制，随网络单元与单元 8 |
+| 6i | `gui/runtime/` 小型状态机（host_ip_policy、disconnect_lock_policy、connection_latency、device_presence_cache、confirmed_video_frame_rate、cursor_position、display_resolution_state） | `gui_state.rs` | gated | 单测 13 项（策略/去抖/过期/帧率确认/光标映射/分辨率握手） |
 
 ## 单元 4：`apps/cli` 拆分
 

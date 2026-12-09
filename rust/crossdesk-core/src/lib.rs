@@ -5,6 +5,7 @@
 
 pub mod build_identity;
 pub mod config_center;
+pub mod gui_state;
 pub mod ini;
 pub mod private_file;
 pub mod rd_log;
