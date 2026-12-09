@@ -6,6 +6,7 @@
 
 pub mod cursor_presentation;
 pub mod device_trust;
+pub mod file_transfer_core;
 pub mod game_input;
 pub mod game_layout;
 pub mod protocol;

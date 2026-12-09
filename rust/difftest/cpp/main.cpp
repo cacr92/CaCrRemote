@@ -15,6 +15,7 @@
 #include <mobile_game_input.h>
 #include <mobile_game_layout.h>
 #include <mobile_video_timing.h>
+#include <file_transfer_core.h>
 #include <preview_subscription.h>
 #include <relative_mouse_motion.h>
 #include <remote_action.h>
@@ -27,7 +28,11 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <iostream>
 #include <limits>
 #include <optional>
@@ -713,6 +718,183 @@ json Handle(const json& command) {
         std::all_of(generated.begin(), generated.end(), [](char c) {
           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
         });
+  } else if (op == "ft_session") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() /
+        ("crossdesk-ft-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root, ec);
+    auto relative = [&](const fs::path& path) {
+      return path.lexically_relative(root).generic_string();
+    };
+    auto normalize = [](std::string path) {
+      std::vector<std::string> parts;
+      std::size_t start = 0;
+      for (;;) {
+        const auto slash = path.find('/', start);
+        parts.push_back(path.substr(
+            start, slash == std::string::npos ? std::string::npos : slash - start));
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+      }
+      for (auto& part : parts) {
+        if (part.rfind(".crossdesk-", 0) == 0) {
+          part = ".crossdesk-staging";
+          continue;
+        }
+        bool token = !part.empty() && part.find('-') != std::string::npos;
+        for (char c : part)
+          if (!std::isdigit(static_cast<unsigned char>(c)) && c != '-') token = false;
+        if (token) {
+          part = "token";
+          continue;
+        }
+        for (std::size_t i = 0; i < part.size();) {
+          if (part[i] == '_') {
+            std::size_t j = i + 1;
+            while (j < part.size() && std::isdigit(static_cast<unsigned char>(part[j])))
+              ++j;
+            if (j - i - 1 >= 10) {
+              part.replace(i, j - i, "_stamp");
+              i += 6;
+              continue;
+            }
+          }
+          ++i;
+        }
+      }
+      std::string joined;
+      for (const auto& part : parts) {
+        if (!joined.empty()) joined += '/';
+        joined += part;
+      }
+      return joined;
+    };
+    const json file_map = command.value("files", json::object());
+    for (const auto& [path, hex] : file_map.items()) {
+      const fs::path file = root / fs::u8path(path);
+      fs::create_directories(file.parent_path(), ec);
+      std::ofstream output(file, std::ios::binary);
+      const std::string bytes = FromHex(hex.get<std::string>());
+      output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    crossdesk::file_transfer::Options options;
+    options.remove_source = command.value("remove_source", false);
+    options.receive_subdirectory = command.value("receive_subdirectory", false);
+    options.max_incoming = command.value("max_incoming", std::size_t{0});
+    std::vector<std::pair<std::string, std::string>> packets;
+    json events = json::array();
+    json receives = json::array();
+    crossdesk::file_transfer::Session session(
+        [&](const char* stream, const char* data, std::size_t size) {
+          packets.emplace_back(stream, ToHex(data, size));
+          return 0;
+        },
+        [&](const std::string& name, double value, bool sending, const std::string& path) {
+          events.push_back(json{{"name", ToHex(name.data(), name.size())},
+                                {"value", value},
+                                {"sending", sending},
+                                {"path", normalize(relative(fs::u8path(path)))}});
+        },
+        options,
+        [&](const crossdesk::file_transfer::ReceiveState& state) {
+          receives.push_back(json{{"id", state.id},
+                                  {"name", ToHex(state.name.data(), state.name.size())},
+                                  {"total", state.total},
+                                  {"received", state.received},
+                                  {"status", static_cast<int>(state.status)}});
+        });
+
+    json steps = json::array();
+    // Real clock base: CancelReceive/Cancel internally use Clock::now(), so a
+    // synthetic epoch base would make injected and internal times disagree.
+    const auto base = crossdesk::file_transfer::Session::Clock::now();
+    for (const auto& step : command.value("steps", json::array())) {
+      const std::string what = step.value("do", std::string{});
+      const auto now = base + std::chrono::milliseconds(step.value("now", uint64_t{0}));
+      json result;
+      if (what == "start") {
+        result["ret"] = session.Start(root / fs::u8path(step.value("path", std::string{})),
+                                      step.value("name", std::string{}), now,
+                                      step.value("id", 0u));
+      } else if (what == "pump") {
+        result["ret"] = session.Pump(now);
+      } else if (what == "ack") {
+        const std::string bytes = FromHex(step.value("hex", std::string{}));
+        session.Ack(bytes.data(), bytes.size(), now);
+        result["ret"] = nullptr;
+      } else if (what == "receive") {
+        const std::string bytes = FromHex(step.value("hex", std::string{}));
+        result["ret"] = session.Receive(bytes.data(), bytes.size(), now);
+      } else if (what == "receive_fields") {
+        const std::string payload = FromHex(step.value("payload", std::string{}));
+        const std::string name = step.value("name", std::string{});
+        const bool first = step.value("first", false);
+        const auto chunk = crossdesk::EncodeFileChunk(
+            step.value("file_id", 0u), step.value("offset", uint64_t{0}),
+            step.value("total", uint64_t{0}), payload.data(), payload.size(),
+            first ? &name : nullptr, first, step.value("last", false));
+        result["ret"] = session.Receive(chunk.data(), chunk.size(), now);
+      } else if (what == "cancel_receive") {
+        session.CancelReceive(step.value("id", 0u));
+        result["ret"] = nullptr;
+      } else if (what == "cancel_send") {
+        result["ret"] = session.CancelSend();
+      } else if (what == "cancel") {
+        session.Cancel();
+        result["ret"] = nullptr;
+      } else if (what == "set_directory") {
+        session.SetDirectory(root / fs::u8path(step.value("dir", std::string{})));
+        result["ret"] = nullptr;
+      } else if (what == "reserve") {
+        result["ret"] = session.ReserveDirectory(
+            step.value("id", 0u), root / fs::u8path(step.value("dir", std::string{})));
+      } else if (what == "snapshot") {
+        const auto state = session.Snapshot();
+        result["state"] = json{{"id", state.id}, {"total", state.total},
+                               {"acknowledged", state.acknowledged},
+                               {"status", static_cast<int>(state.status)}};
+        result["ret"] = nullptr;
+      } else {
+        result["error"] = "unknown step";
+      }
+      result["do"] = what;
+      steps.push_back(result);
+    }
+
+    out["steps"] = steps;
+    out["packets"] = json::array();
+    for (const auto& [stream, hex] : packets)
+      out["packets"].push_back(json{{"stream", stream}, {"hex", hex}});
+    out["events"] = events;
+    out["receives"] = receives;
+    const auto state = session.Snapshot();
+    out["state"] = json{{"id", state.id}, {"total", state.total},
+                        {"acknowledged", state.acknowledged},
+                        {"status", static_cast<int>(state.status)}};
+    std::vector<json> files;
+    for (const auto& dir : command.value("list", json::array())) {
+      const fs::path base = root / fs::u8path(dir.get<std::string>());
+      if (!fs::exists(base, ec)) continue;
+      for (fs::recursive_directory_iterator it(base, ec), end; it != end; ++it) {
+        if (!it->is_regular_file()) continue;
+        // Staging files are still open and buffered; only published output counts.
+        if (it->path().filename() == ".partial") continue;
+        std::ifstream input(it->path(), std::ios::binary);
+        const std::string content((std::istreambuf_iterator<char>(input)),
+                                  std::istreambuf_iterator<char>());
+        files.push_back(json{{"path", normalize(relative(it->path()))},
+                             {"content", ToHex(content.data(), content.size())}});
+      }
+    }
+    std::sort(files.begin(), files.end(), [](const json& left, const json& right) {
+      return left["path"].get<std::string>() < right["path"].get<std::string>();
+    });
+    out["files"] = files;
+    fs::remove_all(root, ec);
   } else {
     out["error"] = "unknown op";
   }

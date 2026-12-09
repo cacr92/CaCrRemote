@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 
 use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
 use crossdesk_controller::device_trust::DeviceTrustIdentity;
+use crossdesk_controller::file_transfer_core::{
+    Options as TransferOptions, ReceiveState as TransferReceiveState, Session as TransferSession,
+};
 use crossdesk_controller::game_input::{GameInput, GamePointer};
 use crossdesk_controller::game_layout::update_game_layout;
 use crossdesk_controller::protocol::{
@@ -122,6 +125,80 @@ fn read_float(value: &Value, fallback: f32) -> f32 {
         }
     }
     fallback
+}
+
+fn ft_counter() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    COUNTER.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Path relative to the scenario root, always with `/` separators.
+fn ft_relative(root: &std::path::Path, path: &std::path::Path) -> String {
+    path.strip_prefix(root)
+        .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default()
+}
+
+/// Hides staging tokens, subdirectory tokens and conflict timestamps so the two
+/// implementations can be compared byte for byte.
+fn ft_normalize(path: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for part in path.split('/') {
+        if part.starts_with(".crossdesk-") {
+            parts.push(".crossdesk-staging".to_string());
+            continue;
+        }
+        let token = !part.is_empty()
+            && part.contains('-')
+            && part
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '-');
+        if token {
+            parts.push("token".to_string());
+            continue;
+        }
+        let characters: Vec<char> = part.chars().collect();
+        let mut cleaned = String::new();
+        let mut index = 0;
+        while index < characters.len() {
+            if characters[index] == '_' {
+                let mut end = index + 1;
+                while end < characters.len() && characters[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end - index > 10 {
+                    cleaned.push_str("_stamp");
+                    index = end;
+                    continue;
+                }
+            }
+            cleaned.push(characters[index]);
+            index += 1;
+        }
+        parts.push(cleaned);
+    }
+    parts.join("/")
+}
+
+fn ft_collect(dir: &std::path::Path, root: &std::path::Path, files: &mut Vec<(String, Vec<u8>)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            ft_collect(&path, root, files);
+        } else if path.is_file() {
+            // Staging files are private to the session; only published output counts.
+            if path.file_name().is_some_and(|name| name == ".partial") {
+                continue;
+            }
+            if let Ok(content) = std::fs::read(&path) {
+                files.push((ft_normalize(&ft_relative(root, &path)), content));
+            }
+        }
+    }
 }
 
 fn value_i64(value: &Value, key: &str, default: i64) -> i64 {
@@ -1062,6 +1139,183 @@ fn handle(command: &Value) -> Value {
                 "challenges": challenges,
                 "secret_cleared": secret.is_empty(),
                 "generated_ok": generated_ok,
+            })
+        }
+        "ft_session" => {
+            use std::sync::{Arc, Mutex};
+            let root = std::env::temp_dir().join(format!(
+                "crossdesk-ftrust-{}-{}",
+                std::process::id(),
+                ft_counter()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            let _ = std::fs::create_dir_all(&root);
+            if let Some(files) = command.get("files").and_then(Value::as_object) {
+                for (path, hex) in files {
+                    let target = root.join(path);
+                    if let Some(parent) = target.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = std::fs::write(target, from_hex(hex.as_str().unwrap_or("")));
+                }
+            }
+
+            let options = TransferOptions {
+                remove_source: value_bool(command, "remove_source", false),
+                receive_subdirectory: value_bool(command, "receive_subdirectory", false),
+                max_incoming: value_u64(command, "max_incoming", 0) as usize,
+            };
+            let packets = Arc::new(Mutex::new(Vec::<(String, Vec<u8>)>::new()));
+            let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+            let receives = Arc::new(Mutex::new(Vec::<Value>::new()));
+            let send = {
+                let packets = packets.clone();
+                Arc::new(move |stream: &str, bytes: &[u8]| {
+                    packets
+                        .lock()
+                        .unwrap()
+                        .push((stream.to_string(), bytes.to_vec()));
+                    0
+                })
+            };
+            let progress = {
+                let events = events.clone();
+                let event_root = root.clone();
+                Arc::new(
+                    move |name: &[u8], value: f64, sending: bool, path: &std::path::Path| {
+                        events.lock().unwrap().push(json!({
+                            "name": to_hex(name),
+                            "value": value,
+                            "sending": sending,
+                            "path": ft_normalize(&ft_relative(&event_root, path)),
+                        }));
+                    },
+                )
+            };
+            let receive_progress = {
+                let receives = receives.clone();
+                Arc::new(move |state: &TransferReceiveState| {
+                    receives.lock().unwrap().push(json!({
+                        "id": state.id,
+                        "name": to_hex(&state.name),
+                        "total": state.total,
+                        "received": state.received,
+                        "status": state.status as i32,
+                    }));
+                })
+            };
+            let session =
+                TransferSession::new(Some(send), Some(progress), Some(receive_progress), options);
+            let base = Instant::now();
+            let mut steps = Vec::new();
+            if let Some(list) = command.get("steps").and_then(Value::as_array) {
+                for step in list {
+                    let what = value_string(step, "do");
+                    let now = base + Duration::from_millis(value_u64(step, "now", 0));
+                    let mut result = json!({ "do": what });
+                    match what.as_str() {
+                        "start" => {
+                            let path = root.join(value_string(step, "path"));
+                            let name = value_string(step, "name");
+                            result["ret"] = json!(session.start_with_id(
+                                &path,
+                                name.as_bytes(),
+                                now,
+                                value_u64(step, "id", 0) as u32
+                            ));
+                        }
+                        "pump" => result["ret"] = json!(session.pump(now)),
+                        "ack" => {
+                            session.ack(&from_hex(&value_string(step, "hex")), now);
+                            result["ret"] = Value::Null;
+                        }
+                        "receive" => {
+                            result["ret"] =
+                                json!(session.receive(&from_hex(&value_string(step, "hex")), now));
+                        }
+                        "receive_fields" => {
+                            let payload = from_hex(&value_string(step, "payload"));
+                            let name = value_string(step, "name");
+                            let first = value_bool(step, "first", false);
+                            let chunk = encode_file_chunk(
+                                value_u64(step, "file_id", 0) as u32,
+                                value_u64(step, "offset", 0),
+                                value_u64(step, "total", 0),
+                                &payload,
+                                if first { Some(&name) } else { None },
+                                first,
+                                value_bool(step, "last", false),
+                            );
+                            result["ret"] = json!(session.receive(&chunk, now));
+                        }
+                        "cancel_receive" => {
+                            session.cancel_receive(value_u64(step, "id", 0) as u32);
+                            result["ret"] = Value::Null;
+                        }
+                        "cancel_send" => result["ret"] = json!(session.cancel_send()),
+                        "cancel" => {
+                            session.cancel();
+                            result["ret"] = Value::Null;
+                        }
+                        "set_directory" => {
+                            session.set_directory(root.join(value_string(step, "dir")));
+                            result["ret"] = Value::Null;
+                        }
+                        "reserve" => {
+                            let id = value_u64(step, "id", 0) as u32;
+                            let dir = root.join(value_string(step, "dir"));
+                            result["ret"] = json!(session.reserve_directory(id, dir));
+                        }
+                        "snapshot" => {
+                            let state = session.snapshot();
+                            result["state"] = json!({
+                                "id": state.id,
+                                "total": state.total,
+                                "acknowledged": state.acknowledged,
+                                "status": state.status as i32,
+                            });
+                            result["ret"] = Value::Null;
+                        }
+                        _ => result["error"] = json!("unknown step"),
+                    }
+                    steps.push(result);
+                }
+            }
+
+            let mut collected = Vec::new();
+            if let Some(list) = command.get("list").and_then(Value::as_array) {
+                for dir in list.iter().filter_map(Value::as_str) {
+                    ft_collect(&root.join(dir), &root, &mut collected);
+                }
+            }
+            collected.sort_by(|left, right| left.0.cmp(&right.0));
+            let files: Vec<Value> = collected
+                .into_iter()
+                .map(|(path, content)| json!({ "path": path, "content": to_hex(&content) }))
+                .collect();
+            let state = session.snapshot();
+            drop(session);
+            let packets: Vec<Value> = packets
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(stream, bytes)| json!({ "stream": stream, "hex": to_hex(bytes) }))
+                .collect();
+            let events = Value::Array(events.lock().unwrap().clone());
+            let receives = Value::Array(receives.lock().unwrap().clone());
+            let _ = std::fs::remove_dir_all(&root);
+            json!({
+                "steps": steps,
+                "packets": packets,
+                "events": events,
+                "receives": receives,
+                "state": {
+                    "id": state.id,
+                    "total": state.total,
+                    "acknowledged": state.acknowledged,
+                    "status": state.status as i32,
+                },
+                "files": files,
             })
         }
         _ => json!({ "error": "unknown op" }),

@@ -11,9 +11,11 @@ Run ./run.sh once first so both binaries exist.
 import argparse
 import json
 import random
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,9 +32,19 @@ def dumps(value):
 
 
 def run(binary, lines):
-    result = subprocess.run(
-        [str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True
-    )
+    # A private working directory: a session with no directory writes to "."
+    # and the two implementations must not see each other's files.
+    workdir = tempfile.mkdtemp(prefix="crossdesk-fuzz-")
+    try:
+        result = subprocess.run(
+            [str(binary)],
+            input="\n".join(lines) + "\n",
+            capture_output=True,
+            text=True,
+            cwd=workdir,
+        )
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
     if result.returncode != 0:
         sys.exit(f"{binary} exited {result.returncode}: {result.stderr[:2000]}")
     return result.stdout.splitlines()
@@ -424,6 +436,85 @@ def rnd_device_trust(rng):
     return command
 
 
+
+def ft_chunk(file_id, offset, total, payload, name=None, first=False, last=False):
+    raw_name = (name or "").encode()
+    flags = (1 if first else 0) | (2 if last else 0)
+    head = struct.pack("<IIQQIHB", 0x4A4E544D, file_id, offset, total,
+                       len(payload), len(raw_name), flags)
+    return (head + raw_name + payload).hex()
+
+
+def ft_ack(file_id, acked, total, flags):
+    return struct.pack("<IIQQI", 0x4A4E5443, file_id, acked, total, flags).hex()
+
+
+def rnd_ft_session(rng):
+    files = {}
+    if maybe(rng, 0.8):
+        files["src/a.bin"] = bytes(rng.randrange(256)
+                                    for _ in range(rng.randrange(50))).hex()
+    if maybe(rng, 0.2):
+        files["out/report.txt"] = "6f6c64"
+    command = {"op": "ft_session", "files": files, "list": ["out", "picked", "src"]}
+    if maybe(rng, 0.4):
+        command["receive_subdirectory"] = maybe(rng)
+    if maybe(rng, 0.2):
+        command["remove_source"] = maybe(rng)
+    if maybe(rng, 0.2):
+        command["max_incoming"] = rng.choice([0, 1, 2])
+    steps = []
+    ids = [rng.randrange(1, 50) for _ in range(3)]
+    for _ in range(rng.randrange(12)):
+        what = rng.choice(["start", "pump", "pump", "ack", "receive_fields",
+                           "receive_fields", "receive", "cancel_receive",
+                           "cancel_send", "set_directory", "reserve",
+                           "snapshot", "cancel"])
+        step = {"do": what, "now": rng.randrange(0, 40000)}
+        if what == "start":
+            step.update({"path": rng.choice(["src/a.bin", "src/missing.bin", "src"]),
+                         "name": rng.choice(["a.bin", "a.txt", "", "x" * 70, "中文.txt"]),
+                         "id": rng.choice([0, 0, 7, 9])})
+        elif what == "ack":
+            step["hex"] = ft_ack(rng.choice(ids + [0, 7]),
+                                 rng.choice([0, 1, 5, 40, 100]),
+                                 rng.choice([0, 5, 40]),
+                                 rng.choice([0, 1, 2, 3, 4, 0xFFFFFFFF]))
+        elif what == "receive_fields":
+            total = rng.choice([0, 1, 5, 10, 40])
+            offset = rng.choice([0, 0, 5, total])
+            payload = bytes(rng.randrange(256)
+                            for _ in range(rng.randrange(0, 12)))
+            first = maybe(rng)
+            last = maybe(rng)
+            step.update({"file_id": rng.choice(ids), "offset": offset,
+                         "total": total, "payload": payload.hex(),
+                         "name": rng.choice(["a.txt", "../evil:name?.bin",
+                                             "", ".partial", "中文.txt"]),
+                         "first": first, "last": last})
+        elif what == "receive":
+            total = rng.choice([0, 1, 5, 10])
+            offset = rng.choice([0, 0, 3])
+            payload = bytes(rng.randrange(256) for _ in range(rng.randrange(8)))
+            step["hex"] = rng.choice([
+                ft_chunk(rng.choice(ids), offset, total, payload,
+                         rng.choice(["a.txt", None, "x/y.txt"]),
+                         maybe(rng), maybe(rng)),
+                ft_chunk(rng.choice(ids), 0, 0, b"", None, False, True),
+                "",
+                "00" * 31,
+            ])
+        elif what == "cancel_receive":
+            step["id"] = rng.choice(ids)
+        elif what == "set_directory":
+            step["dir"] = rng.choice(["out", "picked", ""])
+        elif what == "reserve":
+            step.update({"id": rng.choice(ids), "dir": rng.choice(["picked", "out"])})
+        steps.append(step)
+    command["steps"] = steps
+    return command
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -437,7 +528,8 @@ def rnd_command(rng):
          "proto_privacy", "proto_sas", "proto_relative_mouse",
          "proto_video_settings", "proto_resolution", "game_input_events",
          "game_input_events", "game_input_events", "cursor_display_scale",
-         "device_trust", "device_trust"]
+         "device_trust", "device_trust",
+         "ft_session", "ft_session", "ft_session"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -469,6 +561,8 @@ def rnd_command(rng):
         return rnd_display_scale(rng)
     if op == "device_trust":
         return rnd_device_trust(rng)
+    if op == "ft_session":
+        return rnd_ft_session(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

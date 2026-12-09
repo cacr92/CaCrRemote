@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 38 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 39 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -79,6 +79,7 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
 | `game_input_events` | `events[{control,x,y,binding,pointer?}]` | `out`（每个发送的动作 JSON 串） |
 | `cursor_display_scale` | `width`、`height`、`rgba`(hex) | `out`（`DisplayScale` 的 float） |
 | `device_trust` | `seed`、`device_id`、`name`、`challenges[]`、`checks[]`、`host`?、`secret`? | `ok`、`fingerprint`、`pairing`、`advertise`、`responses[]`、`challenges[]`、`secret_cleared`、`generated_ok` |
+| `ft_session` | `files{}`(hex)、`steps[]{do,...}`、`list[]`、`remove_source`?、`receive_subdirectory`?、`max_incoming`? | `steps[]{do,ret,state?}`、`packets[]{stream,hex}`、`events[]`、`receives[]`、`state`、`files[]{path,content}` |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。
@@ -86,6 +87,10 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
 `CapturedCursorImage` 约定一致。`device_trust` 用 `seed` 重建身份：`fingerprint`、`pairing`
 与 `responses`（Ed25519 签名是确定性的，RFC 8032）必须逐字节相同；`generated_ok` 只比较
 `GeneratePrivateKey` 的输出形状（64 位小写十六进制），因为随机种子本身无法比较。
+`ft_session` 在各自的临时根目录里执行同一脚本，输出只包含**相对路径**：staging 目录名、
+子目录 token 与冲突时间戳都被归一化（`.crossdesk-staging` / `token` / `_stamp`），
+`.partial` 暂存文件不参与列表比较（C++ 的 `ofstream` 尚未刷新，内容不可比）。
+目录列表按路径排序。
 
 ## 语料约定
 
