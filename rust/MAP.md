@@ -82,8 +82,8 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 5b | `store.ts`（配置/凭据/锁） | `store.rs` | gated | 单测 8 项（内存凭据桩 + 真实临时目录） |
 | 5c | `native.ts` | `native.rs` | gated | 单测 5 项（Python 假 agent，覆盖 RPC/超时/协议校验） |
 | 5d | `sessions.ts` 视图模型、`describe`、面板选择、连接错误映射、解锁状态、观察/快照作用域、`wait_ui` 匹配 | `sessions.rs` | gated | 单测 11 项 |
-| 5e | `sessions.ts` 会话引擎（连接/恢复/截图/动作/文件/解锁） | 待定 | todo | 依赖 5c |
-| 5d | `sessions.ts`、`browser.ts`、`terminal.ts`、`terminal-view.ts`、`server.ts`、`main.ts`、`ui-actions.ts` | 待定 | todo | 随 5c 之后 |
+| 5e | `sessions.ts` 会话引擎：连接/状态/断开/视图绑定 | `engine.rs` | gated | 单测 4 项（Python 假 agent，覆盖连接、失败映射、鉴权前置） |
+| 5f | `sessions.ts` 其余动作（恢复/截图/输入/文件/解锁）、`browser.ts`、`terminal.ts`、`terminal-view.ts`、`server.ts`、`main.ts`、`ui-actions.ts` | 待定 | todo | 依赖 5e |
 
 ## 单元 4：`apps/cli` 拆分
 

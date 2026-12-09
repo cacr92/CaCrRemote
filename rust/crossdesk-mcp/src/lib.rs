@@ -5,6 +5,7 @@
 
 pub mod browser_host;
 pub mod common;
+pub mod engine;
 pub mod environment;
 pub mod native;
 pub mod sessions;

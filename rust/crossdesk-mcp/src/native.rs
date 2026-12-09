@@ -245,36 +245,40 @@ fn spawn_with_secret_fd(command: &mut Command) -> std::io::Result<(Child, std::f
     let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
     // SAFETY: same as above.
     let write = unsafe { OwnedFd::from_raw_fd(fds[1]) };
-    let read_fd = read.as_raw_fd();
-    let write_fd = write.as_raw_fd();
-    // Move both ends above the stdio range so fd 3 is free for dup2.
-    let read_fd = unsafe { libc::fcntl(read_fd, libc::F_DUPFD, 10) };
-    let write_fd = unsafe { libc::fcntl(write_fd, libc::F_DUPFD, 10) };
-    if read_fd < 0 || write_fd < 0 {
+    // Move both ends above the stdio range so fd 3 is free for dup2. The
+    // originals stay alive until after spawn so the child inherits the pipe.
+    // The child reads the secret, so its fd 3 is the read end.
+    // SAFETY: fcntl only duplicates an owned descriptor.
+    let read_dup = unsafe { libc::fcntl(read.as_raw_fd(), libc::F_DUPFD, 10) };
+    // SAFETY: same as above.
+    let write_dup = unsafe { libc::fcntl(write.as_raw_fd(), libc::F_DUPFD, 10) };
+    if read_dup < 0 || write_dup < 0 {
         return Err(std::io::Error::last_os_error());
     }
     // SAFETY: both are fresh descriptors from fcntl.
-    let read = unsafe { OwnedFd::from_raw_fd(read_fd) };
+    let read_dup = unsafe { OwnedFd::from_raw_fd(read_dup) };
     // SAFETY: same as above.
-    let write = unsafe { OwnedFd::from_raw_fd(write_fd) };
-    let write_raw = write.as_raw_fd();
-    let read_raw = read.as_raw_fd();
+    let write_dup = unsafe { OwnedFd::from_raw_fd(write_dup) };
+    let write_raw = write_dup.as_raw_fd();
+    let read_raw = read_dup.as_raw_fd();
     // SAFETY: the closure only calls async-signal-safe dup2/close before exec.
     unsafe {
         command.pre_exec(move || {
-            if libc::dup2(write_raw, 3) < 0 {
+            if libc::dup2(read_raw, 3) < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            libc::close(read_raw);
-            if write_raw != 3 {
-                libc::close(write_raw);
+            libc::close(write_raw);
+            if read_raw != 3 {
+                libc::close(read_raw);
             }
             Ok(())
         });
     }
     let child = command.spawn()?;
+    drop(read_dup);
     drop(read);
-    Ok((child, std::fs::File::from(write)))
+    drop(write);
+    Ok((child, std::fs::File::from(write_dup)))
 }
 
 #[cfg(not(unix))]
