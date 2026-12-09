@@ -5,18 +5,16 @@
 #![allow(non_upper_case_globals)]
 
 mod peer;
-pub mod resolution;
-pub mod sdr_color;
 
+pub use crossdesk_platform::sdr_color::SdrColor;
+pub use crossdesk_platform::video_resolution::{
+    fit_video_resolution, EncoderResolutionSelector, EncoderSizeSupport, VideoResolutionLimits,
+    MAX_VIDEO_PIXELS,
+};
 pub use peer::{
     ConnectionStatus, ExchangeStage, NetTrafficStats, Peer, PeerConfig, PeerError, PeerEvents,
     PeerProxy, SignalStatus, TraversalMode, TurnMode, VideoCodec, VideoFrame,
 };
-pub use resolution::{
-    fit_video_resolution, EncoderResolutionSelector, EncoderSizeSupport, VideoResolutionLimits,
-    MAX_VIDEO_PIXELS,
-};
-pub use sdr_color::SdrColor;
 
 use std::ffi::CStr;
 

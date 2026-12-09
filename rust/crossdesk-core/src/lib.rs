@@ -16,6 +16,7 @@ pub mod hpke;
 pub mod identity_cache;
 pub mod identity_store;
 pub mod ini;
+pub mod lan_identity;
 pub mod legacy_display_input;
 pub mod local_host_status;
 pub mod net_traffic_stats;

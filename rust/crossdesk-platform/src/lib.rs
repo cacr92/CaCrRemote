@@ -6,8 +6,13 @@
 pub mod captured_nv12_frame;
 pub mod hdr_tone_map;
 pub mod linux_cursor;
+pub mod macos_capture;
 pub mod macos_resolution;
+#[cfg(target_os = "macos")]
+pub mod macos_sck;
 pub mod nv12_scaler;
+pub mod sdr_color;
+pub mod video_resolution;
 pub mod windows_capture;
 
 pub use captured_nv12_frame::{CapturedFrame, FramePool};

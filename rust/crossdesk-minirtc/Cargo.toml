@@ -8,3 +8,4 @@ description = "Safe wrappers over the MiniRTC C API"
 
 [dependencies]
 crossdesk-minirtc-sys = { path = "../crossdesk-minirtc-sys" }
+crossdesk-platform = { path = "../crossdesk-platform" }

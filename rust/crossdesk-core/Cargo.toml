@@ -19,3 +19,5 @@ hkdf = "0.12"
 x25519-dalek = { version = "2.0", features = ["static_secrets"] }
 png = "0.17"
 flate2 = "1"
+argon2 = "0.5"
+crossdesk-minirtc-sys = { path = "../crossdesk-minirtc-sys" }

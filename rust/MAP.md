@@ -69,7 +69,8 @@
 | 2h | `file_browser.h/.cpp`、`controller_files.cpp` | `file_browser.rs`、`controller_files.rs` | gated | 目录/分页/目标路径 + 控制器命令差分；线程语义由单测覆盖（ADR-009） |
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
 | 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | `crossdesk-controller::{controller_session,diagnostics,latest_frame,encoded_video,frame_image}` | gated | 控制器状态机（登录/加入/能力/预览/输入确认/剪贴板/文件/帧槽/编码视频）14 项单测；帧槽与截图 9 项、编码视频 7 项、诊断白名单与轮转 3 项；MiniRTC 日志 ABI 已接入审计白名单 |
-| 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | `crossdesk-minirtc::history_server_endpoint` | porting | 历史服务器端点已 gate（小写/尾点/嵌入端口/WebSocket 路由/IPv6 规范化/非法回退）；麦克风、直连与 ID 代理随平台单元 |
+| 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | `crossdesk-minirtc::history_server_endpoint`、`crossdesk-core::lan_identity` | porting | 历史服务器端点已 gate（小写/尾点/嵌入端口/WebSocket 路由/IPv6 规范化/非法回退）；LAN 端点解析/地址规范化/6 位口令格式/Argon2id 校验 4 项单测；证书、加密口令存储、mDNS/UDP 会话随平台单元 |
+| 2k-1 | `network/lan/lan_identity.*`、`lan_password.*` 的解析与口令 | `crossdesk-core::lan_identity` | gated | 单测 4 项（端口/括号 IPv6/尾点 DNS、DNS 标签规则、口令字母表与随机生成、Argon2id 哈希/错误口令/损坏记录） |
 
 ## 单元 5：`apps/mcp` 拆分
 
@@ -100,7 +101,9 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | --- | --- | --- | --- | --- |
 | 8a | `screen_capturer/captured_nv12_frame.*` | `crossdesk-platform::captured_nv12_frame` | gated | 单测 4 项（奇数/溢出尺寸拒绝、短缓冲拒绝、描述符字段、retain 跨帧释放与短目标拒绝） |
 | 8b-1 | `display_resolution_mac.h`（模式筛选/排序/截断） | `crossdesk-platform::macos_resolution` | gated | 单测 5 项（密度/刷新率/IO 模式排序、不可用/隔行/拉伸过滤、Retina 像素尺寸、非法当前模式、截断保留活动模式）；需 CoreGraphics 枚举随 8b |
-| 8b | macOS ScreenCaptureKit / AVFoundation / 输入注入 / 隐私 / 托盘 / 解锁 | 待定 | todo | 需 macOS 平台环境 |
+| 8b-2 | `screen_capturer_sck_impl.mm` 像素缓冲/错误分类 | `crossdesk-platform::macos_capture` | gated | 单测 4 项（SCStream 错误分类、带 stride 的 NV12 紧凑拷贝、全范围归一化、短缓冲/坏 stride 拒绝） |
+| 8b-3 | `screen_capturer_sck.cpp` / `screen_capturer_sck_impl.mm` SCStream 采集 | `crossdesk-platform::macos_sck` | gated | 屏幕枚举、按显示启动/停止、帧回调（NV12）、帧率更新、中断上报；单测 1 项（零帧率拒绝）；本机终端无屏幕录制权限，未实机采集 |
+| 8b | macOS 输入注入 / 隐私 / 托盘 / 解锁 | 待定 | todo | 需 macOS 平台环境 |
 | 8e | `common/nv12_scaler.cpp`（I420 分离色度后缩放） | `crossdesk-platform::nv12_scaler` | gated | 单测 3 项（同尺寸恒等、双向缩放、非法几何/短缓冲拒绝）；与 C++ 参考实现 25 组随机输入 × 4 种滤波逐字节一致 |
 | 8c-1 | `capture_backend_policy.h`、`screen_capture_method.h`、`display_info.h`、`display_presence.h`、`display_label.h`、`hdr_tone_map_math.h`、`dxgi_capture_schedule.h`、`dxgi_cursor_state.h`、`secure_desktop_cursor_state.h`、`headless_recovery.h` | `crossdesk-platform::{windows_capture,hdr_tone_map}` | gated | 单测 17 项（后端顺序、显示存在性矩阵、合盖 GDI、目标身份、无头去抖/重试、光标修订、安全桌面 28 字节快照与 1.5s 失效、DXGI 节奏与超时、HDR 半精度解码/色调映射/短缓冲）
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |
