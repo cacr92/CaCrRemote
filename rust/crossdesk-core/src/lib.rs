@@ -43,6 +43,7 @@ pub mod private_file;
 pub mod rd_log;
 pub mod received_video_stats;
 pub mod recent_connection_ids;
+pub mod recent_connections_store;
 pub mod remote_input;
 pub mod session_lifecycle;
 pub mod shared_cursor_state;
