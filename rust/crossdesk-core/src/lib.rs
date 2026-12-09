@@ -49,6 +49,7 @@ pub mod recent_connections_store;
 pub mod remote_input;
 pub mod session_lifecycle;
 pub mod shared_cursor_state;
+pub mod thumbnail_image;
 pub mod trusted_devices;
 pub mod unlock_exchange;
 pub mod update_checker;

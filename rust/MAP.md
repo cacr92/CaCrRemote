@@ -161,15 +161,16 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6aj | `network/lan/lan_transport.cpp`（消息计数/字节预算、心跳、打开超时、通道与预认证准入） | `lan_channel_policy.rs` | gated | 单测 4 项（256 条/1MiB 预算、8s 打开与 15s 心跳超时、5s 空闲心跳、24 通道/64 事件/16 预认证准入）；套接字与 TLS 接线随平台传输单元 |
 | 6ak | `network/lan/lan_transport.cpp`（TLS 1.3 上下文、证书校验回调、指纹固定） | `lan_tls.rs` | gated | 单测 4 项（TLS1.3/无压缩/无私钥缓存上下文、坏证书/坏密钥拒绝、自签校验与指纹固定、客户端上下文构建）；WebSocket 握手与真实 TLS 流随传输接线 |
 | 6al | `gui/features/clipboard/clipboard_text_channels.h`（按对端的分片支持、连接代次、单包/分片发送、旧格式接收） | `clipboard_text_channels.rs` | gated | 单测 6 项（4MiB 上限、单包发送、分片需对端支持且协议 128KiB 上限、分片按序重组、NUL/超长包取消、代次变更丢弃半包、`forget` 使连接令牌失效） |
-| 6am | `thumbnail/thumbnail.*`（历史记录键：SHA-256、LAN 端点、控制端匿名化、记录代次） | `recent_connection_ids.rs` | gated | 单测 6 项（小写 sha256、LAN 键稳定性与格式、云端 id 公有/匿名映射、LAN 规范化地址与云端合法性、旧文件名、代次 claim/stale 写入不覆盖）；缩略图编解码、凭据库与历史文件读写随 8 |
+| 6am | `thumbnail/thumbnail.*`（历史记录键：SHA-256、LAN 端点、控制端匿名化、记录代次） | `recent_connection_ids.rs` | gated | 单测 6 项（小写 sha256、LAN 键稳定性与格式、云端 id 公有/匿名映射、LAN 规范化地址与云端合法性、旧文件名、代次 claim/stale 写入不覆盖）；预览编解码见 6av，凭据库与历史文件读写随 8 |
 | 6an | `gui/features/clipboard/clipboard_file_transfer.cpp`（v2 包类型/token、offer 校验、令牌回绕、队列预算） | `clipboard_file_protocol.rs` | gated | 单测 7 项（包编解码与撤销包、入站尺寸、offer 新旧比较与回绕、合法 offer 顺序、畸形/重复/越界/路径穿越/超量拒绝、总大小溢出、包数/字节预算）；文件会话引擎与缓存目录随 8 |
 | 6ao | `thumbnail/thumbnail.cpp`（旧文件名记录、AES-128-CBC 单块口令解密、主机名与尾部解析） | `legacy_history.rs` | gated | 单测 4 项（单块解密与尾部 NUL/大写 hex、长度/非 hex/坏填充拒绝、Y/N 文件名与 `@` 主机名、空/超长/NUL 口令与错密钥拒绝）；旧记录导入与历史文件迁移随 8 |
 | 6ap | `common/desktop_automation.*`（快照协议、元素引用、30s 过期/8 份上限、UI 文本清洗） | `desktop_automation.rs` | gated | 单测 8 项（UTF-8 边界截断与控制字符、能力/启动/URL 校验、快照重建索引与变更后失效、owner 隔离、越界/secure/无处理器、tree 参数校验与 inspect、过期与淘汰、元素/字节上限）；平台 provider（Windows/UIA、macOS AX、Linux AT-SPI）随 8 |
 | 6aq | `thumbnail/thumbnail.cpp`（v4 历史记录结构、旧 v3 域凭据结构校验、记录序列化） | `history_record.rs` | gated | 单测 7 项（入站记录解析/回写、文件名与身份校验、LAN 原生端点与旧 device_id、云端 id、delete 标记约束、v3 域凭据结构、v4 DNS pin）；凭据库读写与缩略图文件随 8 |
-| 6as | `thumbnail/thumbnail.cpp`（最近连接目录：`<id>.json` 读取/校验、按写入时间排序、原子保存、删除记录与预览） | `recent_connections_store.rs` | gated | 单测 2 项（保存/列举过滤坏 JSON 与杂项、加载、删除记录与预览）；PNG 预览写入与旧文件迁移随 8 |
+| 6as | `thumbnail/thumbnail.cpp`（最近连接目录：`<id>.json` 读取/校验、按写入时间排序、原子保存、删除记录与预览） | `recent_connections_store.rs` | gated | 单测 2 项（保存/列举过滤坏 JSON 与杂项、加载、删除记录与预览）；PNG 预览编解码见 6av，旧文件迁移随 8 |
 | 6ar | `gui/rendering/video_latency.h`（帧延迟样本、节奏桶、帧间隙、流水线阶段与窗口诊断） | `video_latency.rs` | gated | 单测 10 项（节奏桶边界与均值、呈现优先/估计回退与升级、非法捕获时间、1s/240 样本裁剪、按估计分槽的间隙与进行中间隙、阶段去重与提交等待、tick/wake 统计、乱序到达、重置尾部快照与 id 失效、主机时钟换算）；渲染器与主机时钟接入随 Tauri 单元 |
 | 6at | `gui/features/clipboard/clipboard_file_transfer.cpp`、`tools/clipboard_file_promise.*`（poll 驱动的文件会话：offer 校验/令牌、分块与 ACK、缓存目录、超时、撤销代次、进度聚合） | `clipboard_file_transfer.rs` | gated | 单测 7 项（入站队列预算、畸形 offer 拒绝、绝对路径/常规文件校验、promise 只请求一次并可取消、未解析 promise 失败与缓存目录清理、撤销撤回 offer 并清空队列、双引擎回环收发两个文件）；`clipboard_files` 流与原生剪贴板 offer 接入随 Tauri 单元 |
 | 6au | `gui/features/clipboard/clipboard_controller.{h,cpp}`、`clipboard_files_controller.cpp`（原生/网页剪贴板与文件会话编排：同步代次、本地采样轮询 250ms/2s、web HELLO/READY/READ/CLEAR、pending 替换与 32 读取上限、文件 offer 发布/撤销/通知、设备级同步开关） | `clipboard_controller.rs` | gated | 单测 8 项（本地复制基线与去重、失焦延迟后补发、web 握手与 READ 文本/EMPTY、web 写入 APPLIED、旧写 REJECTED 仅最新生效、禁用同步拒绝 READ 且丢弃半包、超限文本通知去重与关闭、文件 offer 发布与撤销）；被控端已被 Tauri 主循环接入（7 项接线单测），Windows/Linux 平台剪贴板后端与原生文件粘贴随 8 |
+| 6av | `thumbnail/thumbnail.cpp`（NV12→I420 平面缩放→ABGR、1024 长边预览、RGBA PNG、`DecodeImage` 居中 cover-crop + 通道盒式缩放） | `thumbnail_image.rs` | gated | 单测 4 项（长边上限不放大、NV12 预览往返 PNG、居中裁剪只取源中列、短缓冲/缺失文件/零目标拒绝）；libyuv `kFilterBox` 由整数盒式滤波替代，像素值可能略有差异 |
 
 ## 单元 4：`apps/cli` 拆分
 
