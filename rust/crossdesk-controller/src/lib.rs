@@ -5,6 +5,7 @@
 //! behavior by the differential harness under `rust/difftest`.
 
 pub mod cursor_presentation;
+pub mod device_trust;
 pub mod game_input;
 pub mod game_layout;
 pub mod protocol;

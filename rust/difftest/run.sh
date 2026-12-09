@@ -24,11 +24,20 @@ if [ -z "$deps" ]; then
 fi
 
 oracle="$build/oracle"
+openssl_flags=
+if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists openssl; then
+  openssl_flags="$(pkg-config --cflags --libs openssl)"
+  openssl_libdir=$(pkg-config --variable=libdir openssl)
+  if [ -n "$openssl_libdir" ]; then
+    openssl_flags="$openssl_flags -Wl,-rpath,$openssl_libdir"
+  fi
+fi
 if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/remote_action.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/app_version.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/file_transfer.cpp" -nt "$oracle" ] ||
-  [ "$repo/libs/controller/src/mobile_game_layout.cpp" -nt "$oracle" ]; then
+  [ "$repo/libs/controller/src/mobile_game_layout.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/controller/src/mobile_device_trust.cpp" -nt "$oracle" ]; then
   "$cxx" -std=c++17 -O1 -I "$repo/libs/wire/include" \
     -I "$repo/libs/controller/include" -I "$repo/deps/submodules/minirtc/src/api" \
     -I "$deps" \
@@ -37,6 +46,8 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
     "$repo/libs/wire/src/app_version.cpp" \
     "$repo/libs/wire/src/file_transfer.cpp" \
     "$repo/libs/controller/src/mobile_game_layout.cpp" \
+    "$repo/libs/controller/src/mobile_device_trust.cpp" \
+    $openssl_flags \
     -o "$oracle"
 fi
 

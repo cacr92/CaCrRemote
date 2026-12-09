@@ -92,3 +92,26 @@ FFI 边界必须：
 `gate` 的实质要求（fmt、clippy、测试、无 unwrap/panic、行为一致）由上述检查手工保证。
 
 **后果**：验证不依赖工具自动生成，需为每个单元手写差分用例。工作量更大，但结论可信。
+
+---
+
+## ADR-005 密码学原语：RustCrypto（ed25519-dalek + sha2）
+
+**状态**：已接受（2026-12-09）
+
+**背景**：`libs/controller/src/mobile_device_trust.cpp` 用 OpenSSL 的
+`EVP_PKEY_ED25519` 生成设备身份、签名配对挑战，并用 `SHA256` 计算公钥指纹。
+迁移后需要同样的字节输出，否则已配对的移动端会拒绝新的桌面身份。
+
+**决策**：Rust 侧使用 RustCrypto 的 `ed25519-dalek`（`default-features = false`，
+启用 `std`、`fast`、`rand_core`）与 `sha2`；随机数用 `rand_core` 的 `OsRng`。
+两者都遵循 RFC 8032，Ed25519 签名是确定性的，因此同一 seed 的私钥、公钥、
+签名与 SHA-256 指纹和 OpenSSL 逐字节一致。
+
+**验证**：`rust/difftest` 的 `device_trust` op 用固定 seed 比较 `fingerprint`、
+`pairing` 和 `ChallengeResponse` 的完整 JSON（含 `signature`）。只有
+`GeneratePrivateKey` 的随机结果无法比较，语料只断言其输出形状。
+
+**后果**：新增 3 个直接依赖（`ed25519-dalek`、`sha2`、`rand_core`），均为纯 Rust、
+无 C 依赖，跨平台（含 HarmonyOS/Android/iOS）构建更容易。平台仍负责把 seed
+存入安全存储，与 C++ 版相同。

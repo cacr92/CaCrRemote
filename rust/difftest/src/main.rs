@@ -8,6 +8,7 @@ use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 
 use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
+use crossdesk_controller::device_trust::DeviceTrustIdentity;
 use crossdesk_controller::game_input::{GameInput, GamePointer};
 use crossdesk_controller::game_layout::update_game_layout;
 use crossdesk_controller::protocol::{
@@ -1006,6 +1007,62 @@ fn handle(command: &Value) -> Value {
                 rgba: from_hex(&value_string(command, "rgba")),
             };
             json!({ "out": f64::from(MobileCursorPresentation::display_scale(&image)) })
+        }
+        "device_trust" => {
+            let seed = value_string(command, "seed");
+            let device_id = value_string(command, "device_id");
+            let name = value_string(command, "name");
+            let identity = DeviceTrustIdentity::from_seed(&seed);
+            let mut pairing = Value::Null;
+            let mut responses = Vec::new();
+            if let Some(identity) = &identity {
+                if let Some(info) = identity.pairing_info(&device_id, &name) {
+                    pairing = json!(info);
+                }
+                if let Some(challenges) = command.get("challenges").and_then(Value::as_array) {
+                    for challenge in challenges.iter().filter_map(Value::as_str) {
+                        responses.push(
+                            match identity.challenge_response(challenge, &device_id, &name) {
+                                Some(response) => json!(response),
+                                None => Value::Null,
+                            },
+                        );
+                    }
+                }
+            }
+            let advertise = command
+                .get("host")
+                .and_then(Value::as_str)
+                .and_then(DeviceTrustIdentity::advertise)
+                .map_or(Value::Null, |text| json!(text));
+            let challenges: Vec<bool> = command
+                .get("checks")
+                .and_then(Value::as_array)
+                .map(|checks| {
+                    checks
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(DeviceTrustIdentity::is_challenge)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut secret = value_string(command, "secret");
+            DeviceTrustIdentity::clear_secret(&mut secret);
+            let generated = DeviceTrustIdentity::generate_private_key();
+            let generated_ok = generated.len() == 64
+                && generated
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+            json!({
+                "ok": identity.is_some(),
+                "fingerprint": identity.as_ref().map_or("", DeviceTrustIdentity::fingerprint),
+                "pairing": pairing,
+                "advertise": advertise,
+                "responses": responses,
+                "challenges": challenges,
+                "secret_cleared": secret.is_empty(),
+                "generated_ok": generated_ok,
+            })
         }
         _ => json!({ "error": "unknown op" }),
     }

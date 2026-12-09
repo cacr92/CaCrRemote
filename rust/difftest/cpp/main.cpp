@@ -11,6 +11,7 @@
 #include <first_frame_retry.h>
 #include <mobile_controller_protocol.h>
 #include <mobile_cursor_presentation.h>
+#include <mobile_device_trust.h>
 #include <mobile_game_input.h>
 #include <mobile_game_layout.h>
 #include <mobile_video_timing.h>
@@ -25,6 +26,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <algorithm>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -664,6 +666,53 @@ json Handle(const json& command) {
     const std::string rgba = FromHex(command.value("rgba", std::string{}));
     image.rgba.assign(rgba.begin(), rgba.end());
     out["out"] = crossdesk::mobile_controller::MobileCursorPresentation::DisplayScale(image);
+  } else if (op == "device_trust") {
+    using crossdesk::mobile_controller::DeviceTrustIdentity;
+    const std::string seed = command.value("seed", std::string{});
+    const std::string device_id = command.value("device_id", std::string{});
+    const std::string name = command.value("name", std::string{});
+    out["ok"] = false;
+    out["fingerprint"] = std::string{};
+    out["pairing"] = nullptr;
+    out["advertise"] = nullptr;
+    out["responses"] = json::array();
+    std::unique_ptr<DeviceTrustIdentity> identity;
+    try {
+      identity = std::make_unique<DeviceTrustIdentity>(seed);
+    } catch (const std::exception&) {
+    }
+    if (identity) {
+      out["ok"] = true;
+      out["fingerprint"] = identity->Fingerprint();
+      try {
+        out["pairing"] = identity->PairingInfo(device_id, name);
+      } catch (const std::exception&) {
+      }
+      for (const auto& challenge : command.value("challenges", json::array())) {
+        const auto response =
+            identity->ChallengeResponse(challenge.get<std::string>(), device_id, name);
+        out["responses"].push_back(response ? json(*response) : json(nullptr));
+      }
+    }
+    if (command.contains("host") && command["host"].is_string()) {
+      try {
+        out["advertise"] =
+            DeviceTrustIdentity::Advertise(command["host"].get<std::string>());
+      } catch (const std::exception&) {
+      }
+    }
+    out["challenges"] = json::array();
+    for (const auto& check : command.value("checks", json::array()))
+      out["challenges"].push_back(DeviceTrustIdentity::IsChallenge(check.get<std::string>()));
+    std::string secret = command.value("secret", std::string{});
+    DeviceTrustIdentity::ClearSecret(secret);
+    out["secret_cleared"] = secret.empty();
+    const std::string generated = DeviceTrustIdentity::GeneratePrivateKey();
+    out["generated_ok"] =
+        generated.size() == 64 &&
+        std::all_of(generated.begin(), generated.end(), [](char c) {
+          return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
   } else {
     out["error"] = "unknown op";
   }

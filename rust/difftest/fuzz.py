@@ -399,6 +399,31 @@ def rnd_display_scale(rng):
     return {"op": "cursor_display_scale", "width": width, "height": height, "rgba": rgba.hex()}
 
 
+def rnd_device_trust(rng):
+    nonce = "".join(rng.choice("0123456789abcdef") for _ in range(64))
+    challenge = {"type": "device_trust_challenge", "version": 1, "nonce": nonce}
+    if maybe(rng, 0.4):
+        challenge["version"] = rng.choice([0, 1, 1, 2, "1", 1.0, None])
+    if maybe(rng, 0.3):
+        challenge["nonce"] = rng.choice([nonce, nonce.upper(), "0" * 62, "", 7, None])
+    if maybe(rng, 0.15):
+        challenge["type"] = rng.choice(["other", 1, None])
+    text = rng.choice([dumps(challenge), dumps(challenge), dumps([challenge]),
+                       "nope", "", "x" * rng.choice([2047, 2048, 2049]), "{}"])
+    label = lambda: rng.choice(["id", "设备", "Phone", "", "n" * 128, "n" * 129,
+                                "bad\nlabel", "del\x7f", "tab\t", "😀"])
+    seed = ("".join(rng.choice("0123456789abcdef") for _ in range(64))
+            if maybe(rng, 0.75)
+            else rng.choice(["", "A" * 64, "g" * 64, "0" * 63, "0" * 65, "0" * 62 + "  "]))
+    command = {"op": "device_trust", "seed": seed, "device_id": label(), "name": label(),
+               "challenges": [text], "checks": [text for _ in range(rng.randrange(4))],
+               "secret": rng.choice(["", "s", "x" * 40])}
+    if maybe(rng, 0.5):
+        command["host"] = rng.choice(['{"a":1}', "null", "[]", '"x"', "1", "{}",
+                                      dumps({"device_trust_version": 9, "k": rng.choice([1, "中"])})])
+    return command
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -411,7 +436,8 @@ def rnd_command(rng):
          "relative_mouse_events", "relative_mouse_events", "video_timing",
          "proto_privacy", "proto_sas", "proto_relative_mouse",
          "proto_video_settings", "proto_resolution", "game_input_events",
-         "game_input_events", "game_input_events", "cursor_display_scale"]
+         "game_input_events", "game_input_events", "cursor_display_scale",
+         "device_trust", "device_trust"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -441,6 +467,8 @@ def rnd_command(rng):
         return rnd_game_events(rng)
     if op == "cursor_display_scale":
         return rnd_display_scale(rng)
+    if op == "device_trust":
+        return rnd_device_trust(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

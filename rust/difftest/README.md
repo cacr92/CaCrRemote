@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 37 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 38 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -19,7 +19,8 @@ rust/difftest/run.sh              # 编译 oracle + Rust 孪生，跑固定语�
 rust/difftest/fuzz.py --seed 1 --count 4000
 ```
 
-要求：`clang++`（或 `CXX` 指定编译器）、`cargo`。oracle 需要 nlohmann/json 3.11.3：
+要求：`clang++`（或 `CXX` 指定编译器）、`cargo`、OpenSSL（`mobile_device_trust.cpp`
+用 `pkg-config --cflags --libs openssl` 查找头文件与库）。oracle 需要 nlohmann/json 3.11.3：
 脚本优先使用 `/tmp/difftest_deps`，否则下载到 `.build/deps/`（`DIFFTEST_DEPS` 可覆盖）。
 
 oracle 的编译命令与仓库一致：
@@ -29,7 +30,9 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
   -I deps/submodules/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
   libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
-  libs/controller/src/mobile_game_layout.cpp -o oracle
+  libs/controller/src/mobile_game_layout.cpp \
+  libs/controller/src/mobile_device_trust.cpp \
+  $(pkg-config --cflags --libs openssl) -o oracle
 ```
 
 ## 命令
@@ -75,11 +78,14 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
 | `proto_resolution` | `display_id`、`display_key`、`width`、`height`、`request_id` | `out` |
 | `game_input_events` | `events[{control,x,y,binding,pointer?}]` | `out`（每个发送的动作 JSON 串） |
 | `cursor_display_scale` | `width`、`height`、`rgba`(hex) | `out`（`DisplayScale` 的 float） |
+| `device_trust` | `seed`、`device_id`、`name`、`challenges[]`、`checks[]`、`host`?、`secret`? | `ok`、`fingerprint`、`pairing`、`advertise`、`responses[]`、`challenges[]`、`secret_cleared`、`generated_ok` |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。
 `cursor_display_scale` 的 `rgba` 必须正好是 `width * height * 4` 字节，与 C++ 的
-`CapturedCursorImage` 约定一致。
+`CapturedCursorImage` 约定一致。`device_trust` 用 `seed` 重建身份：`fingerprint`、`pairing`
+与 `responses`（Ed25519 签名是确定性的，RFC 8032）必须逐字节相同；`generated_ok` 只比较
+`GeneratePrivateKey` 的输出形状（64 位小写十六进制），因为随机种子本身无法比较。
 
 ## 语料约定
 
