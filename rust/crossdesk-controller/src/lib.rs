@@ -7,10 +7,13 @@
 pub mod controller_files;
 pub mod cursor_presentation;
 pub mod device_trust;
+pub mod encoded_video;
 pub mod file_browser;
 pub mod file_transfer_core;
+pub mod frame_image;
 pub mod game_input;
 pub mod game_layout;
+pub mod latest_frame;
 pub mod protocol;
 pub mod relative_mouse;
 pub mod video_timing;
