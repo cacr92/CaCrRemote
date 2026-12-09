@@ -8,5 +8,6 @@ pub mod common;
 pub mod engine;
 pub mod environment;
 pub mod native;
+pub mod schema;
 pub mod sessions;
 pub mod store;

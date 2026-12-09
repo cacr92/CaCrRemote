@@ -682,6 +682,156 @@ impl Sessions {
         map
     }
 
+    pub fn connect_ui(self: &Arc<Self>, view: &View, args: &Value) -> Result<Value, Failure> {
+        let p = crate::schema::ui_connect(args)?;
+        let alias_given = p.get("device_alias").is_some();
+        let id_given = p.get("device_id").is_some();
+        if alias_given == id_given {
+            return Err(Failure::new("SELECT_ONE_DEVICE"));
+        }
+        let config = self.store.config()?;
+        let device = if let Some(alias) = p.get("device_alias").and_then(Value::as_str) {
+            self.store.device(alias)?
+        } else {
+            let device_id = p
+                .get("device_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            Device {
+                alias: p
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&device_id)
+                    .to_string(),
+                device_id,
+                server: p
+                    .get("server")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or(config.server),
+                port: p
+                    .get("port")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(config.port as u64) as u16,
+                authorization: None,
+                credential: None,
+                environment_variable: None,
+                unlock_credential: None,
+                unlock_environment_variable: None,
+            }
+        };
+        if alias_given
+            && (p.get("server").is_some() || p.get("port").is_some() || p.get("label").is_some())
+        {
+            return Err(Failure::new("INVALID_ARGUMENT"));
+        }
+        let save_device = p.get("save_device").and_then(Value::as_bool) == Some(true);
+        let remember = p.get("remember_password").and_then(Value::as_bool) == Some(true);
+        let unlock_secret = p.get("unlock_password").and_then(Value::as_str);
+        let remember_unlock =
+            p.get("remember_unlock_password").and_then(Value::as_bool) == Some(true);
+        let persistent = p.get("persistent_authorization").and_then(Value::as_bool) == Some(true);
+        if (remember || remember_unlock || persistent) && !save_device {
+            return Err(Failure::new("SAVE_DEVICE_REQUIRED"));
+        }
+        if remember_unlock && unlock_secret.is_none() {
+            return Err(Failure::new("UNLOCK_CREDENTIAL_REQUIRED"));
+        }
+        if unlock_secret.is_some() && !remember_unlock {
+            return Err(Failure::new("SAVE_UNLOCK_REQUIRED"));
+        }
+        let mode = p
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("observe")
+            .to_string();
+        let display = p.get("display_index").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let mut password = match p.get("password").and_then(Value::as_str) {
+            Some(value) => value.to_string(),
+            None => {
+                let environment: std::collections::BTreeMap<String, String> =
+                    std::env::vars().collect();
+                self.store
+                    .secret(&device, false, &environment, &KeyringCredentials)?
+            }
+        };
+        // Persist only after successful authentication.
+        let mut result = self.connect(
+            device.clone(),
+            password.clone(),
+            &mode,
+            display,
+            Some(&view.id),
+        )?;
+        if save_device {
+            let mut saved = device;
+            saved.authorization = if persistent {
+                Some(if mode == "control" {
+                    Authorization::Control
+                } else {
+                    Authorization::Observe
+                })
+            } else {
+                None
+            };
+            saved.unlock_credential = None;
+            saved.unlock_environment_variable = None;
+            let stored = self.store.save(
+                saved,
+                if remember {
+                    Some(password.as_str())
+                } else {
+                    None
+                },
+                unlock_secret,
+                crate::store::Update::Device,
+                &KeyringCredentials,
+            );
+            if let Err(error) = stored {
+                result["persistence_error"] = json!(error.code);
+            }
+        }
+        password.clear();
+        Ok(result)
+    }
+
+    pub fn wait_for_connection(
+        self: &Arc<Self>,
+        view_id: &str,
+        wait_ms: u64,
+    ) -> Result<Value, Failure> {
+        let deadline = now_ms() + wait_ms;
+        let timed_out = |result: &Value| {
+            let mut value = result.clone();
+            value["wait_timed_out"] = json!(true);
+            value["next_step"] = json!("Still waiting for the user to connect in the panel. Call crossdesk_get_session again with the same view_id and wait_ms: 25000 while the remote task is pending. Do not ask the user to type a connection confirmation.");
+            value
+        };
+        loop {
+            if self.closing.load(Ordering::SeqCst) {
+                return Err(Failure::new("CANCELLED"));
+            }
+            let view = self.view(view_id)?;
+            self.update_view(view_id, |view| view.last_seen = now_ms())?;
+            let result = self.status(None, Some(view_id))?;
+            if wait_ms == 0
+                || view.panel == ViewPanel::Off
+                || matches!(
+                    result.get("state").and_then(Value::as_str),
+                    Some("ready" | "closed" | "failed" | "disconnected")
+                )
+            {
+                return Ok(result);
+            }
+            let remaining = deadline.saturating_sub(now_ms());
+            if remaining == 0 {
+                return Ok(timed_out(&result));
+            }
+            std::thread::sleep(Duration::from_millis(remaining.min(250)));
+        }
+    }
+
     pub fn set_recovery(
         self: &Arc<Self>,
         session_id: &str,
@@ -3001,6 +3151,44 @@ for line in sys.stdin:
         assert_eq!(video["protocol"], "h264-annexb/1");
         sessions.close();
         let _ = std::fs::remove_file(agent);
+    }
+
+    #[test]
+    fn ui_connect_binds_the_view_and_waits() {
+        let agent = agent_path();
+        let (store, directory) = store_with(device("Mac", "123456789"));
+        set_password();
+        let sessions = Sessions::new(
+            store,
+            Panel::Browser,
+            Some(agent.to_string_lossy().into()),
+            None,
+        );
+        let view = sessions.create(ViewPanel::Browser, None).unwrap();
+        assert_eq!(
+            sessions.connect_ui(&view, &json!({})).unwrap_err().code,
+            "SELECT_ONE_DEVICE"
+        );
+        let result = sessions
+            .connect_ui(
+                &view,
+                &json!({
+                    "device_alias": "Mac",
+                    "mode": "control",
+                    "password": "pässwörd",
+                }),
+            )
+            .unwrap();
+        assert_eq!(result["state"], "ready");
+        let waited = sessions.wait_for_connection(&view.id, 3000).unwrap();
+        assert_eq!(waited["state"], "ready");
+        assert_eq!(
+            sessions.view(&view.id).unwrap().session.as_deref(),
+            Some(result["session_id"].as_str().unwrap())
+        );
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
