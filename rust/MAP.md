@@ -28,7 +28,7 @@
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a 已 gate；其余待 2、9 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
-| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6q 已 gate；6d/6f/6h 随 2/8/9 |
+| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6r 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/身份/本地化已接通；设备列表与串流窗口随 8/9 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
 | 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` | todo | 待 6 完成 |
@@ -115,6 +115,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6o | `gui/runtime/trusted_devices.*` | `trusted_devices.rs` | gated | 单测 7 项（Ed25519 身份与指纹、v1→v2 迁移、证明/配对、列表增删持久化、require_existing、密钥不匹配拒绝） |
 | 6p | `gui/runtime/device_login.*` | `device_login.rs` | gated | 单测 4 项（挑战签名 transcript、本地账户密码拆分与要求、nonce/容量/无身份拒绝、失败后注册一次与取消）；`MiniRtcSignalExchangeStage` 由单元 9 映射为 `ExchangeStage` |
 | 6q | `gui/runtime/device_presence_request.h` | `device_presence.rs` | gated | 单测 2 项（历史键剥离、去重、LAN 跳过、probe 追加、订阅标志） |
+| 6r | `gui/runtime/local_host_status.h` | `local_host_status.rs` | gated | 单测 2 项（按 section 置脏、自托管联动、诊断路径保留、递归合并） |
 
 ## 单元 4：`apps/cli` 拆分
 
