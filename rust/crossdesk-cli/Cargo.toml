@@ -8,3 +8,4 @@ description = "CrossDesk CLI automation protocol, ported from apps/cli"
 
 [dependencies]
 serde_json = "1.0"
+libc = "0.2"

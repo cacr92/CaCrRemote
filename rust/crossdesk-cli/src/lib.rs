@@ -5,3 +5,5 @@
 //! differential harness under `rust/difftest`.
 
 pub mod automation;
+#[cfg(unix)]
+pub mod terminal_io;

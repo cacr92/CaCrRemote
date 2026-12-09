@@ -26,7 +26,7 @@
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2j 已 gate；2k 与诊断待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
-| 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a 已 gate；其余待 2、9 完成 |
+| 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a gate；4b 终端 IO（POSIX 原始模式/非阻塞/共享图像/信号）已 gate，agent/main/video_server 待迁移 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6t 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）已接通；屏幕采集/串流发送与设备列表随 8 |
@@ -125,7 +125,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
 | --- | --- | --- | --- | --- |
 | 4a | `automation_protocol.h/.cpp` | `automation.rs` | gated | 单测 4 项 + 54 条差分语料 + 随机 fuzz |
-| 4b | `agent.cpp`、`main.cpp`、`video_server.cpp`、`terminal_io_*.cpp` | 待定 | todo | MiniRTC/Node，随单元 9 |
+| 4b | `agent.cpp`、`main.cpp`、`video_server.cpp`、`terminal_io_*.cpp` | `terminal_io.rs` | porting | 终端 IO 4 项单测（共享图像命名/清理、非阻塞管道、等待超时、日志目录）；agent/main/video_server 待迁移，Windows 控制台随单元 8 |
 
 ## 单元 3：`libs/terminal` 拆分
 
