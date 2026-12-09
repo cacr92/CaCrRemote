@@ -8,3 +8,5 @@ description = "CrossDesk desktop business layer, ported from apps/desktop/src"
 
 [dependencies]
 crossdesk-wire = { path = "../crossdesk-wire" }
+getrandom = "0.2"
+libc = "0.2"

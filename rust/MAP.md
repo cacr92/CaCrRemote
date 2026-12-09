@@ -100,6 +100,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | --- | --- | --- | --- | --- |
 | 6a | `version_checker/update_checker.*`、`log/build_identity.h` | `update_checker.rs`、`build_identity.rs` | gated | 单测 7 项（新版本/相同版本、5/30/60 分钟退避、证书错误、非法版本、首次到期检查）；HTTP 获取随网络单元 |
 | 6b | `config_center/*`（含 SimpleIni 配置） | 待定 | todo | 依赖配置格式核对 |
+| 6e | `common/private_file.*`（0600 私有文件、原子替换、目录 0700） | `private_file.rs` | gated | 单测 4 项（往返/0600、拒绝 0644 与符号链接、64KiB 上限、目录 0700）；Windows ACL 随单元 8 |
 | 6c | `log/rd_log.*` | 待定 | todo | 日志轮转需与 spdlog 行为对照 |
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9 |
 
