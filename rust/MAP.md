@@ -161,6 +161,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6al | `gui/features/clipboard/clipboard_text_channels.h`（按对端的分片支持、连接代次、单包/分片发送、旧格式接收） | `clipboard_text_channels.rs` | gated | 单测 6 项（4MiB 上限、单包发送、分片需对端支持且协议 128KiB 上限、分片按序重组、NUL/超长包取消、代次变更丢弃半包、`forget` 使连接令牌失效） |
 | 6am | `thumbnail/thumbnail.*`（历史记录键：SHA-256、LAN 端点、控制端匿名化、记录代次） | `recent_connection_ids.rs` | gated | 单测 6 项（小写 sha256、LAN 键稳定性与格式、云端 id 公有/匿名映射、LAN 规范化地址与云端合法性、旧文件名、代次 claim/stale 写入不覆盖）；缩略图编解码、凭据库与历史文件读写随 8 |
 | 6an | `gui/features/clipboard/clipboard_file_transfer.cpp`（v2 包类型/token、offer 校验、令牌回绕、队列预算） | `clipboard_file_protocol.rs` | gated | 单测 7 项（包编解码与撤销包、入站尺寸、offer 新旧比较与回绕、合法 offer 顺序、畸形/重复/越界/路径穿越/超量拒绝、总大小溢出、包数/字节预算）；文件会话引擎与缓存目录随 8 |
+| 6ao | `thumbnail/thumbnail.cpp`（旧文件名记录、AES-128-CBC 单块口令解密、主机名与尾部解析） | `legacy_history.rs` | gated | 单测 4 项（单块解密与尾部 NUL/大写 hex、长度/非 hex/坏填充拒绝、Y/N 文件名与 `@` 主机名、空/超长/NUL 口令与错密钥拒绝）；旧记录导入与历史文件迁移随 8 |
 
 ## 单元 4：`apps/cli` 拆分
 
