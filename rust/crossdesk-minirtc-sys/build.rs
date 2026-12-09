@@ -6,7 +6,9 @@ use std::path::PathBuf;
 fn main() {
     let root = std::env::var_os("MINIRTC_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../deps/submodules/minirtc"));
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../deps/submodules/minirtc")
+        });
     let header = root.join("src/api/minirtc.h");
     println!("cargo:rerun-if-changed={}", header.display());
     println!("cargo:rerun-if-env-changed=MINIRTC_DIR");
@@ -36,4 +38,109 @@ fn main() {
     println!("cargo:rustc-link-lib=static=minirtc");
     #[cfg(target_os = "macos")]
     println!("cargo:rustc-link-lib=c++");
+    link_dependencies();
 }
+
+/// Static libraries the MiniRTC objects reference.
+///
+/// xmake installs each dependency into
+/// `~/.xmake/packages/<initial>/<package>/<version>/<hash>/lib`. The links are
+/// declared here because the Rust test or executable is the final link step.
+/// `MINIRTC_DEPS_DIR` overrides the package root for non-xmake builds.
+#[cfg(target_os = "macos")]
+const DEPENDENCIES: &[(&str, &[&str])] = &[
+    ("cpuinfo", &["cpuinfo"]),
+    ("dav1d", &["dav1d"]),
+    (
+        "glib",
+        &[
+            "glib-2.0",
+            "gmodule-2.0",
+            "gobject-2.0",
+            "gthread-2.0",
+            "gio-2.0",
+        ],
+    ),
+    ("gssdp", &["gssdp-1.6"]),
+    ("gupnp", &["gupnp-1.6"]),
+    ("gupnp-igd", &["gupnp-igd-1.6"]),
+    ("kcp", &["kcp"]),
+    ("libdatachannel", &["datachannel"]),
+    ("libffi", &["ffi"]),
+    ("libintl", &["intl"]),
+    ("libnice", &["nice"]),
+    ("libopus", &["opus"]),
+    ("libsoup", &["soup-3.0"]),
+    ("libsrtp", &["srtp2"]),
+    ("upnp-libxml2", &["xml2"]),
+    ("libyuv", &["yuv"]),
+    ("nghttp2", &["nghttp2"]),
+    ("openfec", &["openfec"]),
+    ("openh264", &["openh264"]),
+    ("openssl3", &["ssl", "crypto"]),
+    ("pcre2", &["pcre2-8", "pcre2-posix"]),
+    ("sqlite3", &["sqlite3"]),
+    ("svt-av1", &["SvtAv1Enc"]),
+    ("upnp-libpsl", &["psl"]),
+    ("usrsctp", &["usrsctp"]),
+];
+
+#[cfg(target_os = "macos")]
+fn link_dependencies() {
+    let root = std::env::var_os("MINIRTC_DEPS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var("HOME").expect("HOME")).join(".xmake/packages")
+        });
+    for (package, libraries) in DEPENDENCIES {
+        let initial = package.chars().next().expect("package name");
+        let Some(directory) =
+            newest_library_directory(&root.join(initial.to_string()).join(package))
+        else {
+            panic!(
+                "MiniRTC dependency `{package}` is not installed under {}; \
+                 run `xmake build minirtc` in the submodule first",
+                root.display()
+            );
+        };
+        println!("cargo:rustc-link-search=native={}", directory.display());
+        for library in *libraries {
+            println!("cargo:rustc-link-lib={library}");
+        }
+    }
+    for library in ["z", "dl", "pthread", "resolv", "iconv"] {
+        println!("cargo:rustc-link-lib={library}");
+    }
+    for framework in [
+        "AppKit",
+        "CoreFoundation",
+        "CoreMedia",
+        "CoreServices",
+        "CoreVideo",
+        "Foundation",
+        "Security",
+        "SystemConfiguration",
+        "VideoToolbox",
+    ] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+}
+
+/// Accepts the installed `<version>/<hash>/lib` layout, preferring the newest
+/// version when several are present.
+#[cfg(target_os = "macos")]
+fn newest_library_directory(package: &std::path::Path) -> Option<PathBuf> {
+    let mut directories: Vec<PathBuf> = std::fs::read_dir(package)
+        .ok()?
+        .filter_map(|version| std::fs::read_dir(version.ok()?.path()).ok())
+        .flatten()
+        .filter_map(|hash| hash.ok())
+        .map(|hash| hash.path().join("lib"))
+        .filter(|lib| lib.is_dir())
+        .collect();
+    directories.sort();
+    directories.pop()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn link_dependencies() {}

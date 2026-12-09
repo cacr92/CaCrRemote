@@ -1,12 +1,21 @@
-//! Safe wrappers for MiniRTC helpers that do not create a peer.
+//! Safe wrappers for MiniRTC helpers and the owned peer handle.
 //!
-//! Session transport lives in its own unit; these calls only parse and
-//! normalize configuration.
+//! Parsing helpers stay free functions; session transport lives in [`peer`].
+
+#![allow(non_upper_case_globals)]
+
+mod peer;
+
+pub use peer::{
+    ConnectionStatus, ExchangeStage, NetTrafficStats, Peer, PeerConfig, PeerError, PeerEvents,
+    SignalStatus, TraversalMode, VideoFrame,
+};
 
 use std::ffi::CStr;
 
 use crossdesk_minirtc_sys::{
-    MiniRtcIsDirectAddressPair, MiniRtcNormalizeNetworkProxy, MiniRtcNormalizeSignalingProxy,
+    MiniRtcIsDirectAddressPair, MiniRtcJoinFailure, MiniRtcJoinFailureKind,
+    MiniRtcNormalizeNetworkProxy, MiniRtcNormalizeSignalingProxy, MiniRtcParseJoinFailure,
     MiniRtcParseSignalServerAddress, MiniRtcSignalServerAddress,
 };
 
@@ -127,6 +136,23 @@ fn c_array(buffer: &[std::os::raw::c_char]) -> Option<String> {
     text.to_str().ok().map(str::to_string)
 }
 
+/// Parsed join rejection; unknown input keeps MiniRTC's Unknown classification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JoinFailure {
+    /// `MiniRtcJoinFailureKind_*` from the sys crate.
+    pub kind: MiniRtcJoinFailureKind,
+    pub retry_after: i32,
+}
+
+pub fn parse_join_failure(message: &str) -> JoinFailure {
+    let raw: MiniRtcJoinFailure =
+        unsafe { MiniRtcParseJoinFailure(message.as_ptr().cast(), message.len()) };
+    JoinFailure {
+        kind: raw.kind,
+        retry_after: raw.retry_after.max(0),
+    }
+}
+
 /// True when both addresses are valid numeric endpoints of the same family.
 pub fn is_direct_address_pair(local: &str, remote: &str) -> bool {
     unsafe {
@@ -143,7 +169,7 @@ pub fn is_direct_address_pair(local: &str, remote: &str) -> bool {
 mod tests {
     use super::{
         is_direct_address_pair, normalize_network_proxy, normalize_signaling_proxy,
-        parse_signal_server_address, valid_proxy_settings, ProxyKind,
+        parse_join_failure, parse_signal_server_address, valid_proxy_settings, ProxyKind,
     };
 
     #[test]
@@ -195,5 +221,20 @@ mod tests {
         assert!(is_direct_address_pair("10.0.0.2", "10.0.0.3"));
         assert!(!is_direct_address_pair("10.0.0.2", "::1"));
         assert!(!is_direct_address_pair("not-an-ip", "10.0.0.3"));
+    }
+
+    #[test]
+    fn join_rejections_use_the_shared_classification() {
+        use crossdesk_minirtc_sys::{
+            MiniRtcJoinFailureKind_AuthenticationFailed, MiniRtcJoinFailureKind_Unknown,
+        };
+
+        let failure = parse_join_failure(
+            r#"{"type":"login","status":"fail","error_code":"AUTHENTICATION_FAILED"}"#,
+        );
+        assert_eq!(failure.kind, MiniRtcJoinFailureKind_AuthenticationFailed);
+        let unknown = parse_join_failure("not json");
+        assert_eq!(unknown.kind, MiniRtcJoinFailureKind_Unknown);
+        assert_eq!(unknown.retry_after, 0);
     }
 }

@@ -31,7 +31,7 @@
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6t 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/身份/本地化/可信设备管理已接通；会话列表与串流窗口随 8/9 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
-| 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` | porting | bindgen + `libminirtc.a` 链接已通；地址/代理辅助函数冒烟测试通过；完整会话绑定随 2j/2k |
+| 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` + `rust/crossdesk-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；地址/代理/join 辅助函数冒烟；安全 `Peer`（创建/Init/Join/Leave/销毁 + 信令交换/视频/音频/数据/网络回调）8 项单测；串流发送/接收 API 随 2j/2k |
 | 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |
 
 ## 单元 1：`libs/wire` 拆分
@@ -151,8 +151,10 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
    单元 1 的差分测试是这条保证的基础。
 4. **桌面端 17.6 万行**：这是最大的风险。必须按 `runtime/` 和 `features/` 逐模块推进，
    每个模块单独 gate，不能一次性重写。
-5. **当前环境限制**：本工作树无网络、无 `xmake`，MiniRTC 与平台库无法构建；单元 8/9
-   的代码可以编写，但 gate 需在具备 xmake 与网络包缓存的环境补跑。
+5. **MiniRTC 构建依赖**：`libminirtc.a` 由 xmake 构建（macOS arm64 release），
+   `crossdesk-minirtc-sys/build.rs` 从 `~/.xmake/packages` 解析全部静态依赖
+   （可用 `MINIRTC_DEPS_DIR` 覆盖）。Windows/Linux 的包路径与系统框架尚未适配，
+   单元 8/9 的跨平台 gate 需在对应平台补跑。
 
 ## 不在范围
 
