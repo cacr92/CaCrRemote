@@ -454,6 +454,10 @@ impl NativeClient {
         })
     }
 
+    pub fn video_options(&self) -> VideoOptions {
+        self.video_options.clone()
+    }
+
     pub fn connect(
         &self,
         device: &str,

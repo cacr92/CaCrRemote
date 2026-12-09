@@ -1,7 +1,11 @@
 //! Port of `apps/mcp/src/sessions.ts` — the connection engine.
 //!
 //! One session owns one native agent process. Views observe sessions; they do
-//! not own them. Recovery, unlock and the input verbs follow in later units.
+//! not own them. Authorized recovery and the browser/terminal glue follow in
+//! later units.
+//!
+//! shortcut: the TypeScript `AbortSignal` waits are blocking loops bounded by
+//! deadlines here; callers cancel by closing the session instead.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -14,7 +18,9 @@ use crate::common::{self, Failure};
 use crate::environment::display_environment;
 use crate::native::{native_binary, NativeClient};
 use crate::sessions::{
-    automation, choose, connection_error, describe, AutomationSupport, View, ViewPanel,
+    automation, choose, connection_error, describe, native_observation, native_snapshot,
+    public_observation, public_snapshot, ui_element_matches, unlock_pending, unlock_status,
+    AutomationSupport, UnlockRequest, UnlockState, View, ViewPanel,
 };
 use crate::store::{
     Authorization, Device, DeviceStore, KeyringCredentials, Lock, Panel, VideoOptions,
@@ -29,6 +35,16 @@ pub fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn loopback_video_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("ws://127.0.0.1:") else {
+        return false;
+    };
+    let Some(port) = rest.strip_suffix("/api/video") else {
+        return false;
+    };
+    !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 pub struct Session {
@@ -46,6 +62,9 @@ pub struct Session {
     pub recovery_attempt: AtomicU32,
     pub recovered_from: Mutex<Option<String>>,
     pub closing: AtomicBool,
+    pub display_batch: AtomicBool,
+    pub unlock: Mutex<Option<UnlockRequest>>,
+    pub unlocks: Mutex<HashMap<String, UnlockRequest>>,
 }
 
 impl Session {
@@ -77,8 +96,23 @@ pub struct Sessions {
     current: Mutex<Option<Arc<Session>>>,
     active: Mutex<HashMap<String, Arc<Session>>>,
     replacements: Mutex<HashMap<String, String>>,
+    captures: Mutex<HashMap<String, Capture>>,
+    drags: Mutex<HashMap<String, DragRecord>>,
     connecting: AtomicUsize,
     closing: AtomicBool,
+}
+
+#[derive(Clone)]
+struct Capture {
+    session: String,
+    native: Arc<NativeClient>,
+    created: u64,
+    displays: Vec<Value>,
+}
+
+struct DragRecord {
+    arguments: String,
+    result: Value,
 }
 
 fn string_field(value: &Value, key: &str) -> Option<String> {
@@ -106,6 +140,8 @@ impl Sessions {
             current: Mutex::new(None),
             active: Mutex::new(HashMap::new()),
             replacements: Mutex::new(HashMap::new()),
+            captures: Mutex::new(HashMap::new()),
+            drags: Mutex::new(HashMap::new()),
             connecting: AtomicUsize::new(0),
             closing: AtomicBool::new(false),
         }
@@ -304,6 +340,8 @@ impl Sessions {
             ) {
                 self.dispose(&session);
             }
+            self.check_unlock(&session);
+            let unlock = session.unlock.lock().unwrap().clone();
             let mut value = status;
             let state = value
                 .get("state")
@@ -323,11 +361,19 @@ impl Sessions {
                     value[key] = item;
                 }
             }
+            if let Some(request) = &unlock {
+                value["unlock"] = unlock_status(request);
+            }
             value["state"] = json!(state);
             if state == "ready" {
                 value["next_step"] = json!("Reuse this session and its advertised automation capabilities. Prefer desktop_action for supported URL/app/UI operations; otherwise use action. Group fixed inputs into short sequences and use the returned observation for the next decision. Do not duplicate screenshots unless stale or insufficient. Respect human_paused and control; continue the pending task without chat confirmation.");
             } else if matches!(state.as_str(), "closed" | "failed" | "disconnected") {
                 value["next_step"] = json!("The connection ended. Stop waiting and do not automatically reconnect or replay actions.");
+            }
+            if let Some(request) = &unlock {
+                if unlock_pending(request) {
+                    value["next_step"] = unlock_status(request)["next_step"].clone();
+                }
             }
             value
         };
@@ -442,6 +488,9 @@ impl Sessions {
                 recovery_attempt: AtomicU32::new(0),
                 recovered_from: Mutex::new(None),
                 closing: AtomicBool::new(false),
+                display_batch: AtomicBool::new(false),
+                unlock: Mutex::new(None),
+                unlocks: Mutex::new(HashMap::new()),
             });
             created = Some(Arc::clone(&session));
             self.active
@@ -527,6 +576,7 @@ impl Sessions {
     }
 
     fn dispose(&self, session: &Session) {
+        self.cancel_unlock(session, "CANCELLED");
         session.closing.store(true, Ordering::SeqCst);
         session.native.close();
         session.release.lock().unwrap().take();
@@ -569,6 +619,1566 @@ impl Sessions {
         Ok(json!({"session_id": id, "state": "closed"}))
     }
 
+    fn session_arg(p: &Value) -> Result<String, Failure> {
+        p.get("session_id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| Failure::new("SESSION_NOT_FOUND"))
+    }
+
+    fn args(p: &Value, drop: &[&str]) -> Map<String, Value> {
+        let mut map = p.as_object().cloned().unwrap_or_default();
+        for key in drop {
+            map.remove(*key);
+        }
+        map
+    }
+
+    fn check_unlock(&self, session: &Session) {
+        let current = session.unlock.lock().unwrap().clone();
+        let Some(request) = current else { return };
+        if !unlock_pending(&request) {
+            return;
+        }
+        let status = session.status_value();
+        let geometry_changed = request.generation.is_some_and(|generation| {
+            status.get("generation").and_then(Value::as_u64) != Some(generation)
+                || status.get("geometry_epoch").and_then(Value::as_u64) != request.geometry
+        });
+        let denied = session.closing.load(Ordering::SeqCst)
+            || status.get("control").and_then(Value::as_bool) != Some(true)
+            || status.get("human_paused").and_then(Value::as_bool) == Some(true)
+            || geometry_changed;
+        if now_ms() > request.expires {
+            self.cancel_unlock(session, "UNLOCK_EXPIRED");
+        } else if denied {
+            self.cancel_unlock(session, "CONTROL_DENIED");
+        }
+    }
+
+    fn cancel_unlock(&self, session: &Session, code: &str) {
+        let mut guard = session.unlock.lock().unwrap();
+        let Some(request) = guard.as_mut() else {
+            return;
+        };
+        if !unlock_pending(request) {
+            return;
+        }
+        let side_effect = matches!(
+            request.state,
+            Some(UnlockState::Submitting | UnlockState::Verifying)
+        );
+        request.error = Some(common::failure(&Failure {
+            code: code.to_string(),
+            side_effect,
+            retryable: false,
+            reason: None,
+        }));
+        request.state = Some(UnlockState::Cancelled);
+    }
+
+    fn update_unlock<F: FnOnce(&mut UnlockRequest)>(&self, session: &Session, id: &str, change: F) {
+        let updated = {
+            let mut guard = session.unlock.lock().unwrap();
+            match guard.as_mut() {
+                Some(request) if request.id == id => {
+                    change(request);
+                    Some(request.clone())
+                }
+                _ => None,
+            }
+        };
+        if let Some(request) = updated {
+            session
+                .unlocks
+                .lock()
+                .unwrap()
+                .insert(id.to_string(), request);
+        }
+    }
+
+    fn fail_unlock(&self, session: &Session, id: &str, error: &Failure) {
+        self.update_unlock(session, id, |request| {
+            if request.state == Some(UnlockState::Cancelled) {
+                return;
+            }
+            let mut value = common::failure(error);
+            if request
+                .result
+                .as_ref()
+                .and_then(|result| result.get("status"))
+                .and_then(Value::as_str)
+                == Some("submitted")
+            {
+                value["side_effect_possible"] = json!(true);
+            }
+            request.state = Some(UnlockState::Failed);
+            request.error = Some(value);
+        });
+    }
+
+    pub fn screenshot(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        let args = Self::args(p, &["session_id"]);
+        if args.contains_key("after_frame_id") && !args.contains_key("generation") {
+            return Err(Failure::new("GENERATION_REQUIRED"));
+        }
+        let timeout = p.get("timeout_ms").and_then(Value::as_u64).unwrap_or(2000) + 3000;
+        let result = session.native.request(
+            "screenshot",
+            Value::Object(args),
+            Duration::from_millis(timeout),
+        )?;
+        Ok(public_observation(&session.id, result))
+    }
+
+    pub fn action(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        self.check_unlock(&session);
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        let mut args = Self::args(p, &["session_id", "observe_after", "wait"]);
+        let observe_after = p
+            .get("observe_after")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let wait = p.get("wait").cloned().filter(|value| !value.is_null());
+        let action_type = args
+            .get("action")
+            .and_then(|action| action.get("type"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if action_type == "sequence" && !session.native.sequence_supported.load(Ordering::SeqCst) {
+            return Err(Failure::new("NATIVE_SEQUENCE_UNSUPPORTED"));
+        }
+        let desktop = session
+            .status_value()
+            .get("capabilities")
+            .and_then(|capabilities| capabilities.get("desktop"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if wait
+            .as_ref()
+            .and_then(|wait| wait.get("condition"))
+            .and_then(Value::as_str)
+            == Some("ui")
+            && !desktop
+        {
+            return Err(Failure::new("UI_AUTOMATION_UNSUPPORTED"));
+        }
+        let observation = args
+            .get("observation_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let native = native_observation(&session.id, &observation)?;
+        args.insert("observation_id".into(), json!(native));
+        // Reject cross-session wait references before sending any input.
+        let wait_observation = match wait
+            .as_ref()
+            .and_then(|wait| wait.get("observation_id"))
+            .and_then(Value::as_str)
+        {
+            Some(id) => native_observation(&session.id, id)?,
+            None => native.clone(),
+        };
+        let duration = args
+            .get("action")
+            .and_then(|action| action.get("duration_ms"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let timeout = if action_type == "sequence" {
+            30000
+        } else {
+            duration + 5000
+        };
+        let started = Instant::now();
+        let mut result = session.native.request(
+            "action",
+            Value::Object(args),
+            Duration::from_millis(timeout),
+        )?;
+        let input_ms = started.elapsed().as_millis() as u64;
+        if observe_after && result.get("status").and_then(Value::as_str) == Some("submitted") {
+            let condition = match &wait {
+                Some(wait) => Some(wait.clone()),
+                None if matches!(
+                    action_type.as_str(),
+                    "move" | "key_down" | "key_up" | "mouse_down" | "mouse_up"
+                ) =>
+                {
+                    None
+                }
+                None => Some(json!({"condition": "changed", "timeout_ms": 1000})),
+            };
+            let waited = (|| -> Result<Value, Failure> {
+                let Some(condition) = condition else {
+                    return Ok(Value::Null);
+                };
+                if condition.get("condition").and_then(Value::as_str) == Some("ui") {
+                    let mut query = condition.as_object().cloned().unwrap_or_default();
+                    query.remove("condition");
+                    query.insert("session_id".into(), json!(session.id));
+                    query.insert("condition".into(), json!("present"));
+                    return self.wait_ui(&Value::Object(query));
+                }
+                let mut request = json!({
+                    "observation_id": wait_observation,
+                    "condition": condition.get("condition").cloned().unwrap_or(Value::Null),
+                    "stable_ms": condition.get("stable_ms").and_then(Value::as_u64).unwrap_or(200),
+                    "timeout_ms": condition.get("timeout_ms").and_then(Value::as_u64).unwrap_or(1000),
+                });
+                let wait_after_frame = session
+                    .native
+                    .wait_after_frame_supported
+                    .load(Ordering::SeqCst);
+                if wait_after_frame {
+                    request["after_frame_id"] =
+                        result.get("after_frame_id").cloned().unwrap_or(Value::Null);
+                }
+                let timeout = condition
+                    .get("timeout_ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1000)
+                    + 3000;
+                let mut waited = session.native.request(
+                    "wait_frame",
+                    request,
+                    Duration::from_millis(timeout),
+                )?;
+                waited["frame_bound"] = json!(wait_after_frame);
+                Ok(waited)
+            })();
+            match waited {
+                Ok(Value::Null) => {}
+                Ok(value) => result["wait"] = value,
+                Err(error) => {
+                    result["wait"] = json!({"matched": false, "error": common::failure(&error)})
+                }
+            }
+            let mut shot = json!({"session_id": session.id, "timeout_ms": 2000});
+            if let Some(generation) = result.get("generation").and_then(Value::as_u64) {
+                shot["generation"] = json!(generation);
+            }
+            if let Some(frame) = result.get("after_frame_id").and_then(Value::as_u64) {
+                let matched = result
+                    .get("wait")
+                    .and_then(|wait| wait.get("matched"))
+                    .and_then(Value::as_bool)
+                    == Some(true);
+                let frame = match result
+                    .get("wait")
+                    .and_then(|wait| wait.get("frame_id"))
+                    .and_then(Value::as_u64)
+                {
+                    Some(id) if matched => frame.max(id.saturating_sub(1)),
+                    _ => frame,
+                };
+                shot["after_frame_id"] = json!(frame);
+            }
+            match self.screenshot(&shot) {
+                Ok(observation) => result["observation"] = observation,
+                Err(error) => result["observation_error"] = json!(error.code),
+            }
+        }
+        let total = started.elapsed().as_millis() as u64;
+        let mut timing = result
+            .get("timing_ms")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        timing.insert("input_round_trip".into(), json!(input_ms));
+        timing.insert("observation".into(), json!(total.saturating_sub(input_ms)));
+        timing.insert("total".into(), json!(total));
+        result["timing_ms"] = Value::Object(timing);
+        Ok(result)
+    }
+
+    pub fn wait_for(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        let mut args = Self::args(p, &["session_id"]);
+        let observation = args
+            .get("observation_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        args.insert(
+            "observation_id".into(),
+            json!(native_observation(&session.id, &observation)?),
+        );
+        let timeout = args
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(5000);
+        let mut result = session.native.request(
+            "wait_frame",
+            Value::Object(args),
+            Duration::from_millis(timeout + 3000),
+        )?;
+        if result.get("matched").and_then(Value::as_bool) == Some(true) {
+            result["observation"] = self.screenshot(&json!({"session_id": session.id}))?;
+        }
+        Ok(result)
+    }
+
+    pub fn capture_displays(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        let status = self.status(Some(&session.id), None)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        let held = |key: &str| {
+            status
+                .get(key)
+                .and_then(Value::as_array)
+                .is_some_and(|items| !items.is_empty())
+        };
+        if held("held_key_codes") || held("held_mouse_flags") {
+            return Err(Failure::new("INPUT_HELD"));
+        }
+        let displays: Vec<Value> = status
+            .get("displays")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let indices: Vec<u64> = match p.get("display_indices").and_then(Value::as_array) {
+            Some(list) => list.iter().filter_map(Value::as_u64).collect(),
+            None => displays
+                .iter()
+                .filter_map(|display| display.get("index").and_then(Value::as_u64))
+                .collect(),
+        };
+        if indices.is_empty() || indices.len() > 8 {
+            return Err(Failure::new("DISPLAY_LIMIT"));
+        }
+        if indices.iter().any(|index| {
+            !displays
+                .iter()
+                .any(|display| display.get("index").and_then(Value::as_u64) == Some(*index))
+        }) {
+            return Err(Failure::new("DISPLAY_UNAVAILABLE"));
+        }
+        let current_display = status.get("display").and_then(Value::as_u64).unwrap_or(0);
+        if !matches!(
+            status.get("state").and_then(Value::as_str),
+            Some("ready" | "waiting_frame")
+        ) {
+            return Err(Failure::new("NOT_READY"));
+        }
+        let native = Arc::clone(&session.native);
+        session.display_batch.store(true, Ordering::SeqCst);
+        let mut observations = Vec::new();
+        let mut error: Option<Failure> = None;
+        for index in &indices {
+            let step = (|| -> Result<Value, Failure> {
+                native.request("display", json!({"index": index}), Duration::from_secs(5))?;
+                let observation = native.request(
+                    "screenshot",
+                    json!({"max_edge": p.get("max_edge").and_then(Value::as_u64).unwrap_or(1024)}),
+                    Duration::from_secs(5),
+                )?;
+                Ok(public_observation(&session.id, observation))
+            })();
+            match step {
+                Ok(mut observation) => {
+                    observation["actionable"] = json!(false);
+                    observations.push(observation);
+                }
+                Err(failure) => {
+                    error = Some(failure);
+                    break;
+                }
+            }
+        }
+        let restore = (|| -> Result<(), Failure> {
+            native.request(
+                "display",
+                json!({"index": current_display}),
+                Duration::from_secs(5),
+            )?;
+            native.request(
+                "screenshot",
+                json!({"max_edge": 64}),
+                Duration::from_secs(5),
+            )?;
+            Ok(())
+        })();
+        session.display_batch.store(false, Ordering::SeqCst);
+        if error.is_none() {
+            error = restore.err();
+        }
+        if let Some(error) = error {
+            return Err(error);
+        }
+        let created = now_ms();
+        let capture_id = common::token();
+        let displays = observations
+            .iter()
+            .map(|observation| observation.get("metadata").cloned().unwrap_or(Value::Null))
+            .collect();
+        let mut captures = self.captures.lock().unwrap();
+        captures.retain(|_, capture| created.saturating_sub(capture.created) <= 30000);
+        if captures.len() >= 32 {
+            if let Some(key) = captures.keys().next().cloned() {
+                captures.remove(&key);
+            }
+        }
+        captures.insert(
+            capture_id.clone(),
+            Capture {
+                session: session.id.clone(),
+                native,
+                created,
+                displays,
+            },
+        );
+        Ok(json!({
+            "session_id": session.id,
+            "capture_id": capture_id,
+            "observations": observations,
+            "restored_display": current_display,
+        }))
+    }
+
+    pub fn drag_across(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        let operation = p
+            .get("operation_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let arguments = serde_json::to_string(&json!({
+            "capture_id": p.get("capture_id").cloned().unwrap_or(Value::Null),
+            "path": p.get("path").cloned().unwrap_or(Value::Null),
+            "button": p.get("button").cloned().unwrap_or_else(|| json!("left")),
+            "duration_ms": p.get("duration_ms").and_then(Value::as_u64).unwrap_or(500),
+        }))
+        .unwrap_or_default();
+        let key = format!("{}:{}", session.id, operation);
+        if let Some(previous) = self.drags.lock().unwrap().get(&key) {
+            if previous.arguments != arguments {
+                return Err(Failure::new("OPERATION_ID_CONFLICT"));
+            }
+            return Ok(previous.result.clone());
+        }
+        let capture_id = p
+            .get("capture_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let capture = self
+            .captures
+            .lock()
+            .unwrap()
+            .get(&capture_id)
+            .cloned()
+            .filter(|capture| {
+                capture.session == session.id
+                    && Arc::ptr_eq(&capture.native, &session.native)
+                    && now_ms().saturating_sub(capture.created) <= 30000
+            })
+            .ok_or_else(|| Failure::new("STALE_OBSERVATION"))?;
+        let path: Vec<Value> = p
+            .get("path")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for point in &path {
+            let index = point.get("display_index").and_then(Value::as_u64);
+            let source = capture
+                .displays
+                .iter()
+                .find(|display| display.get("display_index").and_then(Value::as_u64) == index)
+                .ok_or_else(|| Failure::new("INVALID_COORDINATE"))?;
+            let size = |key: &str| source.get("image_size").and_then(|image| image.get(key));
+            let x = point.get("x").and_then(Value::as_f64).unwrap_or(-1.0);
+            let y = point.get("y").and_then(Value::as_f64).unwrap_or(-1.0);
+            let width = size("width").and_then(Value::as_f64).unwrap_or(0.0);
+            let height = size("height").and_then(Value::as_f64).unwrap_or(0.0);
+            if x < 0.0 || y < 0.0 || x >= width || y >= height {
+                return Err(Failure::new("INVALID_COORDINATE"));
+            }
+        }
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        if path.is_empty() {
+            return Err(Failure::new("INVALID_COORDINATE"));
+        }
+        session.display_batch.store(true, Ordering::SeqCst);
+        let native = Arc::clone(&session.native);
+        let duration = p.get("duration_ms").and_then(Value::as_u64).unwrap_or(500);
+        let button = p.get("button").cloned().unwrap_or_else(|| json!("left"));
+        let placeholder = json!({"operation_id": operation, "status": "in_progress"});
+        {
+            let mut drags = self.drags.lock().unwrap();
+            if drags.len() >= 128 {
+                if let Some(key) = drags.keys().next().cloned() {
+                    drags.remove(&key);
+                }
+            }
+            drags.insert(
+                key.clone(),
+                DragRecord {
+                    arguments: arguments.clone(),
+                    result: placeholder,
+                },
+            );
+        }
+        let mut submitted = false;
+        let outcome = (|| -> Result<Value, Failure> {
+            let status = native.request("status", json!({}), Duration::from_secs(5))?;
+            if status.get("control").and_then(Value::as_bool) != Some(true)
+                || status.get("human_paused").and_then(Value::as_bool) == Some(true)
+            {
+                return Err(Failure::new("CONTROL_DENIED"));
+            }
+            let held = |key: &str| {
+                status
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .is_some_and(|items| !items.is_empty())
+            };
+            if held("held_key_codes") || held("held_mouse_flags") {
+                return Err(Failure::new("INPUT_HELD"));
+            }
+            let deadline = now_ms() + 30000;
+            let mut display: Option<u64> = None;
+            let mut observation = Value::Null;
+            {
+                let mut submit = |kind: &str, point: &Value| -> Result<(), Failure> {
+                    if now_ms() > deadline {
+                        return Err(Failure {
+                            code: "ACTION_TIMEOUT".into(),
+                            side_effect: submitted,
+                            retryable: false,
+                            reason: None,
+                        });
+                    }
+                    let index = point.get("display_index").and_then(Value::as_u64);
+                    if display != index {
+                        native.request(
+                            "display",
+                            json!({"index": index, "preserve_input": submitted}),
+                            Duration::from_secs(5),
+                        )?;
+                        observation = native.request(
+                            "screenshot",
+                            json!({"max_edge": 1024}),
+                            Duration::from_secs(5),
+                        )?;
+                        display = index;
+                    }
+                    let source = capture
+                        .displays
+                        .iter()
+                        .find(|source| {
+                            source.get("display_index").and_then(Value::as_u64) == display
+                        })
+                        .cloned()
+                        .unwrap_or_default();
+                    let image = observation
+                        .get("metadata")
+                        .and_then(|metadata| metadata.get("image_size"));
+                    let scale = |key: &str| -> f64 {
+                        let image = image
+                            .and_then(|image| image.get(key))
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0);
+                        let source = source
+                            .get("image_size")
+                            .and_then(|size| size.get(key))
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0);
+                        if source == 0.0 {
+                            0.0
+                        } else {
+                            image / source
+                        }
+                    };
+                    let mut action = json!({
+                        "type": kind,
+                        "x": point.get("x").and_then(Value::as_f64).unwrap_or(0.0) * scale("width"),
+                        "y": point.get("y").and_then(Value::as_f64).unwrap_or(0.0) * scale("height"),
+                    });
+                    if kind != "move" {
+                        action["button"] = button.clone();
+                    }
+                    submitted = true;
+                    let result = native.request(
+                        "action",
+                        json!({
+                            "operation_id": common::token(),
+                            "observation_id": observation.get("metadata").and_then(|metadata| metadata.get("observation_id")).cloned().unwrap_or(Value::Null),
+                            "action": action,
+                        }),
+                        Duration::from_secs(5),
+                    )?;
+                    if result.get("status").and_then(Value::as_str) != Some("submitted") {
+                        return Err(Failure {
+                            code: "ACTION_OUTCOME_UNKNOWN".into(),
+                            side_effect: true,
+                            retryable: false,
+                            reason: None,
+                        });
+                    }
+                    Ok(())
+                };
+                submit("mouse_down", &path[0])?;
+                let steps = (path.len() - 1) as u64;
+                for point in &path[1..] {
+                    std::thread::sleep(Duration::from_millis(duration / steps.max(1)));
+                    submit("move", point)?;
+                }
+                submit("mouse_up", path.last().expect("path is not empty"))?;
+            }
+            let observation = native.request("screenshot", json!({}), Duration::from_secs(5))?;
+            Ok(json!({
+                "operation_id": operation,
+                "status": "submitted",
+                "side_effect_possible": true,
+                "observation": public_observation(&session.id, observation),
+            }))
+        })();
+        let _ = native.request("release_inputs", json!({}), Duration::from_secs(5));
+        session.display_batch.store(false, Ordering::SeqCst);
+        let result = match outcome {
+            Ok(result) => result,
+            Err(error) => json!({
+                "operation_id": operation,
+                "status": if submitted { "outcome_unknown" } else { "failed_before_submit" },
+                "error": common::failure(&error),
+                "side_effect_possible": submitted,
+            }),
+        };
+        if let Some(record) = self.drags.lock().unwrap().get_mut(&key) {
+            record.result = result.clone();
+        }
+        Ok(result)
+    }
+
+    pub fn audio(&self, p: &Value, capture: bool) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        let args = Self::args(p, &["session_id"]);
+        let duration = args
+            .get("duration_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(3000);
+        let timeout = if capture { duration + 5000 } else { 5000 };
+        let enabled = args
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let result = session.native.request(
+            if capture { "audio_capture" } else { "audio" },
+            Value::Object(args),
+            Duration::from_millis(timeout),
+        )?;
+        if !capture {
+            session.set_status(result.clone());
+            session.audio_enabled.store(enabled, Ordering::SeqCst);
+        }
+        Ok(result)
+    }
+
+    pub fn video_settings(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        let requested = session.native.request(
+            "video_settings",
+            Value::Object(Self::args(p, &["session_id"])),
+            Duration::from_secs(5),
+        )?;
+        let deadline = now_ms() + 2500;
+        loop {
+            let status = self.status(Some(&session.id), None)?;
+            if status.get("preview_ack") == requested.get("preview_request") {
+                return Ok(status);
+            }
+            if now_ms() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let mut result = requested;
+        result["wait_timed_out"] = json!(true);
+        Ok(result)
+    }
+
+    pub fn clipboard(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        self.check_unlock(&session);
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        session.native.request(
+            "clipboard",
+            Value::Object(Self::args(p, &["session_id"])),
+            Duration::from_secs(7),
+        )
+    }
+
+    pub fn files(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        self.check_unlock(&session);
+        let args = Self::args(p, &["session_id"]);
+        let operation = args
+            .get("operation")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+            && !matches!(operation.as_str(), "status" | "cancel")
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        if operation != "list" {
+            return session
+                .native
+                .request("files", Value::Object(args), Duration::from_secs(7));
+        }
+        let request_id = match args.get("request_id").and_then(Value::as_str) {
+            Some(id) => id.to_string(),
+            None => session
+                .native
+                .request(
+                    "files",
+                    json!({
+                        "operation": "list",
+                        "path": args.get("path").cloned().unwrap_or_else(|| json!("")),
+                    }),
+                    Duration::from_secs(7),
+                )?
+                .get("request_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        };
+        let offset = args.get("offset").cloned().unwrap_or_else(|| json!(0));
+        let outcome = (|| -> Result<Value, Failure> {
+            let deadline = now_ms() + 25000;
+            loop {
+                let result = session.native.request(
+                    "files",
+                    json!({
+                        "operation": "list_result",
+                        "request_id": request_id,
+                        "offset": offset,
+                    }),
+                    Duration::from_secs(7),
+                )?;
+                if result.get("state").and_then(Value::as_str) != Some("pending") {
+                    if result.get("next_offset").map_or(true, Value::is_null) {
+                        let _ = session.native.request(
+                            "files",
+                            json!({"operation": "list_cancel", "request_id": request_id}),
+                            Duration::from_secs(7),
+                        );
+                    }
+                    return Ok(result);
+                }
+                if now_ms() >= deadline {
+                    return Ok(json!({
+                        "request_id": request_id,
+                        "state": "pending",
+                        "wait_timed_out": true,
+                    }));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        })();
+        match outcome {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                let _ = session.native.request(
+                    "files",
+                    json!({"operation": "list_cancel", "request_id": request_id}),
+                    Duration::from_secs(7),
+                );
+                Err(error)
+            }
+        }
+    }
+
+    pub fn desktop(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        let mut args = Self::args(p, &["session_id"]);
+        if let Some(action) = args.remove("action") {
+            if let Some(action) = action.as_object() {
+                for (key, value) in action {
+                    args.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        let write = !matches!(
+            args.get("operation").and_then(Value::as_str),
+            Some("capabilities" | "windows" | "tree")
+        );
+        if write && session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        if write
+            && session
+                .unlock
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        let mut request = Value::Object(args);
+        native_snapshot(&session.id, &mut request)?;
+        let mut result = session
+            .native
+            .request("desktop", request, Duration::from_secs(7))?;
+        public_snapshot(&session.id, &mut result);
+        Ok(result)
+    }
+
+    pub fn wait_ui(&self, p: &Value) -> Result<Value, Failure> {
+        let deadline = now_ms() + p.get("timeout_ms").and_then(Value::as_u64).unwrap_or(5000);
+        let case_sensitive = p
+            .get("case_sensitive")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let text = p.get("text").and_then(Value::as_str);
+        let role = p.get("role").and_then(Value::as_str);
+        let condition = p.get("condition").and_then(Value::as_str).unwrap_or("");
+        let mut incomplete = false;
+        loop {
+            let mut query = json!({
+                "session_id": p.get("session_id").cloned().unwrap_or(Value::Null),
+                "operation": p.get("scope").and_then(Value::as_str).unwrap_or("tree"),
+                "max_nodes": 128,
+                "max_depth": 16,
+            });
+            if let Some(pid) = p.get("pid") {
+                query["pid"] = pid.clone();
+            }
+            let mut result = self.desktop(&query)?;
+            if result.get("error").is_some() {
+                return Ok(result);
+            }
+            let matches: Vec<Value> = result
+                .get("elements")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|element| ui_element_matches(element, text, role, case_sensitive))
+                .collect();
+            let truncated = result.get("truncated").and_then(Value::as_bool) == Some(true);
+            if truncated != incomplete {
+                incomplete = truncated;
+            }
+            let matched = if condition == "absent" {
+                matches.is_empty() && !incomplete
+            } else {
+                !matches.is_empty()
+            };
+            if matched {
+                result["matched"] = json!(true);
+                result["matches"] = json!(matches);
+                return Ok(result);
+            }
+            if now_ms() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis((deadline - now_ms()).min(250)));
+        }
+        Ok(json!({
+            "matched": false,
+            "wait_timed_out": true,
+            "search_incomplete": incomplete,
+        }))
+    }
+
+    pub fn system(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        let args = Self::args(p, &["session_id"]);
+        if args.get("command").and_then(Value::as_str) != Some("status")
+            && session
+                .unlock
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        session
+            .native
+            .request("system", Value::Object(args), Duration::from_secs(7))
+    }
+
+    pub fn release_inputs(&self, session_id: &str) -> Result<Value, Failure> {
+        let session = self.session(session_id)?;
+        self.cancel_unlock(&session, "CANCELLED");
+        session
+            .native
+            .request("release_inputs", json!({}), Duration::from_secs(7))
+    }
+
+    pub fn control(&self, id: &str, enabled: bool) -> Result<Value, Failure> {
+        let session = self.session(id)?;
+        if !enabled {
+            self.cancel_unlock(&session, "CANCELLED");
+            session.desired_control.store(false, Ordering::SeqCst);
+        }
+        let result = session.native.request(
+            "control",
+            json!({"enabled": enabled}),
+            Duration::from_secs(5),
+        )?;
+        session.desired_control.store(enabled, Ordering::SeqCst);
+        Ok(result)
+    }
+
+    pub fn display(&self, id: &str, index: u64) -> Result<Value, Failure> {
+        let session = self.session(id)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        self.check_unlock(&session);
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        session
+            .native
+            .request("display", json!({"index": index}), Duration::from_secs(5))
+    }
+
+    pub fn viewer_control(&self, view: &View, operation: &str) -> Result<Value, Failure> {
+        let session_id = view
+            .session
+            .clone()
+            .ok_or_else(|| Failure::new("NOT_READY"))?;
+        if operation == "disconnect" {
+            return self.disconnect(&session_id);
+        }
+        let session = self.session(&session_id)?;
+        if operation == "take_over" && !session.native.viewer_input_supported.load(Ordering::SeqCst)
+        {
+            return Err(Failure::new("NATIVE_INPUT_UNSUPPORTED"));
+        }
+        if matches!(operation, "pause" | "take_over") {
+            self.cancel_unlock(&session, "CANCELLED");
+            session.merge_status(json!({"human_paused": true}));
+            session.desired_control.store(false, Ordering::SeqCst);
+        }
+        let result = session.native.request(
+            "viewer_control",
+            json!({"operation": operation, "owner": view.id}),
+            Duration::from_secs(5),
+        )?;
+        if operation == "resume" {
+            session.desired_control.store(true, Ordering::SeqCst);
+        }
+        session.set_status(result.clone());
+        Ok(result)
+    }
+
+    pub fn viewer_input(&self, view: &View, args: &Value) -> Result<Value, Failure> {
+        let session_id = view
+            .session
+            .clone()
+            .ok_or_else(|| Failure::new("NOT_READY"))?;
+        let session = self.session(&session_id)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        let mut request = args.as_object().cloned().unwrap_or_default();
+        request.insert("owner".into(), json!(view.id));
+        session.native.request(
+            "viewer_input",
+            Value::Object(request),
+            Duration::from_secs(5),
+        )
+    }
+
+    pub fn request_unlock(&self, p: &Value) -> Result<Value, Failure> {
+        let session = self.session(&Self::session_arg(p)?)?;
+        if session.display_batch.load(Ordering::SeqCst) {
+            return Err(Failure::new("BUSY"));
+        }
+        if !session.native.unlock_supported.load(Ordering::SeqCst) {
+            return Err(Failure::new("NATIVE_UNLOCK_UNSUPPORTED"));
+        }
+        let operation_id = p
+            .get("operation_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let observation = p
+            .get("observation_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let use_saved = p.get("use_saved").and_then(Value::as_bool).unwrap_or(false);
+        let previous = session.unlocks.lock().unwrap().get(&operation_id).cloned();
+        if let Some(previous) = previous {
+            if previous.observation != observation || previous.use_saved != use_saved {
+                return Err(Failure::new("OPERATION_ID_CONFLICT"));
+            }
+            self.check_unlock(&session);
+            return Ok(json!({
+                "session_id": session.id,
+                "unlock": unlock_status(&previous),
+            }));
+        }
+        self.check_unlock(&session);
+        if session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(unlock_pending)
+        {
+            return Err(Failure::new("UNLOCK_PENDING"));
+        }
+        let request = UnlockRequest {
+            id: operation_id,
+            operation: common::token(),
+            observation,
+            use_saved,
+            state: Some(UnlockState::Preparing),
+            expires: now_ms() + 300_000,
+            ..UnlockRequest::default()
+        };
+        *session.unlock.lock().unwrap() = Some(request.clone());
+        {
+            let mut unlocks = session.unlocks.lock().unwrap();
+            unlocks.insert(request.id.clone(), request.clone());
+            if unlocks.len() > 128 {
+                if let Some(key) = unlocks.keys().next().cloned() {
+                    unlocks.remove(&key);
+                }
+            }
+        }
+        let outcome = (|| -> Result<(), Failure> {
+            let prepared = session.native.request(
+                "unlock_prepare",
+                json!({"observation_id": native_observation(&session.id, &request.observation)?}),
+                Duration::from_secs(5),
+            )?;
+            self.update_unlock(&session, &request.id, |request| {
+                request.generation = prepared.get("generation").and_then(Value::as_u64);
+                request.geometry = prepared.get("geometry_epoch").and_then(Value::as_u64);
+            });
+            let mut secret: Option<String> = None;
+            if use_saved {
+                let found = (|| -> Result<String, Failure> {
+                    let device = self.store.device(&session.device.alias)?;
+                    if device.device_id != session.device.device_id
+                        || device.server != session.device.server
+                        || device.port != session.device.port
+                    {
+                        return Err(Failure::new("DEVICE_ALIAS_CONFLICT"));
+                    }
+                    let environment: std::collections::BTreeMap<String, String> =
+                        std::env::vars().collect();
+                    self.store
+                        .secret(&device, true, &environment, &KeyringCredentials)
+                })();
+                match found {
+                    Ok(value) => secret = Some(value),
+                    Err(error)
+                        if ![
+                            "DEVICE_NOT_FOUND",
+                            "UNLOCK_CREDENTIAL_REQUIRED",
+                            "CREDENTIAL_STORE_UNAVAILABLE",
+                        ]
+                        .contains(&error.code.as_str()) =>
+                    {
+                        return Err(error);
+                    }
+                    Err(_) => {}
+                }
+            }
+            if !session
+                .unlock
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(unlock_pending)
+            {
+                return Err(Failure::new("CANCELLED"));
+            }
+            self.update_unlock(&session, &request.id, |request| {
+                request.state = Some(UnlockState::AwaitingCredential);
+            });
+            match secret {
+                Some(secret) => {
+                    let _ = self.submit_unlock(&session, &request.id, secret, false);
+                }
+                None if self.policy == Panel::Off => {
+                    return Err(Failure::new("UNLOCK_CREDENTIAL_REQUIRED"));
+                }
+                None => {}
+            }
+            Ok(())
+        })();
+        if let Err(error) = outcome {
+            self.fail_unlock(&session, &request.id, &error);
+        }
+        let current = session.unlock.lock().unwrap().clone().unwrap_or_default();
+        Ok(json!({"session_id": session.id, "unlock": unlock_status(&current)}))
+    }
+
+    fn submit_unlock(
+        &self,
+        session: &Session,
+        id: &str,
+        secret: String,
+        remember: bool,
+    ) -> Result<(), Failure> {
+        if !common::is_unlock_password(&secret) {
+            return Err(Failure::new("INVALID_ARGUMENT"));
+        }
+        self.status(Some(&session.id), None)?;
+        let state = session
+            .unlock
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|request| request.id == id)
+            .and_then(|request| request.state);
+        if state != Some(UnlockState::AwaitingCredential) {
+            return Err(Failure::new("UNLOCK_EXPIRED"));
+        }
+        self.update_unlock(session, id, |request| {
+            request.state = Some(UnlockState::Submitting);
+        });
+        let verify = session
+            .status_value()
+            .get("capabilities")
+            .and_then(|capabilities| capabilities.get("system"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        let outcome = (|| -> Result<(), Failure> {
+            if verify {
+                let before =
+                    self.system(&json!({"session_id": session.id, "command": "status"}))?;
+                if before.get("lock_state").and_then(Value::as_str) == Some("unlocked") {
+                    self.update_unlock(session, id, |request| {
+                        request.state = Some(UnlockState::Verified);
+                        request.verification = Some("unlocked".into());
+                        request.result = Some(json!({"status": "already_unlocked"}));
+                    });
+                    return Ok(());
+                }
+            }
+            // User input may take longer than an observation's lifetime.
+            let observation = self.screenshot(&json!({"session_id": session.id}))?;
+            let metadata = observation.get("metadata").cloned().unwrap_or_default();
+            let current = session.unlock.lock().unwrap().clone().unwrap_or_default();
+            if metadata.get("generation").and_then(Value::as_u64) != current.generation
+                || metadata.get("geometry_epoch").and_then(Value::as_u64) != current.geometry
+            {
+                return Err(Failure::new("STALE_OBSERVATION"));
+            }
+            let observation_id = metadata
+                .get("observation_id")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let result = session.native.request(
+                "unlock",
+                json!({
+                    "operation_id": current.operation,
+                    "observation_id": native_observation(&session.id, observation_id)?,
+                    "password": secret,
+                }),
+                Duration::from_secs(5),
+            )?;
+            let submitted = result.get("status").and_then(Value::as_str) == Some("submitted");
+            self.update_unlock(session, id, |request| {
+                request.result = Some(result.clone());
+                request.state = Some(if submitted {
+                    UnlockState::Submitted
+                } else {
+                    UnlockState::Failed
+                });
+            });
+            if verify && submitted {
+                self.update_unlock(session, id, |request| {
+                    request.state = Some(UnlockState::Verifying);
+                });
+                let deadline = now_ms() + 8000;
+                let verification = loop {
+                    let state =
+                        self.system(&json!({"session_id": session.id, "command": "status"}))?;
+                    let verification = match state.get("lock_state").and_then(Value::as_str) {
+                        Some(state @ ("locked" | "unlocked")) => state.to_string(),
+                        _ => "unknown".to_string(),
+                    };
+                    self.update_unlock(session, id, |request| {
+                        request.verification = Some(verification.clone());
+                    });
+                    if verification != "locked" || now_ms() >= deadline {
+                        break verification;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                };
+                self.update_unlock(session, id, |request| {
+                    request.state = Some(if verification == "unlocked" {
+                        UnlockState::Verified
+                    } else {
+                        UnlockState::Submitted
+                    });
+                    if verification == "locked" {
+                        request.error = Some(common::failure(&Failure {
+                            code: "UNLOCK_NOT_CONFIRMED".into(),
+                            side_effect: true,
+                            retryable: false,
+                            reason: None,
+                        }));
+                    }
+                });
+            }
+            let state = session
+                .unlock
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|request| request.state);
+            if remember
+                && (state == Some(UnlockState::Verified)
+                    || (!verify && state == Some(UnlockState::Submitted)))
+            {
+                match self.store.save_unlock(session.device.clone(), &secret) {
+                    Ok(()) => {
+                        self.update_unlock(session, id, |request| {
+                            request.saved = true;
+                        });
+                    }
+                    Err(error) => {
+                        self.update_unlock(session, id, |request| {
+                            request.persistence_error = Some(error.code);
+                        });
+                    }
+                }
+            } else if remember && state == Some(UnlockState::Submitted) {
+                self.update_unlock(session, id, |request| {
+                    request.persistence_error = Some("UNLOCK_NOT_CONFIRMED".into());
+                });
+            }
+            Ok(())
+        })();
+        if let Err(error) = outcome {
+            self.fail_unlock(session, id, &error);
+        }
+        Ok(())
+    }
+
+    pub fn unlock_ui(&self, view: &View, p: &Value) -> Result<Value, Failure> {
+        let session_id = view
+            .session
+            .clone()
+            .ok_or_else(|| Failure::new("NOT_READY"))?;
+        let session = self.session(&session_id)?;
+        let request_id = p
+            .get("request_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let current = session.unlock.lock().unwrap().clone();
+        let Some(request) = current.filter(|request| request.id == request_id) else {
+            return Err(Failure::new("UNLOCK_NOT_FOUND"));
+        };
+        if p.get("cancel").and_then(Value::as_bool) == Some(true) {
+            self.cancel_unlock(&session, "CANCELLED");
+        } else if request.state == Some(UnlockState::AwaitingCredential) {
+            let secret = p
+                .get("password")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let remember = p
+                .get("remember_password")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            self.submit_unlock(&session, &request_id, secret, remember)?;
+        }
+        let latest = session.unlock.lock().unwrap().clone().unwrap_or(request);
+        Ok(json!({"unlock": unlock_status(&latest)}))
+    }
+
+    pub fn wait_for_unlock(
+        &self,
+        session_id: Option<&str>,
+        view_id: Option<&str>,
+        request_id: &str,
+        wait_ms: u64,
+    ) -> Result<Value, Failure> {
+        let deadline = now_ms() + wait_ms;
+        loop {
+            let mut result = self.status(session_id, view_id)?;
+            let id = result
+                .get("session_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let session = self.active.lock().unwrap().get(&id).cloned();
+            let Some(session) = session else {
+                return Ok(result);
+            };
+            if matches!(
+                result.get("state").and_then(Value::as_str),
+                Some("closed" | "failed")
+            ) {
+                return Ok(result);
+            }
+            let request = session.unlocks.lock().unwrap().get(request_id).cloned();
+            let Some(request) = request else {
+                return Err(Failure::new("UNLOCK_NOT_FOUND"));
+            };
+            result["unlock"] = unlock_status(&request);
+            if !unlock_pending(&request) {
+                return Ok(result);
+            }
+            if now_ms() >= deadline {
+                result["wait_timed_out"] = json!(true);
+                return Ok(result);
+            }
+            std::thread::sleep(Duration::from_millis((deadline - now_ms()).min(200)));
+        }
+    }
+
+    pub fn terminal_frame(&self, view: &View, args: &Value) -> Result<Value, Failure> {
+        let Some(session_id) = view.session.clone() else {
+            return Err(Failure::new("NOT_READY"));
+        };
+        if view.panel != ViewPanel::Terminal {
+            return Err(Failure::new("NOT_READY"));
+        }
+        let session = self.session(&session_id)?;
+        session
+            .native
+            .request("terminal_frame", args.clone(), Duration::from_secs(5))
+    }
+
+    pub fn open_video(&self, view: &View, origin: &str) -> Result<Value, Failure> {
+        let Some(session_id) = view.session.clone() else {
+            return Err(Failure::new("NOT_READY"));
+        };
+        if self.views.lock().unwrap().get(&view.id).is_none() {
+            return Err(Failure::new("NOT_READY"));
+        }
+        let session = self.session(&session_id)?;
+        if self.closing.load(Ordering::SeqCst)
+            || session.connecting.load(Ordering::SeqCst)
+            || matches!(
+                session.status_value().get("state").and_then(Value::as_str),
+                Some("closed" | "failed")
+            )
+        {
+            return Err(Failure::new("NOT_READY"));
+        }
+        let generation = view.generation;
+        let ticket = common::token();
+        let result = session.native.request(
+            "video_open",
+            json!({
+                "ticket": ticket,
+                "view": view.id,
+                "view_generation": generation,
+                "session": session_id,
+                "origin": origin,
+                "apps": view.panel == ViewPanel::Apps,
+            }),
+            Duration::from_secs(5),
+        )?;
+        let current = self.views.lock().unwrap().get(&view.id).cloned();
+        if self.active.lock().unwrap().get(&session.id).is_none()
+            || current.as_ref().map(|view| view.generation) != Some(generation)
+            || current.and_then(|view| view.session).as_deref() != Some(&session_id)
+        {
+            let _ = session.native.request(
+                "video_revoke",
+                json!({"view": view.id}),
+                Duration::from_secs(5),
+            );
+            return Err(Failure::new("SESSION_CHANGED"));
+        }
+        let options = session.native.video_options();
+        let protocol = if options.decode_path == crate::store::DecodePath::Minirtc {
+            "nv12/1"
+        } else {
+            "h264-annexb/1"
+        };
+        let decoder = match options.decoder {
+            crate::store::Decoder::Auto => "auto",
+            crate::store::Decoder::Software => "software",
+        };
+        let url = result.get("url").and_then(Value::as_str).unwrap_or("");
+        if result.get("transport").and_then(Value::as_str) != Some("loopback-websocket/1")
+            || !loopback_video_url(url)
+            || result.get("protocol").and_then(Value::as_str) != Some(protocol)
+            || result.get("decoder").and_then(Value::as_str) != Some(decoder)
+        {
+            return Err(Failure::new("NATIVE_PROTOCOL_MISMATCH"));
+        }
+        let mut result = result;
+        result["ticket"] = json!(ticket);
+        Ok(result)
+    }
+
+    pub fn preview(&self, view: &View, args: &Value) -> Result<Value, Failure> {
+        let Some(session_id) = view.session.clone() else {
+            return Err(Failure::new("NOT_READY"));
+        };
+        let current = self.views.lock().unwrap().get(&view.id).cloned();
+        if view.panel != ViewPanel::Apps
+            || current.as_ref().map(|view| view.generation) != Some(view.generation)
+        {
+            return Err(Failure::new("NOT_READY"));
+        }
+        let session = self.session(&session_id)?;
+        if self.closing.load(Ordering::SeqCst)
+            || session.connecting.load(Ordering::SeqCst)
+            || session.display_batch.load(Ordering::SeqCst)
+            || session.status_value().get("state").and_then(Value::as_str) != Some("ready")
+        {
+            return Err(Failure::new("NOT_READY"));
+        }
+        if args.get("after_frame_id").is_some() && args.get("generation").is_none() {
+            return Err(Failure::new("GENERATION_REQUIRED"));
+        }
+        let now = now_ms();
+        {
+            let mut views = self.views.lock().unwrap();
+            if let Some(current) = views.get_mut(&view.id) {
+                if current.preview_pending
+                    || now.saturating_sub(current.preview_at.unwrap_or(0)) < 1000
+                {
+                    return Err(Failure {
+                        code: "BUSY".into(),
+                        side_effect: false,
+                        retryable: true,
+                        reason: None,
+                    });
+                }
+                current.preview_pending = true;
+                current.preview_at = Some(now);
+            }
+        }
+        let generation = view.generation;
+        let outcome = {
+            let mut request = args.as_object().cloned().unwrap_or_default();
+            request.insert("max_edge".into(), json!(960));
+            request.insert("timeout_ms".into(), json!(1000));
+            session
+                .native
+                .request("preview", Value::Object(request), Duration::from_secs(4))
+        };
+        {
+            let mut views = self.views.lock().unwrap();
+            if let Some(current) = views.get_mut(&view.id) {
+                current.preview_pending = false;
+            }
+        }
+        let result = outcome?;
+        let current = self.views.lock().unwrap().get(&view.id).cloned();
+        if self.active.lock().unwrap().get(&session.id).is_none()
+            || current.as_ref().map(|view| view.generation) != Some(generation)
+            || current.and_then(|view| view.session).as_deref() != Some(&session_id)
+            || session.closing.load(Ordering::SeqCst)
+        {
+            return Err(Failure::new("SESSION_CHANGED"));
+        }
+        Ok(result)
+    }
+
+    pub fn revoke_video(&self, view: Option<&View>) {
+        let targets: Vec<Arc<Session>> = match view {
+            Some(view) => view
+                .session
+                .as_ref()
+                .and_then(|id| self.active.lock().unwrap().get(id).cloned())
+                .into_iter()
+                .collect(),
+            None => self.active.lock().unwrap().values().cloned().collect(),
+        };
+        for session in targets {
+            let args = match view {
+                Some(view) => json!({"view": view.id}),
+                None => json!({}),
+            };
+            if session
+                .native
+                .request("video_revoke", args, Duration::from_secs(5))
+                .is_err()
+                && self.active.lock().unwrap().contains_key(&session.id)
+            {
+                let _ = self.disconnect(&session.id);
+            }
+        }
+    }
+
     pub fn close(&self) {
         self.closing.store(true, Ordering::SeqCst);
         let ids: Vec<String> = self.active.lock().unwrap().keys().cloned().collect();
@@ -594,6 +2204,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "doctor":
     }))
     sys.exit(0)
 failed = False
+lock_state = "locked"
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
@@ -617,12 +2228,61 @@ for line in sys.stdin:
             result = {"state": "failed", "error": "incorrect_password", "control": False}
         else:
             result = {"state": "ready", "frame_age_ms": 12, "display": 0,
-                      "generation": 1, "geometry_epoch": 1, "control": True,
-                      "capabilities": {"desktop": True, "input_ack": True}}
+                      "generation": 2, "geometry_epoch": 3, "control": True,
+                      "held_key_codes": [], "held_mouse_flags": [],
+                      "displays": [{"index": 0}, {"index": 1}],
+                      "capabilities": {"desktop": True, "input_ack": True, "system": True}}
         print(json.dumps({"id": request["id"], "ok": True, "result": result}), flush=True)
+    elif method == "screenshot":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {
+            "metadata": {"observation_id": "o1", "generation": 2, "geometry_epoch": 3,
+                         "display_index": 1,
+                         "image_size": {"width": 100, "height": 50}}}}), flush=True)
+    elif method == "action":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {
+            "status": "submitted", "after_frame_id": 5, "generation": 2,
+            "observation_received": request.get("observation_id"),
+            "action_received": request.get("action")}}), flush=True)
+    elif method == "wait_frame":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {
+            "matched": True, "frame_id": 6}}), flush=True)
+    elif method == "display":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {}}), flush=True)
+    elif method == "files":
+        operation = request.get("operation")
+        if operation == "list":
+            result = {"request_id": "r1"}
+        elif operation == "list_result":
+            result = {"state": "ready", "next_offset": None, "entries": [{"name": "a.txt"}]}
+        else:
+            result = {}
+        print(json.dumps({"id": request["id"], "ok": True, "result": result}), flush=True)
+    elif method == "desktop":
+        result = {"snapshot_id": "s1"}
+        if request.get("operation") == "tree":
+            result["elements"] = [{"name": "Save", "role": "button"}]
+            result["truncated"] = False
+        print(json.dumps({"id": request["id"], "ok": True, "result": result}), flush=True)
+    elif method == "system":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {"lock_state": lock_state}}), flush=True)
+    elif method == "unlock_prepare":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {"generation": 2, "geometry_epoch": 3}}), flush=True)
+    elif method == "unlock":
+        lock_state = "unlocked"
+        print(json.dumps({"id": request["id"], "ok": True, "result": {"status": "submitted"}}), flush=True)
+    elif method == "video_open":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {
+            "transport": "loopback-websocket/1", "url": "ws://127.0.0.1:4040/api/video",
+            "protocol": "h264-annexb/1", "decoder": "auto"}}), flush=True)
+    elif method == "video_settings":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {"preview_request": "p1"}}), flush=True)
+    elif method == "terminal_frame":
+        print(json.dumps({"id": request["id"], "ok": True, "result": {"frame": "ok"}}), flush=True)
     elif method == "disconnect":
         print(json.dumps({"id": request["id"], "ok": True, "result": {}}), flush=True)
         break
+    else:
+        print(json.dumps({"id": request["id"], "ok": True, "result": {}}), flush=True)
 "#;
 
     fn agent_path() -> std::path::PathBuf {
@@ -778,5 +2438,163 @@ for line in sys.stdin:
         );
         sessions.close();
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    fn connected(agent: &std::path::Path) -> (Sessions, String) {
+        let (store, directory) = store_with(device("Mac", "123456789"));
+        std::env::set_var("CROSSDESK_ENGINE_TEST_PASSWORD", "pässwörd");
+        let sessions = Sessions::new(
+            store,
+            Panel::Browser,
+            Some(agent.to_string_lossy().into()),
+            None,
+        );
+        let result = sessions.connect_saved("Mac", "control", 0).unwrap();
+        let id = result["session_id"].as_str().unwrap().to_string();
+        std::mem::forget(directory);
+        (sessions, id)
+    }
+
+    #[test]
+    fn actions_scope_observation_ids_and_attach_a_frame() {
+        let agent = agent_path();
+        let (sessions, id) = connected(&agent);
+        let result = sessions
+            .action(&json!({
+                "session_id": id,
+                "observation_id": format!("{id}_o1"),
+                "action": {"type": "click", "x": 0.5, "y": 0.5},
+            }))
+            .unwrap();
+        assert_eq!(result["status"], "submitted");
+        assert_eq!(result["wait"]["matched"], true);
+        assert_eq!(result["wait"]["frame_bound"], true);
+        assert_eq!(
+            result["observation"]["metadata"]["observation_id"],
+            format!("{id}_o1")
+        );
+        assert_eq!(result["observation_received"], "o1");
+        assert!(result["timing_ms"]["total"].as_u64().is_some());
+        let foreign = sessions
+            .action(&json!({
+                "session_id": id,
+                "observation_id": "other_o1",
+                "action": {"type": "click", "x": 0.5, "y": 0.5},
+            }))
+            .unwrap_err();
+        assert_eq!(foreign.code, "STALE_OBSERVATION");
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+    }
+
+    #[test]
+    fn files_list_collects_the_ready_result() {
+        let agent = agent_path();
+        let (sessions, id) = connected(&agent);
+        let result = sessions
+            .files(&json!({"session_id": id, "operation": "list", "path": ""}))
+            .unwrap();
+        assert_eq!(result["state"], "ready");
+        assert_eq!(result["entries"][0]["name"], "a.txt");
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+    }
+
+    #[test]
+    fn desktop_scopes_snapshots_and_wait_ui_matches_elements() {
+        let agent = agent_path();
+        let (sessions, id) = connected(&agent);
+        let result = sessions
+            .desktop(&json!({
+                "session_id": id, "operation": "tree", "snapshot_id": format!("{id}_s1"),
+            }))
+            .unwrap();
+        assert_eq!(result["snapshot_id"], format!("{id}_s1"));
+        let matched = sessions
+            .wait_ui(&json!({"session_id": id, "text": "save"}))
+            .unwrap();
+        assert_eq!(matched["matched"], true);
+        assert_eq!(matched["matches"][0]["name"], "Save");
+        let stale = sessions
+            .desktop(&json!({
+                "session_id": id, "operation": "tree", "snapshot_id": "other_s1",
+            }))
+            .unwrap_err();
+        assert_eq!(stale.code, "STALE_UI_SNAPSHOT");
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+    }
+
+    #[test]
+    fn unlock_verifies_and_video_tickets_are_scoped() {
+        let agent = agent_path();
+        let (sessions, id) = connected(&agent);
+        let view = sessions.create(ViewPanel::Apps, None).unwrap();
+        sessions
+            .update_view(&view.id, |view| {
+                view.session = Some(id.clone());
+                view.ready = true;
+            })
+            .unwrap();
+        let view = sessions.view(&view.id).unwrap();
+        let started = sessions
+            .request_unlock(&json!({
+                "session_id": id,
+                "operation_id": "u1",
+                "observation_id": format!("{id}_o1"),
+                "use_saved": false,
+            }))
+            .unwrap();
+        assert_eq!(started["unlock"]["state"], "awaiting_password");
+        let submitted = sessions
+            .unlock_ui(
+                &view,
+                &json!({
+                    "request_id": "u1",
+                    "password": "unlock-secret",
+                    "remember_password": false,
+                }),
+            )
+            .unwrap();
+        assert_eq!(submitted["unlock"]["state"], "verified");
+        assert_eq!(submitted["unlock"]["verification"], "unlocked");
+        let captured = sessions
+            .capture_displays(&json!({"session_id": id, "display_indices": [1]}))
+            .unwrap();
+        assert_eq!(captured["restored_display"], 0);
+        assert_eq!(captured["observations"][0]["actionable"], false);
+        let drag = sessions
+            .drag_across(&json!({
+                "session_id": id,
+                "operation_id": "d1",
+                "capture_id": captured["capture_id"],
+                "path": [
+                    {"display_index": 1, "x": 10.0, "y": 10.0},
+                    {"display_index": 1, "x": 20.0, "y": 20.0},
+                ],
+            }))
+            .unwrap();
+        assert_eq!(drag["status"], "submitted");
+        assert_eq!(
+            drag["observation"]["metadata"]["observation_id"],
+            format!("{id}_o1")
+        );
+        let again = sessions
+            .drag_across(&json!({
+                "session_id": id,
+                "operation_id": "d1",
+                "capture_id": captured["capture_id"],
+                "path": [
+                    {"display_index": 1, "x": 10.0, "y": 10.0},
+                    {"display_index": 1, "x": 20.0, "y": 20.0},
+                ],
+            }))
+            .unwrap();
+        assert_eq!(again["status"], "submitted");
+        let video = sessions.open_video(&view, "http://127.0.0.1").unwrap();
+        assert!(video["ticket"].as_str().is_some());
+        assert_eq!(video["protocol"], "h264-annexb/1");
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
     }
 }
