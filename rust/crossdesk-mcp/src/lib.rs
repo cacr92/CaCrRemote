@@ -12,3 +12,4 @@ pub mod schema;
 pub mod sessions;
 pub mod store;
 pub mod terminal;
+pub mod terminal_view;
