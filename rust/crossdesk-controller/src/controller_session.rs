@@ -354,6 +354,7 @@ pub struct ControllerSession {
     text_supported: bool,
     preview_accepted: bool,
     host_platform: HostPlatform,
+    host_name: String,
     displays: Vec<HostDisplay>,
     keys: BTreeSet<i32>,
     buttons: BTreeSet<i32>,
@@ -424,6 +425,7 @@ impl ControllerSession {
             text_supported: false,
             preview_accepted: false,
             host_platform: HostPlatform::Unknown,
+            host_name: String::new(),
             displays: Vec::new(),
             keys: BTreeSet::new(),
             buttons: BTreeSet::new(),
@@ -486,6 +488,7 @@ impl ControllerSession {
         self.clipboard_chunked = false;
         self.displays.clear();
         self.host_platform = HostPlatform::Unknown;
+        self.host_name.clear();
         self.preview_supported = false;
         self.resolution = false;
         self.high_frame_rate = false;
@@ -772,6 +775,7 @@ impl ControllerSession {
             return;
         };
         self.host_platform = info.platform;
+        self.host_name = crate::latest_frame::safe_text(&info.host_name, 160);
         self.displays = info
             .displays
             .iter()
@@ -1259,6 +1263,15 @@ impl ControllerSession {
     /// Whether the host announced chunked clipboard text support.
     pub fn clipboard_chunked(&self) -> bool {
         self.clipboard_chunked
+    }
+
+    /// Remote host name from the latest host information, for history records.
+    pub fn host_name(&self) -> String {
+        self.host_name.clone()
+    }
+
+    pub fn host_platform(&self) -> HostPlatform {
+        self.host_platform
     }
 
     pub fn files(&self, request: &Value) -> Result<Value, String> {

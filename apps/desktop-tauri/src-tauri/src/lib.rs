@@ -312,10 +312,12 @@ fn start_session(
         return Err("Enter a remote device ID".into());
     }
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    let history_directory = state.paths.cache_dir.join("thumbnails");
     state.session.start(
         &app,
         &config,
         &state.paths.log_dir.to_string_lossy(),
+        &history_directory,
         remote_id,
     )
 }
@@ -328,6 +330,49 @@ fn stop_session(app: tauri::AppHandle, state: tauri::State<'_, AppState>) {
 #[tauri::command]
 fn session_snapshot(state: tauri::State<'_, AppState>) -> session::SessionSnapshot {
     state.session.snapshot()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentConnectionDto {
+    remote_id: String,
+    host_name: String,
+    platform: String,
+    connected_at: i64,
+    preview: Option<String>,
+}
+
+#[tauri::command]
+fn recent_connections(state: tauri::State<'_, AppState>) -> Vec<RecentConnectionDto> {
+    let directory = state.paths.cache_dir.join("thumbnails");
+    crossdesk_core::recent_connections_store::list(&directory)
+        .into_iter()
+        .map(|stored| {
+            let record = stored.record;
+            let preview = std::fs::read(crossdesk_core::recent_connections_store::preview_path(
+                &directory,
+                &record.remote_id,
+            ))
+            .ok()
+            .map(|bytes| crossdesk_controller::frame_image::image_base64(&bytes));
+            RecentConnectionDto {
+                remote_id: record.remote_id,
+                host_name: record.host_name,
+                platform: record.platform.name().to_string(),
+                connected_at: record.connected_at,
+                preview,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn remove_recent_connection(
+    state: tauri::State<'_, AppState>,
+    remote_id: String,
+) -> Result<bool, String> {
+    let directory = state.paths.cache_dir.join("thumbnails");
+    crossdesk_core::recent_connections_store::remove(&directory, &remote_id)
 }
 
 #[tauri::command]
@@ -546,6 +591,8 @@ pub fn run() {
             stop_session,
             session_snapshot,
             session_status,
+            recent_connections,
+            remove_recent_connection,
             subscribe_frames,
             subscribe_audio,
             session_set_audio,

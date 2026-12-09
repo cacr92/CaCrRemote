@@ -236,6 +236,7 @@
       frameChannel = null;
       audioTime = 0;
       if (audioContext) audioContext.suspend();
+      await loadRecentConnections();
       $("#remote-screen").getContext("2d").clearRect(0, 0, 1e5, 1e5);
     } catch (error) {
       toast(String(error), true);
@@ -334,6 +335,88 @@
       renderTrustedDevices(await invoke("trusted_devices"));
     } catch (error) {
       const list = $("#trusted-list");
+      list.replaceChildren();
+      const failed = document.createElement("p");
+      failed.className = "muted";
+      failed.textContent = String(error);
+      list.append(failed);
+    }
+  }
+
+  function renderRecentConnections(connections) {
+    const list = $("#recent-list");
+    list.replaceChildren();
+    $("#device-count").textContent = connections.length ? String(connections.length) : "";
+    if (!connections.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = i18n.t("连接过的设备会显示在这里，方便下次快速访问。");
+      list.append(empty);
+      return;
+    }
+    connections.forEach((connection) => {
+      const row = document.createElement("div");
+      row.className = "recent-row";
+
+      const preview = document.createElement("div");
+      preview.className = "recent-preview";
+      if (connection.preview) {
+        const image = document.createElement("img");
+        image.src = "data:image/png;base64," + connection.preview;
+        image.alt = "";
+        preview.append(image);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "trusted-meta";
+      const name = document.createElement("strong");
+      name.textContent = connection.hostName || connection.remoteId;
+      const id = document.createElement("span");
+      id.className = "muted";
+      id.textContent = connection.remoteId;
+      const detail = document.createElement("span");
+      detail.className = "muted";
+      const connectedAt = connection.connectedAt
+        ? new Date(connection.connectedAt * 1000).toLocaleString()
+        : "";
+      detail.textContent = [connection.platform, connectedAt].filter(Boolean).join(" · ");
+      meta.append(name, id, detail);
+
+      const actions = document.createElement("div");
+      actions.className = "trusted-actions";
+      const connect = document.createElement("button");
+      connect.className = "ghost";
+      connect.type = "button";
+      connect.textContent = i18n.t("连接");
+      connect.addEventListener("click", () => {
+        $("#remote-id").value = connection.remoteId;
+        connectSession();
+      });
+      const remove = document.createElement("button");
+      remove.className = "ghost";
+      remove.type = "button";
+      remove.textContent = i18n.t("删除");
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(i18n.t("删除") + "?")) return;
+        try {
+          await invoke("remove_recent_connection", { remoteId: connection.remoteId });
+          await loadRecentConnections();
+        } catch (error) {
+          toast(i18n.t("操作失败") + " " + error, true);
+        }
+      });
+      actions.append(connect, remove);
+
+      row.append(preview, meta, actions);
+      list.append(row);
+    });
+  }
+
+  async function loadRecentConnections() {
+    try {
+      renderRecentConnections(await invoke("recent_connections"));
+    } catch (error) {
+      const list = $("#recent-list");
       list.replaceChildren();
       const failed = document.createElement("p");
       failed.className = "muted";
@@ -513,6 +596,7 @@
       }
       showBuild(info);
       await loadTrustedDevices();
+      await loadRecentConnections();
       i18n.apply();
     } catch (error) {
       toast(String(error), true);

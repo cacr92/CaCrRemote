@@ -403,6 +403,38 @@ input[type="radio"] {
   font-size: 12px;
 }
 
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+}
+
+.recent-preview {
+  width: 96px;
+  height: 60px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #101216;
+  flex-shrink: 0;
+}
+
+.recent-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 #remote-screen {
   width: 100%;
   aspect-ratio: 16 / 9;

@@ -5,6 +5,7 @@
 //! frames are converted to RGBA and streamed to the webview through a Tauri
 //! channel; snapshots are emitted as `session` events.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -14,6 +15,11 @@ use crossdesk_controller::controller_session::{ControllerSession, SessionOptions
 use crossdesk_controller::frame_image::nv12_to_rgba;
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use crossdesk_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
+use crossdesk_core::recent_connection_ids::is_remote_id;
+use crossdesk_core::recent_connections_store;
+use crossdesk_core::thumbnail_image;
+use crossdesk_wire::cursor::HostPlatform;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::{Channel, Response};
@@ -47,10 +53,25 @@ pub struct Session {
     frames: Arc<Mutex<Option<Channel<Response>>>>,
     audio: Arc<Mutex<Option<Channel<Response>>>>,
     audio_enabled: Arc<AtomicBool>,
+    preview: Arc<Mutex<Option<PreviewFrame>>>,
+    history: Arc<Mutex<Option<HistoryTarget>>>,
+    connected_once: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
     viewer: Arc<ViewerState>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
+}
+
+struct PreviewFrame {
+    width: u32,
+    height: u32,
+    nv12: Vec<u8>,
+}
+
+#[derive(Clone)]
+struct HistoryTarget {
+    directory: PathBuf,
+    save_previews: bool,
 }
 
 impl Default for Session {
@@ -68,6 +89,9 @@ impl Session {
             frames: Arc::new(Mutex::new(None)),
             audio: Arc::new(Mutex::new(None)),
             audio_enabled: Arc::new(AtomicBool::new(false)),
+            preview: Arc::new(Mutex::new(None)),
+            history: Arc::new(Mutex::new(None)),
+            connected_once: Arc::new(AtomicBool::new(false)),
             running: Arc::new(AtomicBool::new(false)),
             ticket: Arc::new(AtomicU64::new(0)),
             clipboard: Arc::new(Mutex::new(None)),
@@ -80,6 +104,7 @@ impl Session {
         app: &tauri::AppHandle,
         config: &ConfigCenter,
         log_directory: &str,
+        history_directory: &Path,
         remote: &str,
     ) -> Result<SessionSnapshot, String> {
         let (device, credential) = match remote.split_once('@') {
@@ -119,12 +144,25 @@ impl Session {
             }
         }
         self.running.store(true, Ordering::Relaxed);
+        self.connected_once.store(false, Ordering::Relaxed);
+        if let Ok(mut slot) = self.preview.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.history.lock() {
+            *slot = Some(HistoryTarget {
+                directory: history_directory.to_path_buf(),
+                save_previews: config.is_save_remote_previews(),
+            });
+        }
         spawn_ticker(
             app.clone(),
             Arc::clone(&self.inner),
             Arc::clone(&self.frames),
             Arc::clone(&self.audio),
             Arc::clone(&self.audio_enabled),
+            Arc::clone(&self.preview),
+            Arc::clone(&self.history),
+            Arc::clone(&self.connected_once),
             Arc::clone(&self.running),
             Arc::clone(&self.ticket),
             Arc::clone(&self.viewer),
@@ -153,7 +191,55 @@ impl Session {
         if let Ok(mut frames) = self.frames.lock() {
             *frames = None;
         }
+        self.save_history();
         let _ = app.emit("session", &snapshot);
+    }
+
+    /// Records this connection and, when enabled, its preview for the devices
+    /// list. Only sessions that reached the connected state are recorded.
+    fn save_history(&self) {
+        let target = self
+            .history
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned());
+        let Some(target) = target else {
+            return;
+        };
+        if !self.connected_once.load(Ordering::Relaxed) {
+            return;
+        }
+        let (remote_id, host_name, platform) = match self.inner.lock() {
+            Ok(session) => (
+                session.status()["device"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                session.host_name(),
+                session.host_platform(),
+            ),
+            Err(_) => return,
+        };
+        let Some(record) = make_record(&remote_id, &host_name, platform) else {
+            return;
+        };
+        if recent_connections_store::save(&target.directory, &record).is_err() {
+            return;
+        }
+        let path = recent_connections_store::preview_path(&target.directory, &remote_id);
+        if target.save_previews {
+            let preview = self.preview.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(preview) = preview {
+                let _ = thumbnail_image::save_preview(
+                    &path,
+                    &preview.nv12,
+                    preview.width,
+                    preview.height,
+                );
+            }
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
     }
 
     /// Window focus gates clipboard sync, as the native viewport did.
@@ -218,6 +304,9 @@ fn spawn_ticker(
     frames: Arc<Mutex<Option<Channel<Response>>>>,
     audio: Arc<Mutex<Option<Channel<Response>>>>,
     audio_enabled: Arc<AtomicBool>,
+    preview: Arc<Mutex<Option<PreviewFrame>>>,
+    history: Arc<Mutex<Option<HistoryTarget>>>,
+    connected_once: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
     viewer: Arc<ViewerState>,
@@ -232,7 +321,17 @@ fn spawn_ticker(
             }
             let now = Instant::now();
             let want_audio = audio_enabled.load(Ordering::Relaxed);
-            let (frame, snapshot, changed, packets, connected, control, chunked, audio_frames) = {
+            let (
+                frame,
+                snapshot,
+                changed,
+                packets,
+                connected,
+                control,
+                chunked,
+                audio_frames,
+                first_connection,
+            ) = {
                 let Ok(mut session) = inner.lock() else {
                     break;
                 };
@@ -244,6 +343,19 @@ fn spawn_ticker(
                 if connected && session.audio_enabled() != want_audio {
                     let _ = session.set_audio(want_audio);
                 }
+                let first_connection = if connected && !connected_once.load(Ordering::Relaxed) {
+                    connected_once.store(true, Ordering::Relaxed);
+                    Some((
+                        session.status()["device"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_string(),
+                        session.host_name(),
+                        session.host_platform(),
+                    ))
+                } else {
+                    None
+                };
                 let mut audio_frames = Vec::new();
                 while let Some(frame) = session.take_audio() {
                     audio_frames.push(frame.pcm);
@@ -254,7 +366,14 @@ fn spawn_ticker(
                     payload.extend_from_slice(&frame.width.to_le_bytes());
                     payload.extend_from_slice(&frame.height.to_le_bytes());
                     payload.extend_from_slice(&rgba);
-                    Some(payload)
+                    Some((
+                        payload,
+                        PreviewFrame {
+                            width: frame.width,
+                            height: frame.height,
+                            nv12: frame.nv12,
+                        },
+                    ))
                 });
                 let snapshot = snapshot_of(&session);
                 let changed = now.duration_since(last_status) >= STATUS_INTERVAL;
@@ -267,11 +386,20 @@ fn spawn_ticker(
                     control,
                     chunked,
                     audio_frames,
+                    first_connection,
                 )
             };
             viewer.update(connected, control, chunked);
             if let Some(controller) = clipboard.lock().ok().and_then(|slot| slot.clone()) {
                 viewer.pump(&controller, &packets, chunked, now);
+            }
+            if let Some((remote_id, host_name, platform)) = first_connection {
+                if let Some(record) = make_record(&remote_id, &host_name, platform) {
+                    let target = history.lock().ok().and_then(|slot| slot.as_ref().cloned());
+                    if let Some(target) = target {
+                        let _ = recent_connections_store::save(&target.directory, &record);
+                    }
+                }
             }
             if !audio_frames.is_empty() {
                 if let Ok(audio) = audio.lock() {
@@ -282,7 +410,10 @@ fn spawn_ticker(
                     }
                 }
             }
-            if let Some(payload) = frame {
+            if let Some((payload, preview_frame)) = frame {
+                if let Ok(mut slot) = preview.lock() {
+                    *slot = Some(preview_frame);
+                }
                 if let Ok(frames) = frames.lock() {
                     if let Some(channel) = frames.as_ref() {
                         let _ = channel.send(Response::new(payload));
@@ -303,6 +434,28 @@ fn spawn_ticker(
             thread::sleep(TICK);
         }
     });
+}
+
+fn make_record(remote_id: &str, host_name: &str, platform: HostPlatform) -> Option<HistoryRecord> {
+    if !is_remote_id(remote_id) {
+        return None;
+    }
+    let connected_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0);
+    Some(HistoryRecord {
+        version: RECORD_VERSION,
+        remote_id: remote_id.to_string(),
+        kind: RecordKind::CloudId,
+        host_name: host_name.to_string(),
+        platform,
+        controller_id: String::new(),
+        connected_at,
+        lan: LanTarget::default(),
+        credential_store: String::new(),
+        legacy_password_hex: String::new(),
+    })
 }
 
 fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
@@ -356,5 +509,22 @@ pub fn controller_options(config: &ConfigCenter, log_directory: &str) -> Session
         proxy_username: settings.username.clone(),
         proxy_credential: settings.credential.clone(),
         ..SessionOptions::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_records_need_a_cloud_device_id() {
+        let record = make_record("123456789", "Desk", HostPlatform::MacOS).expect("record");
+        assert_eq!(record.remote_id, "123456789");
+        assert_eq!(record.host_name, "Desk");
+        assert_eq!(record.kind, RecordKind::CloudId);
+        assert_eq!(record.version, RECORD_VERSION);
+        assert!(record.connected_at > 0);
+        assert!(make_record("lan/192.168.1.2:21118", "Desk", HostPlatform::MacOS).is_none());
+        assert!(make_record("", "Desk", HostPlatform::Unknown).is_none());
     }
 }
