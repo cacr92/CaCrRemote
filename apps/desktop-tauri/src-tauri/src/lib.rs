@@ -344,6 +344,19 @@ fn subscribe_frames(
 }
 
 #[tauri::command]
+fn subscribe_audio(
+    state: tauri::State<'_, AppState>,
+    channel: tauri::ipc::Channel<tauri::ipc::Response>,
+) {
+    state.session.subscribe_audio(channel);
+}
+
+#[tauri::command]
+fn session_set_audio(state: tauri::State<'_, AppState>, enabled: bool) {
+    state.session.set_audio(enabled);
+}
+
+#[tauri::command]
 fn session_set_control(state: tauri::State<'_, AppState>, enabled: bool) -> Result<(), String> {
     state.session.with(|session| session.set_control(enabled))
 }
@@ -534,6 +547,8 @@ pub fn run() {
             session_snapshot,
             session_status,
             subscribe_frames,
+            subscribe_audio,
+            session_set_audio,
             session_set_control,
             session_pointer,
             session_key,

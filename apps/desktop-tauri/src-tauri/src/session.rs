@@ -45,6 +45,8 @@ pub struct SessionSnapshot {
 pub struct Session {
     inner: Arc<Mutex<ControllerSession>>,
     frames: Arc<Mutex<Option<Channel<Response>>>>,
+    audio: Arc<Mutex<Option<Channel<Response>>>>,
+    audio_enabled: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
     viewer: Arc<ViewerState>,
@@ -64,6 +66,8 @@ impl Session {
             viewer: Arc::new(ViewerState::new(Arc::clone(&inner))),
             inner,
             frames: Arc::new(Mutex::new(None)),
+            audio: Arc::new(Mutex::new(None)),
+            audio_enabled: Arc::new(AtomicBool::new(false)),
             running: Arc::new(AtomicBool::new(false)),
             ticket: Arc::new(AtomicU64::new(0)),
             clipboard: Arc::new(Mutex::new(None)),
@@ -119,6 +123,8 @@ impl Session {
             app.clone(),
             Arc::clone(&self.inner),
             Arc::clone(&self.frames),
+            Arc::clone(&self.audio),
+            Arc::clone(&self.audio_enabled),
             Arc::clone(&self.running),
             Arc::clone(&self.ticket),
             Arc::clone(&self.viewer),
@@ -165,9 +171,20 @@ impl Session {
         }
     }
 
+    /// Remote audio is streamed only while the window asks for it.
+    pub fn set_audio(&self, enabled: bool) {
+        self.audio_enabled.store(enabled, Ordering::Relaxed);
+    }
+
     pub fn subscribe(&self, channel: Channel<Response>) {
         if let Ok(mut frames) = self.frames.lock() {
             *frames = Some(channel);
+        }
+    }
+
+    pub fn subscribe_audio(&self, channel: Channel<Response>) {
+        if let Ok(mut audio) = self.audio.lock() {
+            *audio = Some(channel);
         }
     }
 
@@ -199,6 +216,8 @@ fn spawn_ticker(
     app: tauri::AppHandle,
     inner: Arc<Mutex<ControllerSession>>,
     frames: Arc<Mutex<Option<Channel<Response>>>>,
+    audio: Arc<Mutex<Option<Channel<Response>>>>,
+    audio_enabled: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
     viewer: Arc<ViewerState>,
@@ -212,7 +231,8 @@ fn spawn_ticker(
                 break;
             }
             let now = Instant::now();
-            let (frame, snapshot, changed, packets, connected, control, chunked) = {
+            let want_audio = audio_enabled.load(Ordering::Relaxed);
+            let (frame, snapshot, changed, packets, connected, control, chunked, audio_frames) = {
                 let Ok(mut session) = inner.lock() else {
                     break;
                 };
@@ -221,6 +241,13 @@ fn spawn_ticker(
                 let connected = session.connected();
                 let control = session.control_enabled();
                 let chunked = session.clipboard_chunked();
+                if connected && session.audio_enabled() != want_audio {
+                    let _ = session.set_audio(want_audio);
+                }
+                let mut audio_frames = Vec::new();
+                while let Some(frame) = session.take_audio() {
+                    audio_frames.push(frame.pcm);
+                }
                 let frame = session.take_frame(None).and_then(|frame| {
                     let rgba = nv12_to_rgba(&frame.nv12, frame.width, frame.height)?;
                     let mut payload = Vec::with_capacity(8 + rgba.len());
@@ -232,12 +259,28 @@ fn spawn_ticker(
                 let snapshot = snapshot_of(&session);
                 let changed = now.duration_since(last_status) >= STATUS_INTERVAL;
                 (
-                    frame, snapshot, changed, packets, connected, control, chunked,
+                    frame,
+                    snapshot,
+                    changed,
+                    packets,
+                    connected,
+                    control,
+                    chunked,
+                    audio_frames,
                 )
             };
             viewer.update(connected, control, chunked);
             if let Some(controller) = clipboard.lock().ok().and_then(|slot| slot.clone()) {
                 viewer.pump(&controller, &packets, chunked, now);
+            }
+            if !audio_frames.is_empty() {
+                if let Ok(audio) = audio.lock() {
+                    if let Some(channel) = audio.as_ref() {
+                        for pcm in audio_frames {
+                            let _ = channel.send(Response::new(pcm));
+                        }
+                    }
+                }
             }
             if let Some(payload) = frame {
                 if let Ok(frames) = frames.lock() {

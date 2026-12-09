@@ -120,6 +120,10 @@
   }
 
   let frameChannel = null;
+  let audioChannel = null;
+  let audioContext = null;
+  let audioTime = 0;
+  const AUDIO_RATE = 48000;
 
   async function subscribeFrames() {
     const Channel = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.Channel;
@@ -143,6 +147,40 @@
     await invoke("subscribe_frames", { channel: frameChannel });
   }
 
+  async function subscribeAudio() {
+    const Channel = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.Channel;
+    if (!Channel) return;
+    audioChannel = new Channel();
+    audioChannel.onmessage = (payload) => {
+      const buffer = payload instanceof ArrayBuffer ? payload : new Uint8Array(payload).buffer;
+      playPcm(buffer);
+    };
+    await invoke("subscribe_audio", { channel: audioChannel });
+  }
+
+  // Remote audio is 48 kHz mono s16le; schedule chunks back to back.
+  function playPcm(buffer) {
+    const samples = new Int16Array(buffer);
+    if (!samples.length) return;
+    if (!audioContext || audioContext.state === "closed") {
+      audioContext = new AudioContext({ sampleRate: AUDIO_RATE });
+      audioTime = 0;
+    }
+    if (audioContext.state === "suspended") audioContext.resume();
+    const audioBuffer = audioContext.createBuffer(1, samples.length, AUDIO_RATE);
+    const channel = audioBuffer.getChannelData(0);
+    for (let index = 0; index < samples.length; index += 1) {
+      channel[index] = samples[index] / 32768;
+    }
+    const source = audioContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(audioContext.destination);
+    const now = audioContext.currentTime;
+    if (audioTime < now + 0.02 || audioTime > now + 0.5) audioTime = now + 0.05;
+    source.start(audioTime);
+    audioTime += audioBuffer.duration;
+  }
+
   async function connectSession() {
     const remoteId = $("#remote-id").value.trim();
     if (!remoteId) {
@@ -152,8 +190,10 @@
     $("#session-connect").disabled = true;
     try {
       await subscribeFrames();
+      await subscribeAudio();
       renderSession(await invoke("start_session", { remoteId }));
       await invoke("session_set_control", { enabled: $("#session-control").checked });
+      await invoke("session_set_audio", { enabled: $("#session-audio").checked });
       $("#remote-screen").focus();
     } catch (error) {
       toast(String(error), true);
@@ -191,8 +231,11 @@
   async function stopSession() {
     try {
       await invoke("session_set_control", { enabled: false });
+      await invoke("session_set_audio", { enabled: false });
       await invoke("stop_session");
       frameChannel = null;
+      audioTime = 0;
+      if (audioContext) audioContext.suspend();
       $("#remote-screen").getContext("2d").clearRect(0, 0, 1e5, 1e5);
     } catch (error) {
       toast(String(error), true);
@@ -399,6 +442,13 @@
         toast(String(error), true)
       );
       if (event.target.checked) screen.focus();
+    });
+
+    $("#session-audio").addEventListener("change", (event) => {
+      invoke("session_set_audio", { enabled: event.target.checked }).catch((error) =>
+        toast(String(error), true)
+      );
+      if (event.target.checked && audioContext) audioContext.resume();
     });
 
     $("#copy-id").addEventListener("click", async () => {
