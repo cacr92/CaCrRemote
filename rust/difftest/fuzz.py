@@ -753,6 +753,104 @@ def rnd_fb_page(rng):
             "snapshot": rng.choice(["", "s", "tok", "x" * 65])}
 
 
+
+def rnd_input_geometry(rng):
+    width = rng.choice([1, 2, 3, 10, 100, 640, 1920, 0, -4])
+    height = rng.choice([1, 2, 3, 10, 50, 480, 1080, 0, -4])
+    region = {"x": rng.choice([0, 1, -5, 17, 4000]),
+              "y": rng.choice([0, 1, -5, 23, 4000]),
+              "width": rng.choice([0, 1, width, 1000, -2]),
+              "height": rng.choice([0, 1, height, 1000, -2])}
+    return {"width": width, "height": height,
+            "source_width": rng.choice([width, 1, 2, 3840, 0]),
+            "source_height": rng.choice([height, 1, 2, 2160, 0]),
+            "region": region}
+
+
+AUTOMATION_KEYS = ["A", "Z", "0", "9", "ENTER", "ESC", "F1", "F24", "SPACE",
+                   "META", "CTRL", "SHIFT", "ALT", "QUOTE", "NUMPAD7",
+                   "UNKNOWN", "a", "", "ENTER\u0000"]
+AUTOMATION_BUTTONS = ["left", "right", "middle", "side", ""]
+AUTOMATION_MODIFIERS = ["CTRL", "ALT", "SHIFT", "META", "BOGUS", "A"]
+
+
+def rnd_coord(rng):
+    return rng.choice([0, 0.5, 1, 2, 0.25, 99, 100, 1919, 1e6, -1, 1.5, 0.0])
+
+
+def rnd_modifiers(rng):
+    return [rng.choice(AUTOMATION_MODIFIERS) for _ in range(rng.randrange(0, 6))]
+
+
+def rnd_automation_action(rng):
+    kind = rng.choice(["move", "click", "click", "double_click", "mouse_down",
+                       "mouse_up", "key_down", "key_up", "key_press", "key_press",
+                       "hotkey", "type_text", "type_text", "scroll", "scroll",
+                       "drag", "drag", "sequence", "bogus"])
+    action = {"type": kind}
+    if kind in ("move", "click", "double_click", "mouse_down", "mouse_up", "scroll"):
+        action["x"] = rnd_coord(rng)
+        action["y"] = rnd_coord(rng)
+    if kind in ("click", "double_click", "mouse_down", "mouse_up", "drag"):
+        if maybe(rng, 0.8):
+            action["button"] = rng.choice(AUTOMATION_BUTTONS)
+    if kind in ("move", "click", "double_click", "scroll", "drag", "key_press"):
+        if maybe(rng, 0.4):
+            action["modifiers"] = rnd_modifiers(rng)
+    if kind in ("key_down", "key_up", "key_press"):
+        action["key"] = rng.choice(AUTOMATION_KEYS)
+        if maybe(rng, 0.3):
+            action["duration_ms"] = rng.choice([-1, 0, 9, 10, 40, 30000, 30001])
+    if kind == "hotkey":
+        action["keys"] = [rng.choice(AUTOMATION_KEYS)
+                          for _ in range(rng.choice([0, 1, 2, 3, 6, 7]))]
+        if maybe(rng, 0.3):
+            action["duration_ms"] = rng.choice([9, 10, 30, 30000, 30001])
+    if kind == "type_text":
+        action["text"] = rng.choice(["", "hello", "\u4e16\u754c", "a b", "x" * 16384,
+                                      "x" * 16385, "line\nbreak", "nul\u0000inside"])
+    if kind == "scroll":
+        action["direction"] = rng.choice(["up", "down", "left", "right", "side", ""])
+        if maybe(rng, 0.7):
+            action["ticks"] = rng.choice([0, 1, 5, 10, 11])
+    if kind == "drag":
+        count = rng.choice([0, 1, 2, 3, 5, 128, 129])
+        action["path"] = [{"x": rnd_coord(rng), "y": rnd_coord(rng)} for _ in range(count)]
+        if maybe(rng, 0.6):
+            action["duration_ms"] = rng.choice([99, 100, 500, 30000, 30001])
+    if kind == "sequence":
+        action["actions"] = [{"type": rng.choice(["click", "type_text", "key_press",
+                                                  "key_down", "sequence"]),
+                              "x": rnd_coord(rng), "y": rnd_coord(rng),
+                              "text": "ab", "key": "A"}
+                             for _ in range(rng.randrange(0, 10))]
+        if maybe(rng, 0.4):
+            action["interval_ms"] = rng.choice([-1, 0, 100, 500, 501])
+    if maybe(rng, 0.12):
+        action[rng.choice(["extra", "modifiers", "actions"])] = rng.choice([1, "x", [1]])
+    return action
+
+
+def rnd_automation(rng, op):
+    if op == "auto_unlock":
+        secret = rng.choice(["", "secret", "p\u00e4ss\u5b57", "x" * 255, "x" * 256,
+                             "x" * 257, "tab\there", "nul\u0000here", "\r\n"])
+        return {"op": op, "secret": secret, "macos": maybe(rng)}
+    if op == "auto_sequence":
+        actions = []
+        for _ in range(rng.choice([0, 1, 2, 3, 8, 9])):
+            if maybe(rng, 0.15):
+                actions.append({"type": rng.choice(["sequence", "key_down", "key_up",
+                                                    "mouse_down", "mouse_up"])})
+            else:
+                actions.append(rnd_automation_action(rng))
+        action = {"type": "sequence", "actions": actions}
+        if maybe(rng, 0.5):
+            action["interval_ms"] = rng.choice([-1, 0, 50, 100, 500, 501])
+        return {"op": op, "action": action, "geometry": rnd_input_geometry(rng)}
+    return {"op": op, "action": rnd_automation_action(rng),
+            "geometry": rnd_input_geometry(rng)}
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -774,7 +872,9 @@ def rnd_command(rng):
          "kitty", "kitty", "kitty_ack",
          "term_input", "term_input", "term_input",
          "fb_cursor", "fb_cursor", "fb_text", "fb_text", "fb_wire",
-         "fb_page", "fb_page", "fb_page"]
+         "fb_page", "fb_page", "fb_page",
+         "auto_steps", "auto_steps", "auto_steps", "auto_steps",
+         "auto_sequence", "auto_sequence", "auto_unlock", "auto_unlock"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -832,6 +932,8 @@ def rnd_command(rng):
         return {"op": op, "relative": rnd_relative(rng), "windows": maybe(rng)}
     if op == "fb_page":
         return rnd_fb_page(rng)
+    if op in ("auto_steps", "auto_sequence", "auto_unlock"):
+        return rnd_automation(rng, op)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

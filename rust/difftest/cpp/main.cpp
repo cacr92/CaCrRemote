@@ -27,6 +27,7 @@
 // exported FileBrowser symbols are shared with controller_files.cpp.
 #include "../../../libs/controller/src/file_browser.cpp"
 #include <controller_files.h>
+#include <automation_protocol.h>
 
 #include <nlohmann/json.hpp>
 #include <zlib.h>
@@ -1331,6 +1332,58 @@ json Handle(const json& command) {
         out["path"] = crossdesk::Utf8(created.lexically_relative(root));
       } catch (const std::exception& error) {
         out["error"] = error.what();
+      }
+    }
+  } else if (op == "auto_steps" || op == "auto_sequence" ||
+             op == "auto_unlock") {
+    using namespace crossdesk::cli::automation;
+    const json geometry_json = command.value("geometry", json::object());
+    InputGeometry geometry{};
+    geometry.width = geometry_json.value("width", 0);
+    geometry.height = geometry_json.value("height", 0);
+    geometry.source_width = geometry_json.value("source_width", 0);
+    geometry.source_height = geometry_json.value("source_height", 0);
+    const json region = geometry_json.value("region", json::object());
+    geometry.region.x = region.value("x", 0);
+    geometry.region.y = region.value("y", 0);
+    geometry.region.width = region.value("width", 0);
+    geometry.region.height = region.value("height", 0);
+    auto step_json = [](const Step& step) {
+      std::uint32_t x = 0;
+      std::uint32_t y = 0;
+      static_assert(sizeof(step.x) == sizeof(x));
+      std::memcpy(&x, &step.x, sizeof(x));
+      std::memcpy(&y, &step.y, sizeof(y));
+      const char* kind = step.kind == StepKind::Key    ? "key"
+                         : step.kind == StepKind::Text ? "text"
+                                                       : "pointer";
+      return json{{"kind", kind},    {"delay", step.delay}, {"key", step.key},
+                  {"flag", step.flag}, {"wheel", step.wheel}, {"x", x},
+                  {"y", y},          {"down", step.down},
+                  {"text", ToHex(step.text)}};
+    };
+    if (op == "auto_unlock") {
+      json steps = json::array();
+      for (const auto& step :
+           BuildUnlockSteps(command.value("secret", std::string{}),
+                            command.value("macos", false)))
+        steps.push_back(step_json(step));
+      out["steps"] = std::move(steps);
+    } else {
+      const json action = command.value("action", json::object());
+      if (op == "auto_steps") {
+        json steps = json::array();
+        for (const auto& step : BuildInputSteps(action, geometry))
+          steps.push_back(step_json(step));
+        out["steps"] = std::move(steps);
+      } else {
+        json sequences = json::array();
+        for (const auto& sequence : BuildInputSequence(action, geometry)) {
+          json steps = json::array();
+          for (const auto& step : sequence) steps.push_back(step_json(step));
+          sequences.push_back(std::move(steps));
+        }
+        out["out"] = std::move(sequences);
       }
     }
   } else if (op == "cf_command") {

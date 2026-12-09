@@ -1,0 +1,7 @@
+//! CrossDesk CLI logic, ported from `apps/cli`.
+//!
+//! The CLI drives MiniRTC through `ControllerSession`; the pure validation and
+//! translation layers land here first and are held to the C++ behavior by the
+//! differential harness under `rust/difftest`.
+
+pub mod automation;

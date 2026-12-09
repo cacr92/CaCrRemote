@@ -26,7 +26,7 @@
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2i 已 gate；2j、2k 待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
-| 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
+| 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a 已 gate；其余待 2、9 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | todo | 待 6 完成 |
@@ -70,6 +70,13 @@
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
 | 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | 待定 | todo | MiniRTC/平台，随单元 6/8/9 |
 | 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | 待定 | todo | MiniRTC/LAN，随单元 9 |
+
+## 单元 4：`apps/cli` 拆分
+
+| 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| 4a | `automation_protocol.h/.cpp` | `automation.rs` | gated | 单测 4 项 + 54 条差分语料 + 随机 fuzz |
+| 4b | `agent.cpp`、`main.cpp`、`video_server.cpp`、`terminal_io_*.cpp` | 待定 | todo | MiniRTC/Node，随单元 9 |
 
 ## 单元 3：`libs/terminal` 拆分
 

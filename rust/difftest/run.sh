@@ -44,9 +44,11 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/sixel_renderer.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/input.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/controller/src/controller_files.cpp" -nt "$oracle" ] ||
-  [ "$repo/libs/controller/src/file_browser.cpp" -nt "$oracle" ]; then
+  [ "$repo/libs/controller/src/file_browser.cpp" -nt "$oracle" ] ||
+  [ "$repo/apps/cli/automation_protocol.cpp" -nt "$oracle" ]; then
   "$cxx" -std=c++20 -O1 -ffp-contract=off -I "$repo/libs/wire/include" \
     -I "$repo/libs/controller/include" -I "$repo/libs/terminal/include" \
+    -I "$repo/apps/cli" \
     -I "$repo/deps/submodules/minirtc/src/api" \
     -I "$deps" \
     "$here/cpp/main.cpp" \
@@ -60,7 +62,8 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
     "$repo/libs/terminal/src/terminal_renderer.cpp" \
     "$repo/libs/terminal/src/sixel_renderer.cpp" \
     "$repo/libs/terminal/src/input.cpp" \
-    "$repo/libs/controller/src/controller_files.cpp" -lz -pthread \
+    "$repo/libs/controller/src/controller_files.cpp" \
+    "$repo/apps/cli/automation_protocol.cpp" -lz -pthread \
     $openssl_flags \
     -o "$oracle"
 fi

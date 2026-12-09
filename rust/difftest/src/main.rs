@@ -7,6 +7,10 @@
 use std::io::{self, BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
+use crossdesk_cli::automation::{
+    build_input_sequence, build_input_steps, build_unlock_steps, ImageRegion, InputGeometry, Step,
+    StepKind,
+};
 use crossdesk_controller::controller_files::ControllerFiles;
 use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
 use crossdesk_controller::device_trust::DeviceTrustIdentity;
@@ -398,6 +402,46 @@ fn value_string(value: &Value, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
+}
+
+fn read_input_geometry(value: Option<&Value>) -> InputGeometry {
+    let value = value.unwrap_or(&Value::Null);
+    let region = value.get("region").unwrap_or(&Value::Null);
+    InputGeometry {
+        width: value_i64(value, "width", 0) as i32,
+        height: value_i64(value, "height", 0) as i32,
+        source_width: value_i64(value, "source_width", 0) as i32,
+        source_height: value_i64(value, "source_height", 0) as i32,
+        region: ImageRegion {
+            x: value_i64(region, "x", 0) as i32,
+            y: value_i64(region, "y", 0) as i32,
+            width: value_i64(region, "width", 0) as i32,
+            height: value_i64(region, "height", 0) as i32,
+        },
+    }
+}
+
+fn automation_step(step: &Step) -> Value {
+    let kind = match step.kind {
+        StepKind::Pointer => "pointer",
+        StepKind::Key => "key",
+        StepKind::Text => "text",
+    };
+    json!({
+        "kind": kind,
+        "delay": step.delay,
+        "key": step.key,
+        "flag": step.flag,
+        "wheel": step.wheel,
+        "x": step.x.to_bits(),
+        "y": step.y.to_bits(),
+        "down": step.down,
+        "text": to_hex(step.text.as_bytes()),
+    })
+}
+
+fn automation_steps(steps: &[Step]) -> Value {
+    Value::Array(steps.iter().map(automation_step).collect())
 }
 
 fn read_float_field(value: &Value, key: &str, default: f32) -> f32 {
@@ -1768,6 +1812,33 @@ fn handle(command: &Value) -> Value {
                         json!({ "path": relative })
                     }
                     Err(error) => json!({ "error": error }),
+                }
+            }
+        }
+        "auto_steps" | "auto_sequence" | "auto_unlock" => {
+            let geometry = read_input_geometry(command.get("geometry"));
+            if op == "auto_unlock" {
+                match build_unlock_steps(
+                    &value_string(command, "secret"),
+                    value_bool(command, "macos", false),
+                ) {
+                    Ok(steps) => json!({ "steps": automation_steps(&steps) }),
+                    Err(error) => json!({ "error": error }),
+                }
+            } else {
+                let action = command.get("action").cloned().unwrap_or(Value::Null);
+                if op == "auto_steps" {
+                    match build_input_steps(&action, &geometry) {
+                        Ok(steps) => json!({ "steps": automation_steps(&steps) }),
+                        Err(error) => json!({ "error": error }),
+                    }
+                } else {
+                    match build_input_sequence(&action, &geometry) {
+                        Ok(sequences) => {
+                            json!({ "out": sequences.iter().map(|steps| automation_steps(steps)).collect::<Vec<_>>() })
+                        }
+                        Err(error) => json!({ "error": error }),
+                    }
                 }
             }
         }

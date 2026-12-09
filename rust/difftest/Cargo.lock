@@ -87,6 +87,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossdesk-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "crossdesk-controller"
 version = "0.1.0"
 dependencies = [
@@ -164,6 +171,7 @@ dependencies = [
 name = "difftest"
 version = "0.1.0"
 dependencies = [
+ "crossdesk-cli",
  "crossdesk-controller",
  "crossdesk-terminal",
  "crossdesk-wire",
