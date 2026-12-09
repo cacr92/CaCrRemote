@@ -16771,6 +16771,34 @@
       "pt-BR": "Compartilhar microfone. O computador remoto prepara o VB-CABLE no primeiro uso.",
       "tr": "Mikrofonu paylaş. İlk kullanımda uzak bilgisayar VB-CABLE kurulumunu yapar.",
       "he": "שיתוף המיקרופון. בשימוש הראשון המחשב המרוחק יכין את VB-CABLE."
+    },
+    "接收的文件": {
+      "zh-Hans": "接收的文件",
+      "en": "Received files",
+      "ru": "Полученные файлы",
+      "zh-Hant": "接收的檔案",
+      "ja": "受信したファイル",
+      "ko": "받은 파일",
+      "de": "Empfangene Dateien",
+      "fr": "Fichiers reçus",
+      "es": "Archivos recibidos",
+      "pt-BR": "Arquivos recebidos",
+      "tr": "Alınan dosyalar",
+      "he": "קבצים שהתקבלו"
+    },
+    "暂无接收的文件": {
+      "zh-Hans": "暂无接收的文件",
+      "en": "No received files yet",
+      "ru": "Полученных файлов пока нет",
+      "zh-Hant": "尚無接收的檔案",
+      "ja": "受信したファイルはありません",
+      "ko": "받은 파일이 없습니다",
+      "de": "Noch keine empfangenen Dateien",
+      "fr": "Aucun fichier reçu pour l'instant",
+      "es": "Aún no hay archivos recibidos",
+      "pt-BR": "Nenhum arquivo recebido ainda",
+      "tr": "Henüz alınan dosya yok",
+      "he": "אין קבצים שהתקבלו עדיין"
     }
   },
   "desktop": {

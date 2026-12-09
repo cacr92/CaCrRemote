@@ -7,6 +7,7 @@
 mod clipboard;
 mod host;
 mod session;
+mod transfers;
 mod viewer_clipboard;
 
 use std::path::PathBuf;
@@ -498,6 +499,11 @@ fn announcements(state: tauri::State<'_, AppState>) -> Result<host::Announcement
 }
 
 #[tauri::command]
+fn file_transfers(state: tauri::State<'_, AppState>) -> Vec<transfers::FileTransferDto> {
+    state.host.file_transfers()
+}
+
+#[tauri::command]
 fn announcement_refresh(
     state: tauri::State<'_, AppState>,
 ) -> Result<host::AnnouncementSnapshot, String> {
@@ -708,6 +714,7 @@ pub fn run() {
             stop_host,
             host_snapshot,
             announcements,
+            file_transfers,
             announcement_refresh,
             announcement_load_more,
             announcement_read,

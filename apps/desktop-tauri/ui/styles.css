@@ -467,6 +467,41 @@ input[type="radio"] {
   overflow-y: auto;
 }
 
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transfer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+}
+
+.transfer-row strong {
+  overflow-wrap: anywhere;
+}
+
+.transfer-status {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-status.is-completed {
+  color: var(--accent);
+}
+
+.transfer-status.is-failed,
+.transfer-status.is-cancelled {
+  color: var(--danger);
+}
+
 .announcement-row {
   padding: 8px 12px;
   border: 1px solid var(--panel-edge);

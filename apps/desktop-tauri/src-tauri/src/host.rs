@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crossdesk_controller::file_transfer_core::SendFn;
 use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
@@ -39,6 +40,7 @@ use serde::Serialize;
 use tauri::Emitter;
 
 use crate::clipboard::{ClipboardState, HostClipboard, PlatformClipboard};
+use crate::transfers::{FileTransferDto, Transfers};
 
 const AUDIO_STREAM: &str = "control_audio";
 const TICK: Duration = Duration::from_millis(10);
@@ -96,6 +98,7 @@ pub struct Host {
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
     inbox: Arc<Mutex<AnnouncementInbox>>,
     presence: Arc<Mutex<DevicePresenceCache>>,
+    transfers: Arc<Transfers>,
 }
 
 impl Host {
@@ -183,6 +186,7 @@ impl Host {
             clipboard,
             Arc::clone(&self.inbox),
             Arc::clone(&self.presence),
+            Arc::clone(&self.transfers),
             recent_directory.to_path_buf(),
         );
         Ok(self.snapshot())
@@ -238,6 +242,10 @@ impl Host {
             .lock()
             .map(|presence| presence.is_online(device_id, Instant::now()))
             .unwrap_or(false)
+    }
+
+    pub fn file_transfers(&self) -> Vec<FileTransferDto> {
+        self.transfers.snapshot()
     }
 }
 
@@ -565,6 +573,7 @@ fn spawn(
     clipboard: ClipboardController,
     inbox: Arc<Mutex<AnnouncementInbox>>,
     presence: Arc<Mutex<DevicePresenceCache>>,
+    transfers: Arc<Transfers>,
     recent_directory: PathBuf,
 ) {
     thread::spawn(move || {
@@ -606,6 +615,7 @@ fn spawn(
         let mut next_presence_at = Instant::now();
 
         let mut last_status = Instant::now();
+        let mut transfers_version = transfers.version();
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
             let now = Instant::now();
             loop {
@@ -657,6 +667,7 @@ fn spawn(
                         | ConnectionStatus::Closed => {
                             clipboard_state.disconnected(&controller);
                             clipboard.forget_web(&controller);
+                            transfers.cancel(&controller);
                             host.controller_disconnected(&controller, now)
                         }
                         _ => {}
@@ -675,6 +686,13 @@ fn spawn(
                             if let Some(token) = token {
                                 clipboard.receive_native_text(&data, &controller, token, None);
                             }
+                        } else if stream == FILE_STREAM {
+                            let receiver =
+                                transfers.receiver(&controller, file_feedback(&slot, &controller));
+                            receiver.on_data(&data, now);
+                        } else if stream == FILE_FEEDBACK_STREAM {
+                            // Host-initiated sends (browser downloads) read this
+                            // stream once the file browser is wired.
                         } else {
                             let outcome = host.data(&controller, &stream, &data, now);
                             if let DataOutcome::HostInformation(info) = outcome {
@@ -698,6 +716,7 @@ fn spawn(
             let _ = host.take_video_settings();
             host.tick(now);
             clipboard.tick(now);
+            transfers.pump(now);
 
             let request = inbox
                 .lock()
@@ -770,12 +789,40 @@ fn spawn(
                     current.controllers.sort();
                 }
                 publish(&app, &snapshot);
+                let version = transfers.version();
+                if version != transfers_version {
+                    transfers_version = version;
+                    let _ = app.emit("file-transfer", transfers.snapshot());
+                }
             }
             thread::sleep(TICK);
         }
+        transfers.cancel_all();
+        let _ = app.emit("file-transfer", transfers.snapshot());
         drop(capturers);
         finish(&app, &snapshot, &running, String::new());
     });
+}
+
+/// ACKs for one controller's received chunks go back on the feedback stream.
+fn file_feedback(slot: &Arc<Mutex<Option<Peer>>>, controller: &str) -> SendFn {
+    let slot = Arc::clone(slot);
+    let controller = controller.to_string();
+    Arc::new(move |stream: &str, data: &[u8]| {
+        let sent = slot
+            .lock()
+            .ok()
+            .and_then(|peer| {
+                peer.as_ref()
+                    .map(|peer| peer.send_reliable_to(&controller, stream, data))
+            })
+            .unwrap_or(false);
+        if sent {
+            0
+        } else {
+            -1
+        }
+    })
 }
 
 fn create_peer(

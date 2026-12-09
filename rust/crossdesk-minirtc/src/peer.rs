@@ -21,8 +21,8 @@ use crossdesk_minirtc_sys::{
     MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection,
     MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
     MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame, MiniRtcSendDataFrame,
-    MiniRtcSendReliableDataFrame, MiniRtcSendSignalMessage, MiniRtcSendVideoFrame,
-    MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
+    MiniRtcSendReliableDataFrame, MiniRtcSendReliableDataFrameToPeer, MiniRtcSendSignalMessage,
+    MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
     MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
     MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
     MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
@@ -446,6 +446,27 @@ impl Peer {
                 data.as_ptr().cast(),
                 data.len(),
                 stream.as_ptr(),
+            ) == 0
+        }
+    }
+
+    /// Send bytes on a stream registered with `reliable = true` to one peer.
+    pub fn send_reliable_to(&self, remote_id: &str, stream: &str, data: &[u8]) -> bool {
+        let (Ok(remote_id), Ok(stream), false) = (
+            CString::new(remote_id),
+            CString::new(stream),
+            data.is_empty() || remote_id.is_empty(),
+        ) else {
+            return false;
+        };
+        unsafe {
+            MiniRtcSendReliableDataFrameToPeer(
+                self.handle,
+                data.as_ptr().cast(),
+                data.len(),
+                stream.as_ptr(),
+                remote_id.as_ptr(),
+                remote_id.to_bytes().len(),
             ) == 0
         }
     }

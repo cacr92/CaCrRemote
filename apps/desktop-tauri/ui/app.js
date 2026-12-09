@@ -418,6 +418,46 @@
     });
   }
 
+  function transferStatus(file) {
+    if (file.status === "completed") return i18n.t("已完成");
+    if (file.status === "failed") return i18n.t("失败");
+    if (file.status === "cancelled") return i18n.t("已取消");
+    const percent = file.total
+      ? Math.min(100, Math.floor((file.received / file.total) * 100))
+      : 0;
+    return i18n.t("正在接收") + " " + percent + "%";
+  }
+
+  function renderFileTransfers(files) {
+    const list = $("#file-transfer-list");
+    list.replaceChildren();
+    $("#file-transfer-count").textContent = files.length ? String(files.length) : "";
+    if (!files.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = i18n.t("暂无接收的文件");
+      list.append(empty);
+      return;
+    }
+    files.forEach((file) => {
+      const row = document.createElement("div");
+      row.className = "transfer-row";
+      const meta = document.createElement("div");
+      meta.className = "trusted-meta";
+      const name = document.createElement("strong");
+      name.textContent = file.name;
+      const remote = document.createElement("span");
+      remote.className = "muted";
+      remote.textContent = file.remote;
+      meta.append(name, remote);
+      const status = document.createElement("span");
+      status.className = "transfer-status is-" + file.status;
+      status.textContent = transferStatus(file);
+      row.append(meta, status);
+      list.append(row);
+    });
+  }
+
   async function loadRecentConnections() {
     try {
       renderRecentConnections(await invoke("recent_connections"));
@@ -793,7 +833,7 @@
     try {
       i18n.load(await invoke("localization_catalog"));
       i18n.followSystem();
-      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot] =
+      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot, transfersSnapshot] =
         await Promise.all([
           invoke("settings"),
           invoke("identity"),
@@ -802,6 +842,7 @@
           invoke("session_snapshot"),
           invoke("host_snapshot"),
           invoke("announcements"),
+          invoke("file_transfers"),
         ]);
       settings = loadedSettings;
       const languageIndex =
@@ -823,11 +864,13 @@
       renderSession(snapshot);
       renderHost(host);
       renderAnnouncements(announcementsSnapshot);
+      renderFileTransfers(transfersSnapshot);
       if (listen) {
         await listen("session", (event) => renderSession(event.payload));
         await listen("host", (event) => renderHost(event.payload));
         await listen("announcements", (event) => renderAnnouncements(event.payload));
         await listen("presence", () => loadRecentConnections());
+        await listen("file-transfer", (event) => renderFileTransfers(event.payload));
       }
       showBuild(info);
       await loadTrustedDevices();
