@@ -5,7 +5,8 @@
 //! the update UI.
 //!
 //! shortcut: `DownloadPackage` needs the HTTP client and proxy route (network
-//! unit) and the controller/platform half needs process control (unit 8).
+//! unit); `update_controller` drives the job through an `UpdateRuntime` seam
+//! whose platform half (helper launch, elevation, install) is unit 8.
 
 use std::io::{Read as _, Write as _};
 use std::path::Path;

@@ -25,4 +25,5 @@ pub mod received_video_stats;
 pub mod session_lifecycle;
 pub mod trusted_devices;
 pub mod update_checker;
+pub mod update_controller;
 pub mod updater;
