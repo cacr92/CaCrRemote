@@ -104,6 +104,8 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6e | `common/private_file.*`（0600 私有文件、原子替换、目录 0700） | `private_file.rs` | gated | 单测 4 项（往返/0600、拒绝 0644 与符号链接、64KiB 上限、目录 0700）；Windows ACL 随单元 8 |
 | 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9 |
+| 6g | `updater/update_core.*`（签名信封、发布文件名、包校验、安装顺序） | `updater.rs` | gated | 单测 8 项（Ed25519 签名/篡改、平台/版本/URL 规则、SHA-256、包与文本、安装顺序） |
+| 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | 待定 | todo | HTTP 代理与进程控制，随网络单元与单元 8 |
 
 ## 单元 4：`apps/cli` 拆分
 

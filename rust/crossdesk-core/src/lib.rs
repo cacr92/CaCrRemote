@@ -9,3 +9,4 @@ pub mod ini;
 pub mod private_file;
 pub mod rd_log;
 pub mod update_checker;
+pub mod updater;

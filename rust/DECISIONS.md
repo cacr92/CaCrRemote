@@ -229,5 +229,7 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 - `libc`：Unix 侧的 `getuid`、`O_NOFOLLOW` 没有标准库等价物。
 - `serde_json`：配置里的设备映射与窗口尺寸按 JSON 存储，格式必须与
   nlohmann::json 的数组/对象输出一致（`Map` 默认有序）。
+- `ed25519-dalek`、`sha2`：更新信封签名与安装包摘要，与 ADR-005 的
+  `crossdesk-controller` 使用同一实现，验证结果与 OpenSSL 逐字节一致。
 
 **后果**：三者都是工作区常用 crate；不引入新的传递依赖风险。
