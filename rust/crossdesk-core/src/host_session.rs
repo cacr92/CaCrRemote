@@ -12,7 +12,7 @@ use crossdesk_wire::constants::{
     CONTROL_STREAM, KEYBOARD_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
 };
 use crossdesk_wire::remote_action::{
-    valid_video_settings, Payload, PrivacyCommand, RemoteAction, VideoSettings,
+    valid_video_settings, HostInfo, Payload, PrivacyCommand, RemoteAction, VideoSettings,
 };
 
 use crate::remote_input::{InputBackend, PushResult, RemoteInputDispatcher};
@@ -35,6 +35,10 @@ pub trait FrameSource {
 
 pub trait HostTransport {
     fn send_video(&self, stream: &str, frame: &HostFrame) -> bool;
+    /// Reliable control message, e.g. the host-information announcement.
+    fn send_control(&self, _stream: &str, _data: &[u8]) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +77,7 @@ pub struct HostSession<B: InputBackend, T: HostTransport, F: FrameSource> {
     pending_privacy: Option<PrivacyCommand>,
     pending_video_settings: Option<VideoSettings>,
     selected_display: Option<i32>,
+    host_info: Option<HostInfo>,
 }
 
 impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
@@ -89,6 +94,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
             pending_privacy: None,
             pending_video_settings: None,
             selected_display: None,
+            host_info: None,
         }
     }
 
@@ -118,6 +124,30 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
         }
         self.controllers.insert(controller.to_string());
         self.input.connect(controller);
+        // The controller cannot lay out video until it has this announcement.
+        self.announce_host_information();
+    }
+
+    /// Replaces the capability/display description advertised on connect.
+    pub fn set_host_information(&mut self, info: HostInfo) {
+        self.host_info = Some(info);
+    }
+
+    /// Announces to the current controllers after a display or capability change.
+    pub fn announce_host_information(&mut self) -> bool {
+        let Some(info) = self.host_info.as_ref() else {
+            return false;
+        };
+        let action = RemoteAction {
+            payload: Payload::HostInformation(info.clone()),
+            ..RemoteAction::default()
+        };
+        let message = action.to_json();
+        if message.is_empty() {
+            return false;
+        }
+        self.transport
+            .send_control(CONTROL_STREAM, message.as_bytes())
     }
 
     pub fn controller_disconnected(&mut self, controller: &str, now: Instant) {
@@ -422,6 +452,75 @@ mod tests {
             DataOutcome::DisplaySelected(3)
         );
         assert_eq!(host.selected_display(), Some(3));
+    }
+
+    #[test]
+    fn host_information_is_announced_on_connect_and_reannounce() {
+        use crossdesk_wire::cursor::HostPlatform;
+        use crossdesk_wire::remote_action::{HostDisplay, RemoteAction};
+
+        struct ControlTransport {
+            messages: Arc<Mutex<Vec<(String, String)>>>,
+        }
+
+        impl HostTransport for ControlTransport {
+            fn send_video(&self, _stream: &str, _frame: &HostFrame) -> bool {
+                false
+            }
+
+            fn send_control(&self, stream: &str, data: &[u8]) -> bool {
+                self.messages.lock().expect("messages").push((
+                    stream.to_string(),
+                    String::from_utf8_lossy(data).into_owned(),
+                ));
+                true
+            }
+        }
+
+        let messages = Arc::new(Mutex::new(Vec::new()));
+        let mut host = HostSession::new(
+            Input::default(),
+            ControlTransport {
+                messages: messages.clone(),
+            },
+            Source {
+                frames: Vec::new(),
+                enabled: true,
+            },
+            HostOptions::default(),
+        );
+
+        // Without an announcement there is nothing to send.
+        host.controller_connected("peer");
+        assert!(messages.lock().unwrap().is_empty());
+
+        host.set_host_information(HostInfo {
+            host_name: "Desk".into(),
+            platform: HostPlatform::MacOS,
+            displays: vec![HostDisplay {
+                name: "Built-in".into(),
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            }],
+            ..HostInfo::default()
+        });
+        host.controller_connected("second");
+        let sent = messages.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, CONTROL_STREAM);
+        let action = RemoteAction::from_json(&sent[0].1).expect("valid action");
+        let Payload::HostInformation(info) = action.payload else {
+            panic!("expected host information");
+        };
+        assert_eq!(info.host_name, "Desk");
+        assert_eq!(info.displays.len(), 1);
+        assert_eq!(info.displays[0].right, 1920);
+        drop(sent);
+
+        assert!(host.announce_host_information());
+        assert_eq!(messages.lock().unwrap().len(), 2);
     }
 
     #[test]
