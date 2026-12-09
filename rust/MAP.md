@@ -147,6 +147,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6ab | `network/lan/lan_identity.cpp`（口令记录 AES-256-GCM、独立密钥文件） | `lan_password_store.rs` | gated | 单测 4 项（JSON 往返、错密钥/上下文/篡改拒绝、畸形记录拒绝、密钥文件 0600 且只生成一次）；证书生成/指纹随 TLS 单元 |
 | 6ac | `network/lan/lan_mdns.cpp`（A/AAAA 探测报文与回复解析） | `lan_mdns_wire.rs` | gated | 单测 6 项（问题报文、A/AAAA 与包内大小写、链路本地 v6 scope、压缩指针、错误 id/flags/问题数/类型、截断/前向指针/零 TTL）；套接字与定时器随平台单元 |
 | 6ad | `network/lan/lan_session_manager.cpp`（版本/能力/peer-id、auth 请求/结果/错误回复校验、信号队列、端点冷却） | `lan_signal.rs` | gated | 单测 7 项（信封版本/类型/云端字段、能力与 auth 字段、auth_result 请求匹配与 peer 去重、retry_after 窗口、失败回复错误码、256 条/1MiB 信号队列、64 端点冷却与倒计时）；阶段机与传输随会话单元 |
+| 6ae | `network/lan/lan_identity.cpp`（identity.json 状态、端口表迁移、口令生命周期与设置保存） | `lan_identity_store.rs` | gated | 单测 6 项（新目录生成证书与状态、损坏/残缺不重建、旧设置内存迁移、旧单端点端口迁移、口令设置/读取/校验、接口与端口校验）；证书生成与校验经 `IdentityFiles` 钩子留给 TLS 单元 |
 
 ## 单元 4：`apps/cli` 拆分
 

@@ -19,6 +19,7 @@ pub mod identity_store;
 pub mod ini;
 pub mod lan_auth_limiter;
 pub mod lan_identity;
+pub mod lan_identity_store;
 pub mod lan_mdns_wire;
 pub mod lan_password_store;
 pub mod lan_signal;
