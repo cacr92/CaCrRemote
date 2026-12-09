@@ -470,11 +470,7 @@ fn start_host(
         &app,
         &config,
         &state.paths.log_dir.to_string_lossy(),
-        &state
-            .paths
-            .cache_dir
-            .join("announcement_catalog")
-            .to_string_lossy(),
+        &state.paths.cache_dir,
         &identity,
         self_hosted,
         fps.unwrap_or(60),
@@ -489,6 +485,102 @@ fn stop_host(state: tauri::State<'_, AppState>) {
 #[tauri::command]
 fn host_snapshot(state: tauri::State<'_, AppState>) -> host::HostSnapshot {
     state.host.snapshot()
+}
+
+#[tauri::command]
+fn announcements(state: tauri::State<'_, AppState>) -> Result<host::AnnouncementSnapshot, String> {
+    state.host.announcements()
+}
+
+#[tauri::command]
+fn announcement_refresh(
+    state: tauri::State<'_, AppState>,
+) -> Result<host::AnnouncementSnapshot, String> {
+    state.host.with_announcements(|inbox| inbox.refresh(false))
+}
+
+#[tauri::command]
+fn announcement_load_more(
+    state: tauri::State<'_, AppState>,
+) -> Result<host::AnnouncementSnapshot, String> {
+    state.host.with_announcements(|inbox| inbox.load_more())
+}
+
+#[tauri::command]
+fn announcement_read(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    revision: i64,
+) -> Result<host::AnnouncementSnapshot, String> {
+    state.host.with_announcements(|inbox| {
+        inbox.read(id, revision);
+    })
+}
+
+#[tauri::command]
+fn announcement_read_all(
+    state: tauri::State<'_, AppState>,
+) -> Result<host::AnnouncementSnapshot, String> {
+    state.host.with_announcements(|inbox| {
+        inbox.read_all();
+    })
+}
+
+#[tauri::command]
+fn announcement_dismiss(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    revision: i64,
+) -> Result<host::AnnouncementSnapshot, String> {
+    state.host.with_announcements(|inbox| {
+        inbox.dismiss(id, revision);
+    })
+}
+
+/// Opens an http(s) link in the system browser.
+#[tauri::command]
+fn open_url(url: String) -> bool {
+    if !is_web_url(&url) {
+        return false;
+    }
+    let (command, args): (&str, Vec<&str>) = if cfg!(target_os = "windows") {
+        (
+            "rundll32.exe",
+            vec!["url.dll,FileProtocolHandler", url.as_str()],
+        )
+    } else if cfg!(target_os = "macos") {
+        ("open", vec![url.as_str()])
+    } else {
+        ("xdg-open", vec![url.as_str()])
+    };
+    std::process::Command::new(command)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+fn is_web_url(url: &str) -> bool {
+    let rest = url
+        .get(..7)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("http://"))
+        .map(|_| &url[7..])
+        .or_else(|| {
+            url.get(..8)
+                .filter(|prefix| prefix.eq_ignore_ascii_case("https://"))
+                .map(|_| &url[8..])
+        });
+    let Some(rest) = rest else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    !authority.is_empty()
+        && !authority.ends_with('@')
+        && !rest
+            .chars()
+            .any(|ch| ch <= ' ' || ch == '\u{7f}' || matches!(ch, '\\' | '<' | '>' | '"'))
 }
 
 #[tauri::command]
@@ -610,6 +702,13 @@ pub fn run() {
             start_host,
             stop_host,
             host_snapshot,
+            announcements,
+            announcement_refresh,
+            announcement_load_more,
+            announcement_read,
+            announcement_read_all,
+            announcement_dismiss,
+            open_url,
             build_info
         ])
         .run(tauri::generate_context!())
@@ -618,8 +717,20 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{proxy_mode_from_value, proxy_mode_value, SettingsDto};
+    use super::{is_web_url, proxy_mode_from_value, proxy_mode_value, SettingsDto};
     use crossdesk_core::config_center::{LoadMode, ProxyMode, ProxySettings};
+
+    #[test]
+    fn only_http_links_open_in_the_browser() {
+        assert!(is_web_url("https://crossdesk.cn/notes?id=1"));
+        assert!(is_web_url("HTTP://example.com"));
+        assert!(!is_web_url("https://"));
+        assert!(!is_web_url("https://@"));
+        assert!(!is_web_url("file:///etc/passwd"));
+        assert!(!is_web_url("https://example.com/\"quoted\""));
+        assert!(!is_web_url("https://example.com/a b"));
+        assert!(!is_web_url("javascript:alert(1)"));
+    }
 
     #[test]
     fn proxy_modes_round_trip_through_the_ui_value() {

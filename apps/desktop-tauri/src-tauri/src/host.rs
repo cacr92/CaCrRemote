@@ -5,12 +5,14 @@
 //! onto the registered display streams; control messages inject input through
 //! the platform backend.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use crossdesk_core::host_session::{
@@ -50,6 +52,36 @@ pub struct HostSnapshot {
     pub error: String,
 }
 
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnouncementSnapshot {
+    pub items: Vec<serde_json::Value>,
+    pub total: usize,
+    pub unread: usize,
+    pub loaded: bool,
+    pub loading: bool,
+    pub failed: bool,
+    pub read_save_failed: bool,
+    pub delete_failed: bool,
+    pub version: u64,
+}
+
+impl From<InboxSnapshot> for AnnouncementSnapshot {
+    fn from(snapshot: InboxSnapshot) -> Self {
+        Self {
+            items: snapshot.items,
+            total: snapshot.total,
+            unread: snapshot.unread,
+            loaded: snapshot.loaded,
+            loading: snapshot.loading,
+            failed: snapshot.failed,
+            read_save_failed: snapshot.read_save_failed,
+            delete_failed: snapshot.delete_failed,
+            version: snapshot.version,
+        }
+    }
+}
+
 /// The desktop hosts at most one controlled session.
 #[derive(Default)]
 pub struct Host {
@@ -57,6 +89,7 @@ pub struct Host {
     running: Arc<AtomicBool>,
     ticket: Arc<AtomicU64>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
+    inbox: Arc<Mutex<AnnouncementInbox>>,
 }
 
 impl Host {
@@ -80,7 +113,7 @@ impl Host {
         app: &tauri::AppHandle,
         config: &ConfigCenter,
         log_directory: &str,
-        announcement_cache: &str,
+        cache_directory: &Path,
         identity: &str,
         self_hosted: bool,
         fps: u32,
@@ -97,6 +130,11 @@ impl Host {
         }
         let fps = fps.clamp(1, 120);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
+        let announcement_cache = cache_directory.join("announcement_catalog");
+        {
+            let mut inbox = self.inbox.lock().map_err(|_| "Announcements unavailable")?;
+            inbox.set_storage_directory(cache_directory.join("announcement_reads"));
+        }
         let slot = Arc::new(Mutex::new(None));
         let clipboard_state = Arc::new(ClipboardState::new());
         let clipboard = ClipboardController::new(
@@ -130,12 +168,13 @@ impl Host {
             Arc::clone(&self.ticket),
             ticket,
             peer_config,
-            announcement_cache.to_string(),
+            announcement_cache.to_string_lossy().to_string(),
             displays,
             fps,
             slot,
             clipboard_state,
             clipboard,
+            Arc::clone(&self.inbox),
         );
         Ok(self.snapshot())
     }
@@ -166,6 +205,22 @@ impl Host {
         if let Some(clipboard) = clipboard {
             clipboard.set_sync_enabled(enabled, Instant::now());
         }
+    }
+
+    /// Current announcement inbox state for the window.
+    pub fn announcements(&self) -> Result<AnnouncementSnapshot, String> {
+        let inbox = self.inbox.lock().map_err(|_| "Announcements unavailable")?;
+        Ok(inbox.get().into())
+    }
+
+    /// Applies a local inbox action and returns the new state.
+    pub fn with_announcements(
+        &self,
+        update: impl FnOnce(&mut AnnouncementInbox),
+    ) -> Result<AnnouncementSnapshot, String> {
+        let mut inbox = self.inbox.lock().map_err(|_| "Announcements unavailable")?;
+        update(&mut inbox);
+        Ok(inbox.get().into())
     }
 }
 
@@ -353,6 +408,7 @@ impl InputBackend for HostInput {
 enum Event {
     Signal(SignalStatus, String),
     Connection(ConnectionStatus, String),
+    SignalMessage(Vec<u8>),
     Data(Vec<u8>, String, String),
 }
 
@@ -363,6 +419,10 @@ struct Events {
 impl PeerEvents for Events {
     fn signal_status(&self, status: SignalStatus, peer_id: &str) {
         let _ = self.tx.send(Event::Signal(status, peer_id.to_string()));
+    }
+
+    fn signal_message(&self, message: &[u8]) {
+        let _ = self.tx.send(Event::SignalMessage(message.to_vec()));
     }
 
     fn connection_status(&self, status: ConnectionStatus, remote_id: &str) {
@@ -380,6 +440,42 @@ impl PeerEvents for Events {
     }
 }
 
+/// Dispatches the application-level signaling messages the inbox understands.
+fn receive_signal_message(inbox: &mut AnnouncementInbox, message: &[u8]) {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(message) else {
+        return;
+    };
+    match value.get("type").and_then(serde_json::Value::as_str) {
+        Some("announcements") => inbox.receive(&value),
+        Some("announcements_changed") => inbox.refresh(
+            value
+                .get("reset_pages")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        ),
+        _ => {}
+    }
+}
+
+/// The inbox scope is `[normalized server, port, device id]`, as the C++
+/// `AnnouncementInbox::Configure` builds it from the parsed server address.
+fn announcement_scope(server: &str, port: i32, user_id: &str) -> Option<(String, i32, String)> {
+    let address = crossdesk_minirtc::parse_signal_server_address(server)?;
+    let device_id = user_id.split('@').next().unwrap_or_default();
+    if device_id.is_empty() {
+        return None;
+    }
+    let mut host = address.host.to_ascii_lowercase();
+    if host.ends_with('.') {
+        host.pop();
+    }
+    Some((
+        format!("{host}{}", address.target),
+        port,
+        device_id.to_string(),
+    ))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn(
     app: tauri::AppHandle,
@@ -394,6 +490,7 @@ fn spawn(
     slot: Arc<Mutex<Option<Peer>>>,
     clipboard_state: Arc<ClipboardState>,
     clipboard: ClipboardController,
+    inbox: Arc<Mutex<AnnouncementInbox>>,
 ) {
     thread::spawn(move || {
         let (tx, rx) = mpsc::channel();
@@ -424,6 +521,10 @@ fn spawn(
             },
         );
         host.set_host_information(info);
+        let mut announced = inbox
+            .lock()
+            .map(|inbox| inbox.version())
+            .unwrap_or_default();
 
         let mut last_status = Instant::now();
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
@@ -431,9 +532,26 @@ fn spawn(
             loop {
                 match rx.try_recv() {
                     Ok(Event::Signal(status, peer_id)) => {
+                        if let Ok(mut inbox) = inbox.lock() {
+                            if status == SignalStatus::Connected {
+                                if let Some((host, port, device_id)) = announcement_scope(
+                                    &peer_config.signal_server,
+                                    peer_config.signal_server_port,
+                                    &peer_config.user_id,
+                                ) {
+                                    inbox.configure(&host, port, &device_id);
+                                }
+                            }
+                            inbox.set_connected(status == SignalStatus::Connected);
+                        }
                         if let Ok(mut current) = snapshot.lock() {
                             current.signal = signal_name(status).to_string();
                             current.peer_id = peer_id;
+                        }
+                    }
+                    Ok(Event::SignalMessage(message)) => {
+                        if let Ok(mut inbox) = inbox.lock() {
+                            receive_signal_message(&mut inbox, &message);
                         }
                     }
                     Ok(Event::Connection(status, controller)) => match status {
@@ -487,6 +605,41 @@ fn spawn(
             let _ = host.take_video_settings();
             host.tick(now);
             clipboard.tick(now);
+
+            let request = inbox
+                .lock()
+                .ok()
+                .and_then(|mut inbox| inbox.take_pending_request(now));
+            if let Some(request) = request {
+                let payload = request.to_string();
+                let sent = slot
+                    .lock()
+                    .ok()
+                    .and_then(|peer| {
+                        peer.as_ref()
+                            .map(|peer| peer.send_signal_message(payload.as_bytes()))
+                    })
+                    .unwrap_or(false);
+                if !sent {
+                    let request_id = request
+                        .get("request_id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+                    if let Ok(mut inbox) = inbox.lock() {
+                        inbox.failed(request_id);
+                    }
+                }
+            }
+            let version = inbox
+                .lock()
+                .map(|inbox| inbox.version())
+                .unwrap_or(announced);
+            if version != announced {
+                announced = version;
+                if let Ok(inbox) = inbox.lock() {
+                    let _ = app.emit("announcements", AnnouncementSnapshot::from(inbox.get()));
+                }
+            }
 
             if now.duration_since(last_status) >= STATUS_INTERVAL {
                 last_status = now;
@@ -724,6 +877,74 @@ mod tests {
         queues.set_capture_enabled(true);
         queues.0.push(0, 2, 2, vec![6; 6]);
         assert_eq!(queues.take_frame(0).expect("frame").nv12, vec![6; 6]);
+    }
+
+    #[test]
+    fn announcement_snapshot_carries_every_field() {
+        let dto = AnnouncementSnapshot::from(InboxSnapshot {
+            items: vec![serde_json::json!({ "id": 1, "title": "hello" })],
+            total: 3,
+            unread: 2,
+            loaded: true,
+            loading: false,
+            failed: true,
+            read_save_failed: true,
+            delete_failed: true,
+            version: 9,
+        });
+        assert_eq!(dto.items.len(), 1);
+        assert_eq!(dto.total, 3);
+        assert_eq!(dto.unread, 2);
+        assert!(dto.loaded && dto.failed && dto.read_save_failed && dto.delete_failed);
+        assert!(!dto.loading);
+        assert_eq!(dto.version, 9);
+    }
+
+    #[test]
+    fn announcement_scope_uses_the_service_identity() {
+        assert_eq!(
+            announcement_scope("wss://Signal.Example.COM./ws", 9500, "123456789@secret"),
+            Some((
+                "signal.example.com/ws".to_string(),
+                9500,
+                "123456789".to_string()
+            ))
+        );
+        assert_eq!(announcement_scope("", 9500, "123456789"), None);
+        assert_eq!(
+            announcement_scope("signal.example.com", 9500, "@secret"),
+            None
+        );
+    }
+
+    #[test]
+    fn announcement_changes_request_a_catalog_refresh() {
+        let directory = std::env::temp_dir().join(format!(
+            "crossdesk-announcements-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut inbox = AnnouncementInbox::new();
+        inbox.set_storage_directory(&directory);
+        inbox.configure("signal.example", 9500, "123456789");
+        inbox.set_connected(true);
+        let now = Instant::now();
+        assert!(inbox.take_pending_request(now).is_some());
+        assert!(inbox.take_pending_request(now).is_none());
+
+        receive_signal_message(
+            &mut inbox,
+            br#"{"type":"announcements_changed","reset_pages":true}"#,
+        );
+        assert!(inbox.take_pending_request(now).is_some());
+
+        receive_signal_message(&mut inbox, b"not json");
+        receive_signal_message(&mut inbox, br#"{"type":"presence","devices":[]}"#);
+        assert!(inbox.take_pending_request(now).is_none());
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

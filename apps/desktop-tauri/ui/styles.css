@@ -435,6 +435,80 @@ input[type="radio"] {
   display: block;
 }
 
+.announcement-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.announcement-row {
+  padding: 8px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+}
+
+.announcement-row.is-selected {
+  border-color: var(--accent, #5b8def);
+}
+
+.announcement-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.announcement-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.announcement-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.announcement-head .muted {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.announcement-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent, #5b8def);
+  flex-shrink: 0;
+}
+
+.announcement-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--panel-edge);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.announcement-body a {
+  color: var(--accent, #5b8def);
+}
+
 #remote-screen {
   width: 100%;
   aspect-ratio: 16 / 9;

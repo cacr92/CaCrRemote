@@ -425,6 +425,206 @@
     }
   }
 
+  let announcementState = null;
+  let announcementSelection = null;
+
+  // Same gate as the Rust open_url command; keeps stray text as text.
+  function webUrl(url) {
+    const match = /^https?:\/\/([^/?#]+)/i.exec(url || "");
+    return Boolean(match) && !match[1].endsWith("@") && !/[\u0000- \u007f\\<>"]/.test(url);
+  }
+
+  function trimUrl(url) {
+    let end = url.length;
+    while (end && ".,;:!?".includes(url[end - 1])) end -= 1;
+    while (
+      end &&
+      url[end - 1] === ")" &&
+      (url.slice(0, end).match(/\(/g) || []).length < (url.slice(0, end).match(/\)/g) || []).length
+    ) {
+      end -= 1;
+    }
+    return url.slice(0, end);
+  }
+
+  // shortcut: label links end at the first ")", no balanced-paren URLs.
+  const LINK_PATTERN =
+    /\[([^\[\]\r\n]+)\]\((https?:\/\/[^\s<>"'`\\{}\[\]，。；：！？、（）【】《》「」『』“”‘’]+)\)|(https?:\/\/[^\s<>"'`\\{}\[\]，。；：！？、（）【】《》「」『』“”‘’]+)/gi;
+
+  function linkify(text) {
+    const fragment = document.createDocumentFragment();
+    let last = 0;
+    let match;
+    LINK_PATTERN.lastIndex = 0;
+    while ((match = LINK_PATTERN.exec(text))) {
+      if (match.index > last) {
+        fragment.append(document.createTextNode(text.slice(last, match.index)));
+      }
+      let label;
+      let url;
+      let trailing = "";
+      if (match[1] !== undefined) {
+        label = match[1];
+        url = match[2];
+      } else {
+        const trimmed = trimUrl(match[3]);
+        label = trimmed;
+        url = trimmed;
+        trailing = match[3].slice(trimmed.length);
+      }
+      if (webUrl(url)) {
+        const link = document.createElement("a");
+        link.href = "#";
+        link.textContent = label;
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          invoke("open_url", { url }).catch(() => {});
+        });
+        fragment.append(link, document.createTextNode(trailing));
+      } else {
+        fragment.append(document.createTextNode(match[0]));
+      }
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) {
+      fragment.append(document.createTextNode(text.slice(last)));
+    }
+    return fragment;
+  }
+
+  async function dismissAnnouncement(item) {
+    if (!window.confirm(i18n.t("删除这条公告？"))) return;
+    try {
+      if (announcementSelection && announcementSelection.id === item.id) announcementSelection = null;
+      renderAnnouncements(
+        await invoke("announcement_dismiss", { id: item.id, revision: item.revision })
+      );
+    } catch (error) {
+      toast(i18n.t("无法删除这条公告，请重试。"), true);
+    }
+  }
+
+  function selectAnnouncement(item) {
+    const same =
+      announcementSelection &&
+      announcementSelection.id === item.id &&
+      announcementSelection.revision === item.revision;
+    announcementSelection = same ? null : { id: item.id, revision: item.revision };
+    if (!same && !item.read) {
+      invoke("announcement_read", { id: item.id, revision: item.revision })
+        .then(renderAnnouncements)
+        .catch((error) => toast(String(error), true));
+    } else if (announcementState) {
+      renderAnnouncements(announcementState);
+    }
+  }
+
+  function announcementRow(item, selected) {
+    const row = document.createElement("div");
+    row.className = "announcement-row" + (selected ? " is-selected" : "");
+
+    const line = document.createElement("div");
+    line.className = "announcement-line";
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "announcement-head" + (item.read ? "" : " is-unread");
+    const dot = document.createElement("span");
+    dot.className = "announcement-dot";
+    dot.hidden = Boolean(item.read);
+    const title = document.createElement("strong");
+    title.textContent = item.title || "";
+    const date = document.createElement("span");
+    date.className = "muted";
+    date.textContent = item.updated_at
+      ? new Date(item.updated_at * 1000).toLocaleString()
+      : "";
+    head.append(dot, title, date);
+    head.addEventListener("click", () => selectAnnouncement(item));
+
+    const remove = document.createElement("button");
+    remove.className = "ghost";
+    remove.type = "button";
+    remove.textContent = i18n.t("删除公告");
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
+      dismissAnnouncement(item);
+    });
+    line.append(head, remove);
+    row.append(line);
+
+    if (selected) {
+      const body = document.createElement("div");
+      body.className = "announcement-body";
+      if (item.body) {
+        body.append(linkify(item.body));
+      } else {
+        body.textContent = announcementState && announcementState.loading ? i18n.t("加载中…") : "";
+      }
+      row.append(body);
+    }
+    return row;
+  }
+
+  function renderAnnouncements(snapshot) {
+    if (!snapshot) return;
+    announcementState = snapshot;
+    const list = $("#announcement-list");
+    list.replaceChildren();
+
+    const badge = $("#announcement-unread");
+    badge.hidden = !snapshot.unread;
+    badge.textContent = snapshot.unread > 99 ? "99+" : String(snapshot.unread || "");
+
+    const status = $("#announcement-status");
+    const messages = [];
+    if (snapshot.failed) messages.push(i18n.t("公告加载失败，请重试。"));
+    if (snapshot.readSaveFailed || snapshot.deleteFailed) {
+      messages.push(i18n.t("已读或删除状态保存失败，请重试"));
+    }
+    status.hidden = messages.length === 0;
+    status.textContent = messages.join(" ");
+
+    const items = snapshot.items || [];
+    if (
+      announcementSelection &&
+      !items.some(
+        (item) =>
+          item.id === announcementSelection.id && item.revision === announcementSelection.revision
+      )
+    ) {
+      announcementSelection = null;
+    }
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      if (snapshot.loading) empty.textContent = i18n.t("加载中…");
+      else if (!snapshot.loaded) empty.textContent = i18n.t("连接服务器后可获取最新公告。");
+      else empty.textContent = i18n.t("暂无公告");
+      list.append(empty);
+    } else {
+      items.forEach((item) => {
+        const selected =
+          announcementSelection &&
+          announcementSelection.id === item.id &&
+          announcementSelection.revision === item.revision;
+        list.append(announcementRow(item, selected));
+      });
+    }
+
+    const more = $("#announcement-more");
+    more.hidden = !(snapshot.loaded && items.length < snapshot.total);
+    more.disabled = Boolean(snapshot.loading);
+    $("#announcement-read-all").disabled = !snapshot.unread;
+  }
+
+  async function refreshAnnouncements(command) {
+    try {
+      renderAnnouncements(await invoke(command || "announcement_refresh"));
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
   function showBuild(info) {
     $("#version").textContent = "v" + info.version;
     $("#about-version").textContent = info.version;
@@ -490,6 +690,31 @@
       await invoke("stop_host");
       renderHost(await invoke("host_snapshot"));
     });
+
+    $("#announcement-refresh").addEventListener("click", () =>
+      refreshAnnouncements("announcement_refresh")
+    );
+    $("#announcement-read-all").addEventListener("click", () =>
+      refreshAnnouncements("announcement_read_all")
+    );
+    $("#announcement-more").addEventListener("click", () =>
+      refreshAnnouncements("announcement_load_more")
+    );
+    $("#announcement-list").addEventListener(
+      "scroll",
+      (event) => {
+        const list = event.target;
+        const more = $("#announcement-more");
+        if (
+          !more.hidden &&
+          !more.disabled &&
+          list.scrollHeight - list.scrollTop - list.clientHeight < 80
+        ) {
+          refreshAnnouncements("announcement_load_more");
+        }
+      },
+      { passive: true }
+    );
 
     const screen = $("#remote-screen");
     screen.addEventListener("pointermove", (event) => sendPointer(event, 0, 0));
@@ -562,7 +787,7 @@
     try {
       i18n.load(await invoke("localization_catalog"));
       i18n.followSystem();
-      const [loadedSettings, identity, localIdentity, info, snapshot, host] =
+      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot] =
         await Promise.all([
           invoke("settings"),
           invoke("identity"),
@@ -570,6 +795,7 @@
           invoke("build_info"),
           invoke("session_snapshot"),
           invoke("host_snapshot"),
+          invoke("announcements"),
         ]);
       settings = loadedSettings;
       const languageIndex =
@@ -590,9 +816,11 @@
       );
       renderSession(snapshot);
       renderHost(host);
+      renderAnnouncements(announcementsSnapshot);
       if (listen) {
         await listen("session", (event) => renderSession(event.payload));
         await listen("host", (event) => renderHost(event.payload));
+        await listen("announcements", (event) => renderAnnouncements(event.payload));
       }
       showBuild(info);
       await loadTrustedDevices();
