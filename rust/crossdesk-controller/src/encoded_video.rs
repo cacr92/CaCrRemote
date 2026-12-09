@@ -78,6 +78,16 @@ impl EncodedVideoTap {
         self.stopping = stopping;
     }
 
+    /// Drops queued frames and parameter sets; waits for the next keyframe.
+    pub fn reset(&mut self) {
+        self.clear();
+        self.sps.clear();
+        self.pps.clear();
+        self.key_requested = None;
+        self.sequence = 0;
+        self.generation = 0;
+    }
+
     /// Returns true when the caller should ask the remote for a keyframe.
     pub fn on_access_unit(
         &mut self,
@@ -193,6 +203,26 @@ impl EncodedVideoTap {
 
     pub fn queued_frames(&self) -> usize {
         self.frames.len()
+    }
+
+    pub fn output_enabled(&self) -> bool {
+        self.output
+    }
+
+    pub fn waiting_keyframe(&self) -> bool {
+        self.wait_key
+    }
+
+    pub fn has_parameter_sets(&self) -> bool {
+        !self.sps.is_empty() && !self.pps.is_empty()
+    }
+
+    pub fn received(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn queued_bytes(&self) -> usize {
+        self.bytes
     }
 
     fn clear(&mut self) {

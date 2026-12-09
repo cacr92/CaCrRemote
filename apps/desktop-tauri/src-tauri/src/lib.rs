@@ -296,34 +296,19 @@ fn local_identity(state: tauri::State<'_, AppState>) -> Result<LocalIdentityDto,
 fn start_session(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    remote_id: String,
 ) -> Result<session::SessionSnapshot, String> {
-    let self_hosted = state
-        .config
-        .lock()
-        .map_err(|_| "Settings unavailable")?
-        .is_self_hosted();
-    let login_identity = state
-        .identity
-        .lock()
-        .map_err(|_| "Identity unavailable")?
-        .active_identity(self_hosted)
-        .to_string();
-    let peer = {
-        let config = state.config.lock().map_err(|_| "Settings unavailable")?;
-        session::peer_config(
-            &config,
-            &login_identity,
-            &state.paths.log_dir.to_string_lossy(),
-        )
-    };
+    let remote_id = remote_id.trim();
+    if remote_id.is_empty() {
+        return Err("Enter a remote device ID".into());
+    }
+    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
     state.session.start(
         &app,
-        &peer,
-        state.identity.clone(),
-        state.paths.cache_dir.clone(),
-        self_hosted,
-    )?;
-    Ok(state.session.snapshot())
+        &config,
+        &state.paths.log_dir.to_string_lossy(),
+        remote_id,
+    )
 }
 
 #[tauri::command]
@@ -332,25 +317,74 @@ fn stop_session(app: tauri::AppHandle, state: tauri::State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn join_session(
-    state: tauri::State<'_, AppState>,
-    transmission_id: String,
-) -> Result<bool, String> {
-    let transmission_id = transmission_id.trim();
-    if transmission_id.is_empty() {
-        return Err("Enter a remote device ID".into());
-    }
-    state.session.join(transmission_id)
-}
-
-#[tauri::command]
-fn leave_session(state: tauri::State<'_, AppState>, transmission_id: String) -> bool {
-    state.session.leave(transmission_id.trim())
-}
-
-#[tauri::command]
 fn session_snapshot(state: tauri::State<'_, AppState>) -> session::SessionSnapshot {
     state.session.snapshot()
+}
+
+#[tauri::command]
+fn session_status(state: tauri::State<'_, AppState>) -> Value {
+    state.session.status()
+}
+
+#[tauri::command]
+fn subscribe_frames(
+    state: tauri::State<'_, AppState>,
+    channel: tauri::ipc::Channel<tauri::ipc::Response>,
+) {
+    state.session.subscribe(channel);
+}
+
+#[tauri::command]
+fn session_set_control(state: tauri::State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.session.with(|session| session.set_control(enabled))
+}
+
+#[tauri::command]
+fn session_pointer(
+    state: tauri::State<'_, AppState>,
+    x: f32,
+    y: f32,
+    flag: i32,
+    wheel: i32,
+) -> Result<bool, String> {
+    state
+        .session
+        .with(|session| session.pointer(x, y, flag, wheel))
+}
+
+#[tauri::command]
+fn session_key(state: tauri::State<'_, AppState>, key: i32, down: bool) -> Result<bool, String> {
+    state.session.with(|session| session.key(key, down))
+}
+
+#[tauri::command]
+fn session_text(state: tauri::State<'_, AppState>, text: String) -> Result<bool, String> {
+    state.session.with(|session| session.text(&text))
+}
+
+#[tauri::command]
+fn session_set_preview(
+    state: tauri::State<'_, AppState>,
+    fps: i32,
+    width: i32,
+    height: i32,
+    quality: i32,
+    bitrate: i32,
+) -> Result<(), String> {
+    state
+        .session
+        .with(|session| session.set_preview(fps, width, height, quality, bitrate))?
+}
+
+#[tauri::command]
+fn session_clipboard(
+    state: tauri::State<'_, AppState>,
+    write: bool,
+    text: String,
+) -> Result<u64, String> {
+    state
+        .session
+        .with(|session| session.clipboard(write, &text))
 }
 
 #[tauri::command]
@@ -450,9 +484,15 @@ pub fn run() {
             local_identity,
             start_session,
             stop_session,
-            join_session,
-            leave_session,
             session_snapshot,
+            session_status,
+            subscribe_frames,
+            session_set_control,
+            session_pointer,
+            session_key,
+            session_text,
+            session_set_preview,
+            session_clipboard,
             build_info
         ])
         .run(tauri::generate_context!())

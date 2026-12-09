@@ -541,6 +541,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "crossdesk-controller"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crossdesk-wire",
+ "ed25519-dalek",
+ "png 0.17.16",
+ "rand_core",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "crossdesk-core"
 version = "0.1.0"
 dependencies = [
@@ -559,6 +572,7 @@ dependencies = [
 name = "crossdesk-desktop"
 version = "1.7.9"
 dependencies = [
+ "crossdesk-controller",
  "crossdesk-core",
  "crossdesk-minirtc",
  "crossdesk-wire",
@@ -938,6 +952,7 @@ checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
+ "rand_core",
  "serde",
  "sha2 0.10.9",
  "subtle",

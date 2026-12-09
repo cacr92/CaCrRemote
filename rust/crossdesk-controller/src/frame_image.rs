@@ -223,6 +223,31 @@ pub fn image_base64(data: &[u8]) -> String {
     out
 }
 
+/// Converts packed NV12 into RGBA for direct canvas display.
+pub fn nv12_to_rgba(nv12: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let (width, height) = (width as usize, height as usize);
+    let luma_size = width.checked_mul(height)?;
+    if width == 0 || height == 0 || nv12.len() < luma_size * 3 / 2 {
+        return None;
+    }
+    let mut rgba = vec![0u8; luma_size * 4];
+    for row in 0..height {
+        for column in 0..width {
+            let y = f32::from(nv12[row * width + column]);
+            let uv = luma_size + (row / 2) * width + (column & !1);
+            let u = f32::from(nv12[uv]) - 128.0;
+            let v = f32::from(nv12[uv + 1]) - 128.0;
+            let luma = (y - 16.0).max(0.0) * 1.164;
+            let destination = (row * width + column) * 4;
+            rgba[destination] = (luma + 1.596 * v).round().clamp(0.0, 255.0) as u8;
+            rgba[destination + 1] = (luma - 0.392 * u - 0.813 * v).round().clamp(0.0, 255.0) as u8;
+            rgba[destination + 2] = (luma + 2.017 * u).round().clamp(0.0, 255.0) as u8;
+            rgba[destination + 3] = 255;
+        }
+    }
+    Some(rgba)
+}
+
 /// FNV-1a over the luma rectangle and its aligned chroma rows.
 pub fn frame_signature(frame: &DecodedFrame, region: ImageRegion) -> Result<u64, &'static str> {
     if frame.width == 0
@@ -365,6 +390,19 @@ mod tests {
         assert!(image.png.len() <= 20_000);
         assert!(image.width < 128);
         assert_eq!(image.width, image.height);
+    }
+
+    #[test]
+    fn rgba_conversion_is_neutral_for_gray() {
+        let frame = gray_frame(2, 2, 128);
+        let rgba = nv12_to_rgba(&frame.nv12, 2, 2).expect("rgba");
+        assert_eq!(rgba.len(), 16);
+        for pixel in rgba.chunks_exact(4) {
+            assert_eq!(pixel[0], pixel[1]);
+            assert_eq!(pixel[1], pixel[2]);
+            assert_eq!(pixel[3], 255);
+        }
+        assert!(nv12_to_rgba(&[0; 3], 2, 2).is_none());
     }
 
     #[test]

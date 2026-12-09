@@ -233,3 +233,30 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
   `crossdesk-controller` 使用同一实现，验证结果与 OpenSSL 逐字节一致。
 
 **后果**：三者都是工作区常用 crate；不引入新的传递依赖风险。
+
+---
+
+## ADR-011 控制器会话与原生传输的边界
+
+**状态**：已接受（2026-12-09）
+
+**背景**：`ControllerSession` 的信令、能力协商、预览订阅、输入确认与剪贴板
+规则必须能在没有 MiniRTC 的单元测试里验证，而桌面窗口需要真实 peer。
+
+**决策**：
+- `crossdesk-controller::controller_session` 持有 `Transport` trait 对象
+  （`join`/`leave`/`send`/`request_video_keyframe`）。Tauri 侧用
+  `PeerTransport` 包住 `Arc<Mutex<Peer>>`；单测用记录器。
+- 库回调只把有界事件放进 `Mutex<VecDeque>`，`tick` 在所有者线程处理，
+  与 C++ 的 `Enqueue`/`Tick` 一致；视频帧直接进 `LatestFrame`，音频进
+  96 KiB 有界队列，编码视频进 `EncodedVideoTap`。
+- 控制器以 `cli` 身份登录（与 `apps/cli` 一致），服务端分配的
+  `cli-<9 位数字>` 身份只用于本次会话，不写入桌面身份缓存。
+- 桌面窗口通过 Tauri `Channel<Response>` 接收 RGBA 帧：8 字节小端
+  `width,height` 加像素，前端直接 `ImageData` 渲染。
+- `Peer` 增加加流、可靠发送、远端关键帧请求与编码视频回调；采集与
+  发送 NV12 的宿主侧仍随单元 8。
+
+**后果**：控制器不需要平台采集即可看到并控制远端；宿主共享本机屏幕
+仍需单元 8。键盘事件用浏览器 `keyCode` 映射到 0–255，与 C++ 平台
+键码表在非 US 布局下可能不完全一致。

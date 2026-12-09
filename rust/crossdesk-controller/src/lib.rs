@@ -5,6 +5,7 @@
 //! behavior by the differential harness under `rust/difftest`.
 
 pub mod controller_files;
+pub mod controller_session;
 pub mod cursor_presentation;
 pub mod device_trust;
 pub mod encoded_video;

@@ -402,3 +402,22 @@ input[type="radio"] {
   overflow-wrap: anywhere;
   font-size: 12px;
 }
+
+#remote-screen {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #101216;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+  outline: none;
+}
+
+#remote-screen:focus-visible {
+  border-color: var(--accent, #5b8def);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

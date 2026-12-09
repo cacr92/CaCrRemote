@@ -115,18 +115,31 @@
     $("#session-connect").disabled =
       snapshot.signal === "connected" || snapshot.signal === "connecting";
     $("#session-stop").disabled = snapshot.signal === "idle";
+    $("#remote-screen").classList.toggle("is-live", snapshot.signal === "connected");
   }
 
-  async function waitForSignal(timeoutMs) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const snapshot = await invoke("session_snapshot");
-      if (snapshot.signal === "connected" || snapshot.signal === "failed" || snapshot.signal === "tls-cert-error") {
-        return snapshot;
+  let frameChannel = null;
+
+  async function subscribeFrames() {
+    const Channel = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.Channel;
+    if (!Channel) return;
+    const canvas = $("#remote-screen");
+    frameChannel = new Channel();
+    frameChannel.onmessage = (payload) => {
+      const buffer = payload instanceof ArrayBuffer ? payload : new Uint8Array(payload).buffer;
+      if (buffer.byteLength < 8) return;
+      const view = new DataView(buffer);
+      const width = view.getUint32(0, true);
+      const height = view.getUint32(4, true);
+      if (!width || !height) return;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
-      await new Promise((resolve) => window.setTimeout(resolve, 250));
-    }
-    return invoke("session_snapshot");
+      const pixels = new Uint8ClampedArray(buffer, 8);
+      canvas.getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
+    };
+    await invoke("subscribe_frames", { channel: frameChannel });
   }
 
   async function connectSession() {
@@ -137,15 +150,10 @@
     }
     $("#session-connect").disabled = true;
     try {
-      const current = await invoke("session_snapshot");
-      if (current.signal !== "connected") {
-        renderSession(await invoke("start_session"));
-        const ready = await waitForSignal(10000);
-        if (ready.signal !== "connected") {
-          throw new Error(i18n.t("连接失败"));
-        }
-      }
-      await invoke("join_session", { transmissionId: remoteId });
+      await subscribeFrames();
+      renderSession(await invoke("start_session", { remoteId }));
+      await invoke("session_set_control", { enabled: $("#session-control").checked });
+      $("#remote-screen").focus();
     } catch (error) {
       toast(String(error), true);
       $("#session-connect").disabled = false;
@@ -154,11 +162,35 @@
 
   async function stopSession() {
     try {
-      const remoteId = $("#remote-id").value.trim();
-      if (remoteId) await invoke("leave_session", { transmissionId: remoteId });
+      await invoke("session_set_control", { enabled: false });
       await invoke("stop_session");
+      frameChannel = null;
+      $("#remote-screen").getContext("2d").clearRect(0, 0, 1e5, 1e5);
     } catch (error) {
       toast(String(error), true);
+    }
+  }
+
+  function mouseFlag(button, down) {
+    if (button === 0) return down ? 1 : 2;
+    if (button === 2) return down ? 3 : 4;
+    return down ? 5 : 6;
+  }
+
+  async function sendPointer(event, flag, wheel) {
+    const canvas = $("#remote-screen");
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+    try {
+      await invoke("session_pointer", {
+        x: Math.min(1, Math.max(0, x)),
+        y: Math.min(1, Math.max(0, y)),
+        flag,
+        wheel,
+      });
+    } catch (error) {
+      console.warn(error);
     }
   }
 
@@ -299,6 +331,42 @@
 
     $("#session-connect").addEventListener("click", connectSession);
     $("#session-stop").addEventListener("click", stopSession);
+
+    const screen = $("#remote-screen");
+    screen.addEventListener("pointermove", (event) => sendPointer(event, 0, 0));
+    screen.addEventListener("pointerdown", (event) => {
+      screen.setPointerCapture(event.pointerId);
+      sendPointer(event, mouseFlag(event.button, true), 0);
+    });
+    screen.addEventListener("pointerup", (event) =>
+      sendPointer(event, mouseFlag(event.button, false), 0)
+    );
+    screen.addEventListener(
+      "wheel",
+      (event) => {
+        event.preventDefault();
+        sendPointer(event, 7, event.deltaY < 0 ? 120 : -120);
+      },
+      { passive: false }
+    );
+    screen.addEventListener("keydown", (event) => {
+      const key = event.keyCode;
+      if (!key || key > 255) return;
+      event.preventDefault();
+      invoke("session_key", { key, down: true }).catch(() => {});
+    });
+    screen.addEventListener("keyup", (event) => {
+      const key = event.keyCode;
+      if (!key || key > 255) return;
+      event.preventDefault();
+      invoke("session_key", { key, down: false }).catch(() => {});
+    });
+    $("#session-control").addEventListener("change", (event) => {
+      invoke("session_set_control", { enabled: event.target.checked }).catch((error) =>
+        toast(String(error), true)
+      );
+      if (event.target.checked) screen.focus();
+    });
 
     $("#copy-id").addEventListener("click", async () => {
       try {

@@ -15,14 +15,16 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use crossdesk_minirtc_sys::{
-    MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
-    MiniRtcCreatePeerWithSignalingProxy, MiniRtcCreatePeerWithVideoCodec,
-    MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection,
-    MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
-    MiniRtcPeerPtr, MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
-    MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
-    MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
-    MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
+    MiniRtcAddAudioStream, MiniRtcAddDataStream, MiniRtcConnectionStatus,
+    MiniRtcCreatePeerWithNetworkProxy, MiniRtcCreatePeerWithSignalingProxy,
+    MiniRtcCreatePeerWithVideoCodec, MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer,
+    MiniRtcInit, MiniRtcJoinConnection, MiniRtcLeaveConnection, MiniRtcNetTrafficStats,
+    MiniRtcNetworkProxy, MiniRtcParams, MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame,
+    MiniRtcSendReliableDataFrame, MiniRtcSetAnnouncementCacheDirectory,
+    MiniRtcSetDiagnosticDirectory, MiniRtcSignalExchangeStage, MiniRtcSignalStatus,
+    MiniRtcTraversalMode, MiniRtcVideoContentType_ScreenContent,
+    MiniRtcVideoDegradationPreference_MaintainResolution, MiniRtcVideoFrame,
+    MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
 };
 
 /// Signaling/login event.
@@ -169,6 +171,11 @@ pub trait PeerEvents: Send + Sync + 'static {
     fn video_frame(&self, _frame: &VideoFrame<'_>, _remote_id: &str, _source_id: &str) {}
     fn audio(&self, _data: &[u8], _remote_id: &str, _source_id: &str) {}
     fn data(&self, _data: &[u8], _remote_id: &str, _source_id: &str) {}
+    /// Borrowed Annex B access unit before decoding; true asks MiniRTC for a
+    /// keyframe (callers must rate-limit requests).
+    fn encoded_video(&self, _data: &[u8], _source_id: &str) -> bool {
+        false
+    }
     /// Return the JSON reply for this exchange; `None` keeps MiniRTC's default
     /// handling.
     fn signal_exchange(&self, _stage: ExchangeStage, _message: &[u8]) -> Option<Vec<u8>> {
@@ -347,6 +354,7 @@ impl Peer {
         params.on_receive_audio_buffer = Some(on_receive_audio);
         params.on_receive_data_buffer = Some(on_receive_data);
         params.on_receive_video_frame = Some(on_receive_video_frame);
+        params.on_receive_encoded_video = Some(on_receive_encoded_video);
         params.on_signal_status = Some(on_signal_status);
         params.on_signal_message = Some(on_signal_message);
         params.on_signal_exchange = Some(on_signal_exchange);
@@ -397,6 +405,52 @@ impl Peer {
             return false;
         };
         unsafe { MiniRtcSetDiagnosticDirectory(self.handle, path.as_ptr()) == 0 }
+    }
+
+    /// Register an outgoing audio stream before `init`.
+    pub fn add_audio_stream(&self, stream: &str) -> bool {
+        let Ok(stream) = CString::new(stream) else {
+            return false;
+        };
+        unsafe { MiniRtcAddAudioStream(self.handle, stream.as_ptr()) == 0 }
+    }
+
+    /// Register a data stream before `init`; `reliable` is fixed on first use.
+    pub fn add_data_stream(&self, stream: &str, reliable: bool) -> bool {
+        let Ok(stream) = CString::new(stream) else {
+            return false;
+        };
+        unsafe { MiniRtcAddDataStream(self.handle, stream.as_ptr(), reliable) == 0 }
+    }
+
+    /// Send bytes on a stream registered with `reliable = true`.
+    pub fn send_reliable(&self, stream: &str, data: &[u8]) -> bool {
+        let (Ok(stream), false) = (CString::new(stream), data.is_empty()) else {
+            return false;
+        };
+        unsafe {
+            MiniRtcSendReliableDataFrame(
+                self.handle,
+                data.as_ptr().cast(),
+                data.len(),
+                stream.as_ptr(),
+            ) == 0
+        }
+    }
+
+    /// Ask one remote sender for a keyframe on a negotiated display stream.
+    pub fn request_remote_video_key_frame(&self, remote_id: &str, stream: &str) -> bool {
+        let (Ok(remote_id), Ok(stream)) = (CString::new(remote_id), CString::new(stream)) else {
+            return false;
+        };
+        unsafe {
+            MiniRtcRequestRemoteVideoKeyFrame(
+                self.handle,
+                remote_id.as_ptr(),
+                remote_id.to_bytes().len(),
+                stream.as_ptr(),
+            ) == 0
+        }
     }
 
     pub fn set_announcement_cache_directory(&self, directory: &str) -> bool {
@@ -648,6 +702,29 @@ unsafe extern "C" fn on_receive_audio(
             &text(source_id, source_id_size),
         );
     });
+}
+
+unsafe extern "C" fn on_receive_encoded_video(
+    data: *const u8,
+    size: usize,
+    _timestamp_us: i64,
+    _remote_id: *const c_char,
+    _remote_id_size: usize,
+    source_id: *const c_char,
+    source_id_size: usize,
+    user_data: *mut c_void,
+) -> std::os::raw::c_int {
+    let mut request = false;
+    with_callbacks(user_data, |callbacks| {
+        request = callbacks
+            .events
+            .encoded_video(bytes(data.cast(), size), &text(source_id, source_id_size));
+    });
+    if request {
+        1
+    } else {
+        0
+    }
 }
 
 unsafe extern "C" fn on_receive_data(
