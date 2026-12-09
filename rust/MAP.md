@@ -168,6 +168,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6as | `thumbnail/thumbnail.cpp`（最近连接目录：`<id>.json` 读取/校验、按写入时间排序、原子保存、删除记录与预览） | `recent_connections_store.rs` | gated | 单测 2 项（保存/列举过滤坏 JSON 与杂项、加载、删除记录与预览）；PNG 预览写入与旧文件迁移随 8 |
 | 6ar | `gui/rendering/video_latency.h`（帧延迟样本、节奏桶、帧间隙、流水线阶段与窗口诊断） | `video_latency.rs` | gated | 单测 10 项（节奏桶边界与均值、呈现优先/估计回退与升级、非法捕获时间、1s/240 样本裁剪、按估计分槽的间隙与进行中间隙、阶段去重与提交等待、tick/wake 统计、乱序到达、重置尾部快照与 id 失效、主机时钟换算）；渲染器与主机时钟接入随 Tauri 单元 |
 | 6at | `gui/features/clipboard/clipboard_file_transfer.cpp`、`tools/clipboard_file_promise.*`（poll 驱动的文件会话：offer 校验/令牌、分块与 ACK、缓存目录、超时、撤销代次、进度聚合） | `clipboard_file_transfer.rs` | gated | 单测 7 项（入站队列预算、畸形 offer 拒绝、绝对路径/常规文件校验、promise 只请求一次并可取消、未解析 promise 失败与缓存目录清理、撤销撤回 offer 并清空队列、双引擎回环收发两个文件）；`clipboard_files` 流与原生剪贴板 offer 接入随 Tauri 单元 |
+| 6au | `gui/features/clipboard/clipboard_controller.{h,cpp}`、`clipboard_files_controller.cpp`（原生/网页剪贴板与文件会话编排：同步代次、本地采样轮询 250ms/2s、web HELLO/READY/READ/CLEAR、pending 替换与 32 读取上限、文件 offer 发布/撤销/通知、设备级同步开关） | `clipboard_controller.rs` | gated | 单测 8 项（本地复制基线与去重、失焦延迟后补发、web 握手与 READ 文本/EMPTY、web 写入 APPLIED、旧写 REJECTED 仅最新生效、禁用同步拒绝 READ 且丢弃半包、超限文本通知去重与关闭、文件 offer 发布与撤销）；SDL 事件、平台剪贴板后端与 Tauri 接线随 8 |
 
 ## 单元 4：`apps/cli` 拆分
 
