@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Core commands used by the CrossDesk window.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }

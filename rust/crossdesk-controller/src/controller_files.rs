@@ -435,10 +435,12 @@ impl ControllerFiles {
                 };
                 route.peer
             } else if op == "prepare" || op == "notice" {
-                if terminal(&inner.state)
-                    || message.get("transfer_id").and_then(Value::as_str)
-                        != Some(inner.operation.as_str())
-                {
+                // Older peers omit the operation id on browser sends.
+                let transfer = message
+                    .get("transfer_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if terminal(&inner.state) || (!transfer.is_empty() && transfer != inner.operation) {
                     return;
                 }
                 if op == "prepare"
@@ -920,6 +922,56 @@ mod tests {
 
     fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    #[test]
+    fn download_answers_a_prepare_without_an_operation_id() {
+        let root = std::env::temp_dir().join(format!("crossdesk-download-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let destination = utf8(&std::fs::canonicalize(&root).unwrap());
+        let sent = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let captured = Arc::clone(&sent);
+        let files = ControllerFiles::new(Arc::new(move |stream, message| {
+            lock(&captured).push((stream.to_string(), message.to_string()));
+            true
+        }));
+        let command = json!({
+            "operation": "download",
+            "operation_id": "op",
+            "paths": ["/remote/file.txt"],
+            "destination": destination,
+        });
+        files.command(&command).unwrap();
+        files.message(
+            json!({
+                "type": "file_browser",
+                "version": 1,
+                "op": "prepare",
+                "id": 7,
+                "destination": destination,
+                "items": [{"file_id": 5, "directory": ""}],
+                "transfer_id": "",
+                "file_count": 1,
+                "total_bytes": 4,
+            }),
+            HostPlatform::MacOS,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut reply = None;
+        while Instant::now() < deadline && reply.is_none() {
+            files.tick();
+            reply = lock(&sent)
+                .iter()
+                .find(|(_, message)| message.contains("\"op\":\"reply\""))
+                .map(|(_, message)| message.clone());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let value: Json = serde_json::from_str(&reply.expect("prepare was not answered")).unwrap();
+        assert_eq!(value["id"], 7);
+        assert_eq!(value["ok"], true);
+        drop(files);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

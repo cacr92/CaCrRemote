@@ -62,6 +62,9 @@
           <canvas id="remote-screen" width="1280" height="720" tabindex="0"></canvas>
           <label class="toggle"><input id="session-control" type="checkbox" /><span data-i18n="远程控制">远程控制</span></label>
           <label class="toggle"><input id="session-audio" type="checkbox" /><span data-i18n="声音">声音</span></label>
+          <div class="device-id-row">
+            <button id="session-files" class="ghost" type="button" data-i18n="文件">文件</button>
+          </div>
           <p id="file-send-hint" class="muted" data-i18n="拖入文件即可发送到被控电脑的桌面" hidden>拖入文件即可发送到被控电脑的桌面</p>
           <p id="file-send-status" class="muted" hidden></p>
         </article>
@@ -262,6 +265,25 @@
         </article>
       </section>
     </main>
+
+    <dialog id="file-browser" class="file-browser panel">
+      <div class="panel-heading">
+        <h2 data-i18n="远程文件">远程文件</h2>
+        <div class="device-id-row">
+          <button id="file-browser-cancel" class="ghost" type="button" data-i18n="取消" hidden>取消</button>
+          <button id="file-browser-close" class="ghost" type="button" data-i18n="关闭">关闭</button>
+        </div>
+      </div>
+      <div class="device-id-row">
+        <button id="file-browser-up" class="ghost" type="button" data-i18n="上一级">上一级</button>
+        <button id="file-browser-refresh" class="ghost" type="button" data-i18n="刷新">刷新</button>
+        <button id="file-browser-upload" class="ghost" type="button" data-i18n="上传">上传</button>
+        <code id="file-browser-path">—</code>
+      </div>
+      <p id="file-browser-status" class="muted" hidden></p>
+      <div id="file-browser-transfers" class="transfer-list"></div>
+      <div id="file-browser-list" class="file-browser-list"></div>
+    </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script src="i18n.js"></script>

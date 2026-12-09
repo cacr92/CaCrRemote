@@ -515,6 +515,14 @@ fn session_select_display(state: tauri::State<'_, AppState>, index: i32) -> Resu
 }
 
 #[tauri::command]
+fn session_file_browser(
+    state: tauri::State<'_, AppState>,
+    request: Value,
+) -> Result<Value, String> {
+    state.session.files(&request)
+}
+
+#[tauri::command]
 fn session_clipboard(
     state: tauri::State<'_, AppState>,
     write: bool,
@@ -877,6 +885,7 @@ fn initialize() -> AppState {
 pub fn run() {
     let state = initialize();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(|app| {
             install_tray(app)?;
@@ -938,6 +947,7 @@ pub fn run() {
             session_text,
             session_set_preview,
             session_select_display,
+            session_file_browser,
             session_clipboard,
             start_host,
             stop_host,

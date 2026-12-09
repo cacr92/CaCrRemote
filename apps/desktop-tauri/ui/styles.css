@@ -586,3 +586,55 @@ input[type="radio"] {
   align-items: center;
   gap: 8px;
 }
+
+.file-browser {
+  width: min(820px, 92vw);
+  padding: 18px;
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.file-browser::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.file-browser-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.file-browser-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 9px;
+}
+
+.file-browser-name {
+  flex: 1;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.file-browser-name:disabled {
+  cursor: default;
+}
+
+.file-browser-meta {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12px;
+}

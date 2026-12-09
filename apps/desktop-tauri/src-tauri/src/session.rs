@@ -370,6 +370,11 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// Runs one remote file-browser command for the viewer.
+    pub fn files(&self, request: &Value) -> Result<Value, String> {
+        self.with(|session| session.files(request))?
+    }
+
     /// Switches the viewer to another display the host advertised.
     pub fn select_display(&self, index: i32) -> Result<(), String> {
         self.with(|session| {

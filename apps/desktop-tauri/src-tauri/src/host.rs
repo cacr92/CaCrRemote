@@ -5,6 +5,7 @@
 //! onto the registered display streams; control messages inject input through
 //! the platform backend.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, TryRecvError};
@@ -12,7 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossdesk_controller::file_transfer_core::SendFn;
+use crossdesk_controller::file_browser::{Callbacks as BrowserCallbacks, FileBrowser};
+use crossdesk_controller::file_transfer_core::{
+    Options as TransferOptions, SendFn, Session as TransferSession,
+};
 use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
@@ -31,7 +35,7 @@ use crossdesk_minirtc::{
 };
 use crossdesk_wire::constants::{
     CLIPBOARD_FILES_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
-    KEYBOARD_STREAM, MOUSE_STREAM,
+    KEYBOARD_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
 };
 use crossdesk_wire::cursor::HostPlatform;
 use crossdesk_wire::display_stream_id::make_display_stream_id;
@@ -617,6 +621,55 @@ fn spawn(
             },
         );
         host.set_host_information(info);
+        let sends = Arc::new(BrowserSends::new(Arc::clone(&slot)));
+        let browser_slot = Arc::clone(&slot);
+        let browser_send = Arc::new(
+            move |controller: &str, message: &serde_json::Value| -> bool {
+                let text = message.to_string();
+                text.len() <= 60_000
+                    && send_reliable(&browser_slot, controller, CONTROL_STREAM, text.as_bytes())
+            },
+        );
+        let enqueue_sends = Arc::clone(&sends);
+        let enqueue = Arc::new(
+            move |controller: &str, path: &str, id: u32, _token: &str, _tracked: bool| -> bool {
+                let Some(sender) = enqueue_sends.sender(controller) else {
+                    return false;
+                };
+                let path = PathBuf::from(path);
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if !sender
+                    .session
+                    .start_with_id(&path, name.as_bytes(), Instant::now(), id)
+                {
+                    return false;
+                }
+                if let Ok(mut current) = sender.current.lock() {
+                    *current = id;
+                }
+                true
+            },
+        );
+        let reserve_slot = Arc::clone(&slot);
+        let reserve_transfers = Arc::clone(&transfers);
+        let reserve = Arc::new(move |controller: &str, id: u32, directory: &Path| -> bool {
+            reserve_transfers
+                .receiver(controller, file_feedback(&reserve_slot, controller))
+                .reserve_directory(id, directory.to_path_buf())
+        });
+        let cancel_sends = Arc::clone(&sends);
+        let cancel = Arc::new(move |controller: &str, id: u32| cancel_sends.cancel(controller, id));
+        let browser = FileBrowser::new(BrowserCallbacks {
+            send: browser_send,
+            enqueue,
+            reserve,
+            cancel: Some(cancel),
+            drop_directory: None,
+            observe: None,
+        });
         let mut announced = inbox
             .lock()
             .map(|inbox| inbox.version())
@@ -684,6 +737,8 @@ fn spawn(
                             clipboard_state.disconnected(&controller);
                             clipboard.forget_web(&controller);
                             transfers.cancel(&controller);
+                            sends.forget(&controller);
+                            browser.disconnect(&controller);
                             host.controller_disconnected(&controller, now)
                         }
                         _ => {}
@@ -710,8 +765,11 @@ fn spawn(
                                     .receiver(&controller, file_feedback(&slot, &controller));
                                 receiver.on_data(&data, now);
                             } else if stream == FILE_FEEDBACK_STREAM {
-                                // Host-initiated sends (browser downloads) read this
-                                // stream once the file browser is wired.
+                                // ACKs for files this host sends to the browser.
+                                sends.acknowledge(&controller, &data, now);
+                            } else if browser_message(&browser, &slot, &controller, &stream, &data)
+                            {
+                                // Browser requests and capability queries.
                             } else {
                                 let outcome = host.data(&controller, &stream, &data, now);
                                 if let DataOutcome::HostInformation(info) = outcome {
@@ -761,6 +819,8 @@ fn spawn(
                             "Reject controller: trusted device verification required; reason={reason}"
                         );
                         transfers.cancel(&controller);
+                        sends.forget(&controller);
+                        browser.disconnect(&controller);
                         host.controller_disconnected(&controller, now);
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
@@ -783,6 +843,7 @@ fn spawn(
             host.tick(now);
             clipboard.tick(now);
             transfers.pump(now);
+            sends.tick(now);
 
             let request = inbox
                 .lock()
@@ -864,6 +925,8 @@ fn spawn(
             thread::sleep(TICK);
         }
         transfers.cancel_all();
+        sends.stop();
+        browser.stop();
         let _ = app.emit("file-transfer", transfers.snapshot());
         drop(capturers);
         finish(&app, &snapshot, &running, String::new());
@@ -918,6 +981,161 @@ fn disconnect_controller(
                 .map(|peer| peer.disconnect_peer(transmission_id, controller))
         })
         .unwrap_or(false)
+}
+
+/// One controller's outgoing browser downloads.
+struct BrowserSend {
+    session: TransferSession,
+    current: Mutex<u32>,
+}
+
+/// Outgoing file sends a controller asked to download from this host.
+struct BrowserSends {
+    slot: Arc<Mutex<Option<Peer>>>,
+    sessions: Mutex<BTreeMap<String, Arc<BrowserSend>>>,
+}
+
+impl BrowserSends {
+    fn new(slot: Arc<Mutex<Option<Peer>>>) -> Self {
+        Self {
+            slot,
+            sessions: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    fn sender(&self, controller: &str) -> Option<Arc<BrowserSend>> {
+        let mut sessions = self.sessions.lock().ok()?;
+        if let Some(sender) = sessions.get(controller) {
+            return Some(Arc::clone(sender));
+        }
+        let slot = Arc::clone(&self.slot);
+        let peer = controller.to_string();
+        let send: SendFn = Arc::new(move |stream: &str, data: &[u8]| {
+            if send_reliable(&slot, &peer, stream, data) {
+                0
+            } else {
+                -1
+            }
+        });
+        let session = TransferSession::new(Some(send), None, None, TransferOptions::default());
+        let sender = Arc::new(BrowserSend {
+            session,
+            current: Mutex::new(0),
+        });
+        sessions.insert(controller.to_string(), Arc::clone(&sender));
+        Some(sender)
+    }
+
+    fn cancel(&self, controller: &str, id: u32) -> bool {
+        let sender = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| sessions.get(controller).cloned());
+        let Some(sender) = sender else {
+            return false;
+        };
+        if sender.current.lock().map(|current| *current).unwrap_or(0) != id {
+            return false;
+        }
+        sender.session.cancel_send()
+    }
+
+    fn acknowledge(&self, controller: &str, data: &[u8], now: Instant) {
+        let sender = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| sessions.get(controller).cloned());
+        if let Some(sender) = sender {
+            sender.session.ack(data, now);
+        }
+    }
+
+    fn tick(&self, now: Instant) {
+        let sessions: Vec<Arc<BrowserSend>> = match self.sessions.lock() {
+            Ok(sessions) => sessions.values().map(Arc::clone).collect(),
+            Err(_) => Vec::new(),
+        };
+        for sender in sessions {
+            sender.session.pump(now);
+        }
+    }
+
+    fn forget(&self, controller: &str) {
+        let sender = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|mut sessions| sessions.remove(controller));
+        if let Some(sender) = sender {
+            sender.session.cancel();
+        }
+    }
+
+    fn stop(&self) {
+        let sessions = match self.sessions.lock() {
+            Ok(mut sessions) => std::mem::take(&mut *sessions),
+            Err(_) => BTreeMap::new(),
+        };
+        for sender in sessions.into_values() {
+            sender.session.cancel();
+        }
+    }
+}
+
+/// Answers a controller's browser request or capability query on the control
+/// stream. Returns false for messages host input handling should see.
+fn browser_message(
+    browser: &FileBrowser,
+    slot: &Arc<Mutex<Option<Peer>>>,
+    controller: &str,
+    stream: &str,
+    data: &[u8],
+) -> bool {
+    if (stream != CONTROL_STREAM && stream != WEB_CONTROL_STREAM) || data.len() > 60_000 {
+        return false;
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(data) else {
+        return false;
+    };
+    match value.get("type").and_then(serde_json::Value::as_str) {
+        Some("file_browser") => {
+            browser.handle(controller, value, HostPlatform::MacOS);
+            true
+        }
+        Some("automation") => {
+            if value.get("version").and_then(serde_json::Value::as_u64) != Some(1)
+                || value.get("method").and_then(serde_json::Value::as_str) != Some("capabilities")
+            {
+                return true;
+            }
+            let Some(id) = value
+                .get("id")
+                .and_then(serde_json::Value::as_u64)
+                .filter(|id| *id != 0)
+            else {
+                return true;
+            };
+            // Only the browser capability is implemented here; input
+            // acknowledgements and desktop automation are not advertised.
+            let reply = serde_json::json!({
+                "type": "automation_result",
+                "version": 1,
+                "id": id,
+                "ok": true,
+                "result": { "files": true },
+            });
+            send_reliable(
+                slot,
+                controller,
+                CONTROL_STREAM,
+                reply.to_string().as_bytes(),
+            );
+            true
+        }
+        _ => false,
+    }
 }
 
 fn create_peer(
@@ -1029,6 +1247,7 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
         // file clipboard (offer/marker/chunk) protocol.
         supports_chunked_clipboard_text: true,
         supports_file_clipboard: file_clipboard,
+        supports_file_browser: true,
         file_clipboard_version: if file_clipboard { 2 } else { 0 },
         ..HostInfo::default()
     }
@@ -1292,9 +1511,61 @@ mod tests {
         assert_eq!(info.displays[1].bottom, 1080);
         assert!(info.supports_text_input);
         assert!(info.supports_chunked_clipboard_text);
+        assert!(info.supports_file_browser);
         #[cfg(target_os = "macos")]
         assert!(info.supports_file_clipboard && info.file_clipboard_version == 2);
         #[cfg(not(target_os = "macos"))]
         assert!(!info.supports_file_clipboard && info.file_clipboard_version == 0);
+    }
+
+    #[test]
+    fn browser_messages_are_consumed_only_on_control_streams() {
+        let browser = FileBrowser::new(BrowserCallbacks {
+            send: Arc::new(|_: &str, _: &serde_json::Value| true),
+            enqueue: Arc::new(|_: &str, _: &str, _: u32, _: &str, _: bool| false),
+            reserve: Arc::new(|_: &str, _: u32, _: &Path| false),
+            cancel: None,
+            drop_directory: None,
+            observe: None,
+        });
+        let slot: Arc<Mutex<Option<Peer>>> = Arc::new(Mutex::new(None));
+        let capabilities = br#"{"type":"automation","version":1,"id":3,"method":"capabilities"}"#;
+        assert!(browser_message(
+            &browser,
+            &slot,
+            "peer",
+            CONTROL_STREAM,
+            capabilities
+        ));
+        let listing = br#"{"type":"file_browser","version":1,"op":"list","id":1,"path":""}"#;
+        assert!(browser_message(
+            &browser,
+            &slot,
+            "peer",
+            CONTROL_STREAM,
+            listing
+        ));
+        assert!(browser_message(
+            &browser,
+            &slot,
+            "peer",
+            WEB_CONTROL_STREAM,
+            listing
+        ));
+        assert!(!browser_message(
+            &browser,
+            &slot,
+            "peer",
+            MOUSE_STREAM,
+            listing
+        ));
+        let unrelated = br#"{"type":"input","version":1}"#;
+        assert!(!browser_message(
+            &browser,
+            &slot,
+            "peer",
+            CONTROL_STREAM,
+            unrelated
+        ));
     }
 }

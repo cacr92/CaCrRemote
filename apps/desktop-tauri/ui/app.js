@@ -132,6 +132,261 @@
       }
     }
     displaySelect.value = String(snapshot.display);
+    $("#session-files").disabled = snapshot.signal !== "connected";
+    const browser = $("#file-browser");
+    if (browser.open && snapshot.signal !== "connected") browser.close();
+  }
+
+  const FILE_STATE_LABELS = {
+    idle: "",
+    preparing: "正在准备",
+    transferring: "正在传输",
+    queued: "等待中",
+    completed: "传输完成",
+    failed: "传输失败",
+    cancelled: "已取消",
+  };
+
+  let fileBrowserPath = "";
+  let fileBrowserParent = "";
+  let fileBrowserListId = null;
+  let fileBrowserGeneration = 0;
+  let fileOperation = null;
+
+  function fileStateLabel(state) {
+    const key = FILE_STATE_LABELS[state];
+    return key ? i18n.t(key) : state;
+  }
+
+  function fileSize(bytes) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = Number(bytes) || 0;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit += 1;
+    }
+    return (unit ? value.toFixed(1) : String(value)) + " " + units[unit];
+  }
+
+  function joinRemotePath(base, name) {
+    const separator = base.includes("\\") ? "\\" : "/";
+    return base.endsWith(separator) ? base + name : base + separator + name;
+  }
+
+  async function cancelListing() {
+    const requestId = fileBrowserListId;
+    fileBrowserListId = null;
+    if (requestId === null) return;
+    try {
+      await invoke("session_file_browser", {
+        request: { operation: "list_cancel", request_id: requestId },
+      });
+    } catch (error) {
+      // The listing is already gone.
+    }
+  }
+
+  async function readListing(path) {
+    const generation = ++fileBrowserGeneration;
+    const status = $("#file-browser-status");
+    await cancelListing();
+    try {
+      const started = await invoke("session_file_browser", {
+        request: { operation: "list", path },
+      });
+      fileBrowserListId = started.request_id;
+      let reply = null;
+      for (let attempt = 0; attempt < 50; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (generation !== fileBrowserGeneration) return;
+        const current = await invoke("session_file_browser", {
+          request: { operation: "list_result", request_id: started.request_id },
+        });
+        if (current.state === "pending") continue;
+        reply = current;
+        break;
+      }
+      if (!reply) throw new Error("FILE_REQUEST_TIMEOUT");
+      fileBrowserListId = null;
+      if (reply.ok !== true) throw new Error(reply.error || "directory_unavailable");
+      let entries = Array.isArray(reply.entries) ? reply.entries : [];
+      while (reply.next_offset !== null && reply.next_offset !== undefined) {
+        reply = await invoke("session_file_browser", {
+          request: {
+            operation: "list_result",
+            request_id: started.request_id,
+            offset: reply.next_offset,
+          },
+        });
+        entries = entries.concat(Array.isArray(reply.entries) ? reply.entries : []);
+      }
+      reply.entries = entries;
+      fileBrowserPath = reply.path || "";
+      fileBrowserParent = reply.parent || "";
+      status.hidden = true;
+      renderListing(reply);
+    } catch (error) {
+      status.hidden = false;
+      status.textContent = String(error);
+    }
+  }
+
+  function renderListing(reply) {
+    $("#file-browser-path").textContent = reply.path || "—";
+    $("#file-browser-up").disabled = !reply.parent;
+    $("#file-browser-upload").disabled = !fileBrowserPath || fileBrowserPath === "@roots";
+    const list = $("#file-browser-list");
+    list.replaceChildren();
+    const entries = reply.entries || [];
+    if (!entries.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = i18n.t("空目录");
+      list.append(empty);
+      return;
+    }
+    for (const entry of entries) {
+      const row = document.createElement("div");
+      row.className = "file-browser-row";
+      const name = document.createElement("button");
+      name.className = "file-browser-name";
+      name.type = "button";
+      name.textContent = entry.directory ? entry.name + "/" : entry.name;
+      if (entry.directory) {
+        const target = entry.path || joinRemotePath(reply.path || "", entry.name);
+        name.addEventListener("click", () => readListing(target));
+      } else {
+        name.disabled = true;
+      }
+      const meta = document.createElement("span");
+      meta.className = "file-browser-meta";
+      meta.textContent = [
+        entry.directory ? "" : fileSize(entry.size),
+        entry.modified || "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      row.append(name, meta);
+      if (!entry.directory) {
+        const download = document.createElement("button");
+        download.className = "ghost";
+        download.type = "button";
+        download.textContent = i18n.t("下载");
+        download.addEventListener("click", () =>
+          downloadEntry(entry.path || joinRemotePath(reply.path || "", entry.name))
+        );
+        row.append(download);
+      }
+      list.append(row);
+    }
+  }
+
+  async function downloadEntry(path) {
+    try {
+      const destination = await invoke("plugin:dialog|open", {
+        options: { directory: true, multiple: false, title: i18n.t("选择保存目录") },
+      });
+      if (typeof destination !== "string" || !destination) return;
+      await startFileOperation("download", [path], destination);
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  async function uploadFiles() {
+    if (!fileBrowserPath || fileBrowserPath === "@roots") return;
+    try {
+      const selected = await invoke("plugin:dialog|open", {
+        options: { directory: false, multiple: true, title: i18n.t("选择要上传的文件") },
+      });
+      const paths = Array.isArray(selected) ? selected : selected ? [selected] : [];
+      if (!paths.length) return;
+      await startFileOperation("upload", paths, fileBrowserPath);
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  async function startFileOperation(operation, paths, destination) {
+    const operationId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    try {
+      await invoke("session_file_browser", {
+        request: { operation, operation_id: operationId, paths, destination },
+      });
+    } catch (error) {
+      toast(String(error), true);
+      return;
+    }
+    fileOperation = operationId;
+    await pollOperation(operationId);
+  }
+
+  async function pollOperation(operationId) {
+    try {
+      while (fileOperation === operationId) {
+        const snapshot = await invoke("session_file_browser", {
+          request: { operation: "status", operation_id: operationId },
+        });
+        if (["completed", "failed", "cancelled"].includes(snapshot.state)) {
+          if (fileOperation === operationId) fileOperation = null;
+          renderOperation(snapshot);
+          return;
+        }
+        renderOperation(snapshot);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+    } catch (error) {
+      fileOperation = null;
+      toast(String(error), true);
+    }
+  }
+
+  function renderOperation(snapshot) {
+    const status = $("#file-browser-status");
+    const files = Array.isArray(snapshot.files) ? snapshot.files : [];
+    status.hidden = false;
+    status.textContent = [fileStateLabel(snapshot.state), String(files.length)]
+      .filter(Boolean)
+      .join(" · ");
+    $("#file-browser-cancel").hidden = fileOperation === null;
+    const list = $("#file-browser-transfers");
+    list.replaceChildren();
+    for (const file of files) {
+      const row = document.createElement("div");
+      row.className = "transfer-row";
+      const meta = document.createElement("div");
+      meta.className = "trusted-meta";
+      const name = document.createElement("strong");
+      name.textContent = file.name;
+      const detail = document.createElement("span");
+      detail.className = "muted";
+      detail.textContent = [
+        i18n.t(file.direction === "download" ? "下载" : "上传"),
+        fileSize(file.bytes) + " / " + fileSize(file.total),
+      ].join(" · ");
+      meta.append(name, detail);
+      const state = document.createElement("span");
+      state.className = "transfer-status is-" + file.state;
+      state.textContent = fileStateLabel(file.state);
+      row.append(meta, state);
+      list.append(row);
+    }
+  }
+
+  async function cancelOperation() {
+    if (!fileOperation) return;
+    const operationId = fileOperation;
+    fileOperation = null;
+    try {
+      renderOperation(
+        await invoke("session_file_browser", {
+          request: { operation: "cancel", operation_id: operationId },
+        })
+      );
+    } catch (error) {
+      toast(String(error), true);
+    }
   }
 
   function renderFileSend(progress) {
@@ -786,6 +1041,22 @@
 
     $("#session-connect").addEventListener("click", connectSession);
     $("#session-stop").addEventListener("click", stopSession);
+    $("#session-files").addEventListener("click", () => {
+      if (fileOperation === null) $("#file-browser-transfers").replaceChildren();
+      $("#file-browser").showModal();
+      readListing("");
+    });
+    $("#file-browser-up").addEventListener("click", () => readListing(fileBrowserParent));
+    $("#file-browser-refresh").addEventListener("click", () => readListing(fileBrowserPath));
+    $("#file-browser-upload").addEventListener("click", uploadFiles);
+    $("#file-browser-cancel").addEventListener("click", cancelOperation);
+    $("#file-browser-close").addEventListener("click", () => $("#file-browser").close());
+    $("#file-browser").addEventListener("close", () => {
+      fileBrowserGeneration += 1;
+      cancelListing();
+      $("#file-browser-list").replaceChildren();
+      $("#file-browser-status").hidden = true;
+    });
     $("#host-start").addEventListener("click", startHost);
     $("#host-stop").addEventListener("click", async () => {
       await invoke("stop_host");
