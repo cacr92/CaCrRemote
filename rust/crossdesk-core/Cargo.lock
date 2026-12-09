@@ -72,6 +72,7 @@ dependencies = [
  "base64",
  "crossdesk-wire",
  "ed25519-dalek",
+ "flate2",
  "getrandom",
  "libc",
  "png",

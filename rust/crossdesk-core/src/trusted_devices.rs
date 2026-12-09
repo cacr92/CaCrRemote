@@ -538,13 +538,15 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temporary(name: &str) -> PathBuf {
+        static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "crossdesk-trusted-{name}-{}-{}",
+            "crossdesk-trusted-{name}-{}-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&path).unwrap();
         path

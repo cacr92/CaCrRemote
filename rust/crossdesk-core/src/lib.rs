@@ -8,6 +8,7 @@ pub mod build_identity;
 pub mod config_center;
 pub mod connection_auth;
 pub mod cursor_image;
+pub mod cursor_image_decode;
 pub mod device_login;
 pub mod device_presence;
 pub mod gui_state;
