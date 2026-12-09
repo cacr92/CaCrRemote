@@ -62,6 +62,8 @@ pub struct Session {
     pub recovery_attempt: AtomicU32,
     pub recovered_from: Mutex<Option<String>>,
     pub closing: AtomicBool,
+    pub recovering: AtomicBool,
+    pub monitoring: AtomicBool,
     pub display_batch: AtomicBool,
     pub unlock: Mutex<Option<UnlockRequest>>,
     pub unlocks: Mutex<HashMap<String, UnlockRequest>>,
@@ -129,8 +131,8 @@ impl Sessions {
         policy: Panel,
         native_path: Option<String>,
         video_options: Option<VideoOptions>,
-    ) -> Self {
-        Self {
+    ) -> Arc<Self> {
+        Arc::new(Self {
             store,
             policy,
             native_path,
@@ -144,10 +146,14 @@ impl Sessions {
             drags: Mutex::new(HashMap::new()),
             connecting: AtomicUsize::new(0),
             closing: AtomicBool::new(false),
-        }
+        })
     }
 
-    pub fn panel(&self, apps: bool, prefer_host_browser: bool) -> Result<ViewPanel, Failure> {
+    pub fn panel(
+        self: &Arc<Self>,
+        apps: bool,
+        prefer_host_browser: bool,
+    ) -> Result<ViewPanel, Failure> {
         choose(
             self.policy,
             apps,
@@ -156,7 +162,11 @@ impl Sessions {
         )
     }
 
-    pub fn create(&self, panel: ViewPanel, alias: Option<&str>) -> Result<View, Failure> {
+    pub fn create(
+        self: &Arc<Self>,
+        panel: ViewPanel,
+        alias: Option<&str>,
+    ) -> Result<View, Failure> {
         let now = now_ms();
         let mut views = self.views.lock().unwrap();
         let expired: Vec<String> = views
@@ -205,7 +215,7 @@ impl Sessions {
         Ok(view)
     }
 
-    pub fn view(&self, id: &str) -> Result<View, Failure> {
+    pub fn view(self: &Arc<Self>, id: &str) -> Result<View, Failure> {
         self.views
             .lock()
             .unwrap()
@@ -215,7 +225,11 @@ impl Sessions {
     }
 
     /// Update a stored view in place and return the new copy.
-    pub fn update_view<F: FnOnce(&mut View)>(&self, id: &str, change: F) -> Result<View, Failure> {
+    pub fn update_view<F: FnOnce(&mut View)>(
+        self: &Arc<Self>,
+        id: &str,
+        change: F,
+    ) -> Result<View, Failure> {
         let mut views = self.views.lock().unwrap();
         let view = views
             .get_mut(id)
@@ -224,7 +238,12 @@ impl Sessions {
         Ok(view.clone())
     }
 
-    pub fn authenticate(&self, id: &str, generation: u64, secret: &str) -> Result<View, Failure> {
+    pub fn authenticate(
+        self: &Arc<Self>,
+        id: &str,
+        generation: u64,
+        secret: &str,
+    ) -> Result<View, Failure> {
         let view = self.view(id)?;
         if view.generation != generation || !common::equal(&view.secret, secret) {
             return Err(Failure::new("VIEW_UNAUTHORIZED"));
@@ -232,11 +251,11 @@ impl Sessions {
         Ok(view)
     }
 
-    pub fn describe(&self, view: &View) -> Map<String, Value> {
+    pub fn describe(self: &Arc<Self>, view: &View) -> Map<String, Value> {
         describe(view, now_ms())
     }
 
-    pub fn session(&self, id: &str) -> Result<Arc<Session>, Failure> {
+    pub fn session(self: &Arc<Self>, id: &str) -> Result<Arc<Session>, Failure> {
         if self.replacements.lock().unwrap().contains_key(id) {
             return Err(Failure::new("SESSION_REPLACED"));
         }
@@ -248,7 +267,7 @@ impl Sessions {
             .ok_or_else(|| Failure::new("SESSION_NOT_FOUND"))
     }
 
-    fn automation(&self, session: &Session) -> Value {
+    fn automation(self: &Arc<Self>, session: &Session) -> Value {
         let status = session.status_value();
         let desktop = status
             .get("capabilities")
@@ -270,7 +289,7 @@ impl Sessions {
         })
     }
 
-    pub fn list_sessions(&self) -> Result<Value, Failure> {
+    pub fn list_sessions(self: &Arc<Self>) -> Result<Value, Failure> {
         let ids: Vec<String> = self.active.lock().unwrap().keys().cloned().collect();
         let mut sessions = Vec::new();
         for id in ids {
@@ -280,7 +299,7 @@ impl Sessions {
     }
 
     pub fn status(
-        &self,
+        self: &Arc<Self>,
         session_id: Option<&str>,
         view_id: Option<&str>,
     ) -> Result<Value, Failure> {
@@ -297,12 +316,31 @@ impl Sessions {
                 None => Value::Object(Map::new()),
             });
         };
-        if let Some(replacement) = self.replacements.lock().unwrap().get(&id).cloned() {
+        let replacement = self.replacements.lock().unwrap().get(&id).cloned();
+        if let Some(replacement) = replacement {
             let mut value = self.status(Some(&replacement), None)?;
             value["previous_session_id"] = json!(id);
             return Ok(value);
         }
         let session = self.session(&id)?;
+        if session.recovering.load(Ordering::SeqCst) {
+            let mut value = session.status_value();
+            value["error"] = json!("");
+            value["frame_age_ms"] = Value::Null;
+            if let Some(view) = &view {
+                for (key, item) in self.describe(view) {
+                    value[key] = item;
+                }
+            }
+            value["session_id"] = json!(session.id);
+            value["device_alias"] = json!(session.device.alias);
+            value["state"] = json!("reconnecting");
+            value["control"] = json!(false);
+            value["reconnect_enabled"] = json!(session.recovery_enabled.load(Ordering::SeqCst));
+            value["recovery_attempt"] = json!(session.recovery_attempt.load(Ordering::SeqCst));
+            value["next_step"] = json!("Authorized connection recovery is running. Wait with crossdesk_get_session. Use the returned session_id and a fresh screenshot after recovery. Query uncertain task outcomes without replaying input.");
+            return Ok(value);
+        }
         let value = if session.connecting.load(Ordering::SeqCst) {
             let mut value = match &view {
                 Some(view) => Value::Object(self.describe(view)),
@@ -338,6 +376,9 @@ impl Sessions {
                 status.get("state").and_then(Value::as_str),
                 Some("closed" | "failed")
             ) {
+                if self.start_recovery(&session) {
+                    return self.status(session_id, view_id);
+                }
                 self.dispose(&session);
             }
             self.check_unlock(&session);
@@ -380,7 +421,12 @@ impl Sessions {
         Ok(value)
     }
 
-    pub fn connect_saved(&self, name: &str, mode: &str, display: u32) -> Result<Value, Failure> {
+    pub fn connect_saved(
+        self: &Arc<Self>,
+        name: &str,
+        mode: &str,
+        display: u32,
+    ) -> Result<Value, Failure> {
         let device = self.store.device(name)?;
         let authorized = match device.authorization {
             Some(Authorization::Observe | Authorization::Control) => true,
@@ -398,7 +444,7 @@ impl Sessions {
         self.connect(device, secret, mode, display, None)
     }
 
-    fn binary(&self) -> Result<std::path::PathBuf, Failure> {
+    fn binary(self: &Arc<Self>) -> Result<std::path::PathBuf, Failure> {
         if let Some(binary) = self.binary.lock().unwrap().clone() {
             return Ok(binary);
         }
@@ -407,7 +453,7 @@ impl Sessions {
         Ok(binary)
     }
 
-    fn video_options(&self) -> VideoOptions {
+    fn video_options(self: &Arc<Self>) -> VideoOptions {
         match &self.video_options {
             Some(options) => options.clone(),
             None => self
@@ -419,7 +465,7 @@ impl Sessions {
     }
 
     pub fn connect(
-        &self,
+        self: &Arc<Self>,
         device: Device,
         credential: String,
         mode: &str,
@@ -449,7 +495,7 @@ impl Sessions {
     }
 
     fn connect_inner(
-        &self,
+        self: &Arc<Self>,
         device: Device,
         credential: String,
         mode: &str,
@@ -488,6 +534,8 @@ impl Sessions {
                 recovery_attempt: AtomicU32::new(0),
                 recovered_from: Mutex::new(None),
                 closing: AtomicBool::new(false),
+                recovering: AtomicBool::new(false),
+                monitoring: AtomicBool::new(false),
                 display_batch: AtomicBool::new(false),
                 unlock: Mutex::new(None),
                 unlocks: Mutex::new(HashMap::new()),
@@ -575,14 +623,14 @@ impl Sessions {
         }
     }
 
-    fn dispose(&self, session: &Session) {
+    fn dispose(self: &Arc<Self>, session: &Session) {
         self.cancel_unlock(session, "CANCELLED");
         session.closing.store(true, Ordering::SeqCst);
         session.native.close();
         session.release.lock().unwrap().take();
     }
 
-    pub fn disconnect(&self, id: &str) -> Result<Value, Failure> {
+    pub fn disconnect(self: &Arc<Self>, id: &str) -> Result<Value, Failure> {
         let id = self
             .replacements
             .lock()
@@ -634,7 +682,344 @@ impl Sessions {
         map
     }
 
-    fn check_unlock(&self, session: &Session) {
+    pub fn set_recovery(
+        self: &Arc<Self>,
+        session_id: &str,
+        enabled: bool,
+        attempts: u32,
+    ) -> Result<Value, Failure> {
+        let session = self.session(session_id)?;
+        if enabled {
+            if session.closing.load(Ordering::SeqCst) {
+                return Err(Failure::new("SESSION_CLOSED"));
+            }
+            let device = self.store.device(&session.device.alias)?;
+            if device.device_id != session.device.device_id
+                || device.server != session.device.server
+                || device.port != session.device.port
+            {
+                return Err(Failure::new("DEVICE_ALIAS_CONFLICT"));
+            }
+            let authorized = matches!(
+                device.authorization,
+                Some(Authorization::Observe | Authorization::Control)
+            );
+            if !authorized
+                || (session.mode == "control"
+                    && device.authorization != Some(Authorization::Control))
+            {
+                return Err(Failure::new("AUTH_REQUIRED"));
+            }
+            let environment: std::collections::BTreeMap<String, String> =
+                std::env::vars().collect();
+            self.store
+                .secret(&device, false, &environment, &KeyringCredentials)?;
+            if session.closing.load(Ordering::SeqCst)
+                || self
+                    .active
+                    .lock()
+                    .unwrap()
+                    .get(&session.id)
+                    .map(|current| Arc::ptr_eq(current, &session))
+                    != Some(true)
+            {
+                return Err(Failure::new("SESSION_CLOSED"));
+            }
+        }
+        session.recovery_enabled.store(enabled, Ordering::SeqCst);
+        session.recovery_attempts.store(attempts, Ordering::SeqCst);
+        if enabled {
+            self.monitor(&session);
+        }
+        Ok(json!({
+            "session_id": session.id,
+            "reconnect_enabled": enabled,
+            "max_attempts": attempts,
+        }))
+    }
+
+    pub fn wait_for_session(
+        self: &Arc<Self>,
+        session_id: &str,
+        wait_ms: u64,
+    ) -> Result<Value, Failure> {
+        let deadline = now_ms() + wait_ms;
+        loop {
+            let result = self.status(Some(session_id), None)?;
+            if !matches!(
+                result.get("state").and_then(Value::as_str),
+                Some("connecting" | "reconnecting")
+            ) {
+                return Ok(result);
+            }
+            if now_ms() >= deadline {
+                let mut result = result;
+                result["wait_timed_out"] = json!(true);
+                return Ok(result);
+            }
+            std::thread::sleep(Duration::from_millis((deadline - now_ms()).min(200)));
+        }
+    }
+
+    fn start_recovery(self: &Arc<Self>, session: &Arc<Session>) -> bool {
+        let status = session.status_value();
+        let recoverable = matches!(
+            status.get("error").and_then(Value::as_str),
+            Some(
+                "connection_lost"
+                    | "signaling_disconnected"
+                    | "server_restarting"
+                    | "native_process_closed"
+                    | "native_process_unresponsive"
+            )
+        );
+        if !session.recovery_enabled.load(Ordering::SeqCst)
+            || session.closing.load(Ordering::SeqCst)
+            || self.closing.load(Ordering::SeqCst)
+            || status.get("human_paused").and_then(Value::as_bool) == Some(true)
+            || !recoverable
+        {
+            return false;
+        }
+        if session.recovering.swap(true, Ordering::SeqCst) {
+            return true;
+        }
+        let sessions = Arc::clone(self);
+        let session = Arc::clone(session);
+        std::thread::spawn(move || {
+            sessions.recover(&session);
+            session.recovering.store(false, Ordering::SeqCst);
+        });
+        true
+    }
+
+    fn monitor(self: &Arc<Self>, session: &Arc<Session>) {
+        if !session.recovery_enabled.load(Ordering::SeqCst)
+            || session.closing.load(Ordering::SeqCst)
+            || session.monitoring.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        let sessions = Arc::clone(self);
+        let session = Arc::clone(session);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                if !session.recovery_enabled.load(Ordering::SeqCst)
+                    || session.closing.load(Ordering::SeqCst)
+                    || sessions.closing.load(Ordering::SeqCst)
+                {
+                    break;
+                }
+                if session.recovering.load(Ordering::SeqCst)
+                    || session.connecting.load(Ordering::SeqCst)
+                {
+                    continue;
+                }
+                let current = sessions
+                    .active
+                    .lock()
+                    .unwrap()
+                    .get(&session.id)
+                    .map(|current| Arc::ptr_eq(current, &session))
+                    == Some(true);
+                if !current {
+                    break;
+                }
+                if let Err(error) = sessions.status(Some(&session.id), None) {
+                    if error.code == "NATIVE_TIMEOUT" {
+                        session.merge_status(json!({
+                            "state": "failed",
+                            "error": "native_process_unresponsive",
+                        }));
+                        sessions.start_recovery(&session);
+                        break;
+                    }
+                }
+            }
+            session.monitoring.store(false, Ordering::SeqCst);
+        });
+    }
+
+    fn recover(self: &Arc<Self>, session: &Arc<Session>) {
+        let views: Vec<View> = self
+            .views
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|view| view.session.as_deref() == Some(&session.id))
+            .cloned()
+            .collect();
+        let old_status = session.status_value();
+        let display = old_status
+            .get("display")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        self.dispose(session);
+        let deadline = now_ms() + 60000;
+        let attempts = session.recovery_attempts.load(Ordering::SeqCst);
+        for attempt in 1..=attempts {
+            if now_ms() >= deadline {
+                break;
+            }
+            session.recovery_attempt.store(attempt, Ordering::SeqCst);
+            let step = (|| -> Result<Arc<Session>, Failure> {
+                let backoff = 500u64
+                    .saturating_mul(3u64.saturating_pow(attempt - 1))
+                    .min(5000);
+                std::thread::sleep(Duration::from_millis(
+                    backoff.min(deadline.saturating_sub(now_ms())),
+                ));
+                if !session.recovery_enabled.load(Ordering::SeqCst)
+                    || self.closing.load(Ordering::SeqCst)
+                {
+                    return Err(Failure::new("CANCELLED"));
+                }
+                let device = self.store.device(&session.device.alias)?;
+                if device.device_id != session.device.device_id
+                    || device.server != session.device.server
+                    || device.port != session.device.port
+                {
+                    return Err(Failure::new("DEVICE_ALIAS_CONFLICT"));
+                }
+                let result = self.connect_saved(&session.device.alias, &session.mode, display)?;
+                let next = self.session(
+                    result
+                        .get("session_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                )?;
+                if self.closing.load(Ordering::SeqCst)
+                    || !session.recovery_enabled.load(Ordering::SeqCst)
+                {
+                    let _ = self.disconnect(&next.id);
+                    return Err(Failure::new("CANCELLED"));
+                }
+                let desired_control = session.desired_control.load(Ordering::SeqCst);
+                if !desired_control {
+                    let _ = next.native.request(
+                        "control",
+                        json!({"enabled": false}),
+                        Duration::from_secs(5),
+                    );
+                }
+                next.desired_control
+                    .store(desired_control, Ordering::SeqCst);
+                let previous = session.status_value();
+                let next_status = next.status_value();
+                if next_status
+                    .get("preview_supported")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                    && previous.get("preview_supported").and_then(Value::as_bool) == Some(true)
+                {
+                    let mut settings = json!({
+                        "fps": previous.get("preview_fps").cloned().unwrap_or(Value::Null),
+                        "quality": previous.get("preview_quality").cloned().unwrap_or(Value::Null),
+                    });
+                    if next_status
+                        .get("preview_resolution_supported")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                    {
+                        settings["width"] = previous
+                            .get("preview_width")
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        settings["height"] = previous
+                            .get("preview_height")
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                    }
+                    if next_status
+                        .get("preview_bitrate_supported")
+                        .and_then(Value::as_bool)
+                        == Some(true)
+                    {
+                        settings["max_bitrate_bps"] = previous
+                            .get("preview_bitrate_bps")
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                    }
+                    let _ = next
+                        .native
+                        .request("video_settings", settings, Duration::from_secs(5));
+                }
+                if session.audio_enabled.load(Ordering::SeqCst) {
+                    let _ = next.native.request(
+                        "audio",
+                        json!({"enabled": true}),
+                        Duration::from_secs(5),
+                    );
+                    next.audio_enabled.store(true, Ordering::SeqCst);
+                }
+                next.recovery_enabled.store(true, Ordering::SeqCst);
+                next.recovery_attempts.store(attempts, Ordering::SeqCst);
+                next.recovery_attempt.store(attempt, Ordering::SeqCst);
+                *next.recovered_from.lock().unwrap() = Some(session.id.clone());
+                {
+                    let mut current = self.views.lock().unwrap();
+                    for view in views.iter() {
+                        if let Some(entry) = current.get_mut(&view.id) {
+                            if entry.session.as_deref() == Some(&session.id) {
+                                entry.session = Some(next.id.clone());
+                                entry.disconnected = false;
+                                entry.connection_error = None;
+                            }
+                        }
+                    }
+                }
+                {
+                    let mut replacements = self.replacements.lock().unwrap();
+                    for value in replacements.values_mut() {
+                        if *value == session.id {
+                            *value = next.id.clone();
+                        }
+                    }
+                    if replacements.len() >= 128 {
+                        if let Some(key) = replacements.keys().next().cloned() {
+                            replacements.remove(&key);
+                        }
+                    }
+                    replacements.insert(session.id.clone(), next.id.clone());
+                }
+                self.active.lock().unwrap().remove(&session.id);
+                self.monitor(&next);
+                Ok(next)
+            })();
+            match step {
+                Ok(_) => return,
+                Err(error) => {
+                    session.merge_status(json!({
+                        "state": "failed",
+                        "control": false,
+                        "recovery_error": common::failure(&error),
+                    }));
+                    let stop = self.closing.load(Ordering::SeqCst)
+                        || !session.recovery_enabled.load(Ordering::SeqCst)
+                        || [
+                            "AUTH_REQUIRED",
+                            "AUTH_FAILED",
+                            "DEVICE_ALIAS_CONFLICT",
+                            "CANCELLED",
+                        ]
+                        .contains(&error.code.as_str())
+                        || error.reason.as_deref() == Some("tls_certificate_error");
+                    if stop {
+                        break;
+                    }
+                }
+            }
+        }
+        session.recovery_enabled.store(false, Ordering::SeqCst);
+        session.merge_status(json!({
+            "state": "failed",
+            "control": false,
+            "recovery_exhausted": true,
+        }));
+    }
+
+    fn check_unlock(self: &Arc<Self>, session: &Session) {
         let current = session.unlock.lock().unwrap().clone();
         let Some(request) = current else { return };
         if !unlock_pending(&request) {
@@ -656,7 +1041,7 @@ impl Sessions {
         }
     }
 
-    fn cancel_unlock(&self, session: &Session, code: &str) {
+    fn cancel_unlock(self: &Arc<Self>, session: &Session, code: &str) {
         let mut guard = session.unlock.lock().unwrap();
         let Some(request) = guard.as_mut() else {
             return;
@@ -677,7 +1062,12 @@ impl Sessions {
         request.state = Some(UnlockState::Cancelled);
     }
 
-    fn update_unlock<F: FnOnce(&mut UnlockRequest)>(&self, session: &Session, id: &str, change: F) {
+    fn update_unlock<F: FnOnce(&mut UnlockRequest)>(
+        self: &Arc<Self>,
+        session: &Session,
+        id: &str,
+        change: F,
+    ) {
         let updated = {
             let mut guard = session.unlock.lock().unwrap();
             match guard.as_mut() {
@@ -697,7 +1087,7 @@ impl Sessions {
         }
     }
 
-    fn fail_unlock(&self, session: &Session, id: &str, error: &Failure) {
+    fn fail_unlock(self: &Arc<Self>, session: &Session, id: &str, error: &Failure) {
         self.update_unlock(session, id, |request| {
             if request.state == Some(UnlockState::Cancelled) {
                 return;
@@ -717,7 +1107,7 @@ impl Sessions {
         });
     }
 
-    pub fn screenshot(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn screenshot(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         if session.display_batch.load(Ordering::SeqCst) {
             return Err(Failure::new("BUSY"));
@@ -735,7 +1125,7 @@ impl Sessions {
         Ok(public_observation(&session.id, result))
     }
 
-    pub fn action(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn action(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         if session.display_batch.load(Ordering::SeqCst) {
             return Err(Failure::new("BUSY"));
@@ -908,7 +1298,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn wait_for(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn wait_for(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         let mut args = Self::args(p, &["session_id"]);
         let observation = args
@@ -935,7 +1325,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn capture_displays(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn capture_displays(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         if session.display_batch.load(Ordering::SeqCst) {
             return Err(Failure::new("BUSY"));
@@ -1066,7 +1456,7 @@ impl Sessions {
         }))
     }
 
-    pub fn drag_across(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn drag_across(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         let operation = p
             .get("operation_id")
@@ -1292,7 +1682,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn audio(&self, p: &Value, capture: bool) -> Result<Value, Failure> {
+    pub fn audio(self: &Arc<Self>, p: &Value, capture: bool) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         let args = Self::args(p, &["session_id"]);
         let duration = args
@@ -1316,7 +1706,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn video_settings(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn video_settings(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         if session.display_batch.load(Ordering::SeqCst) {
             return Err(Failure::new("BUSY"));
@@ -1351,7 +1741,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn clipboard(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn clipboard(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         self.check_unlock(&session);
         if session
@@ -1370,7 +1760,7 @@ impl Sessions {
         )
     }
 
-    pub fn files(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn files(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         self.check_unlock(&session);
         let args = Self::args(p, &["session_id"]);
@@ -1457,7 +1847,7 @@ impl Sessions {
         }
     }
 
-    pub fn desktop(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn desktop(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         let mut args = Self::args(p, &["session_id"]);
         if let Some(action) = args.remove("action") {
@@ -1493,7 +1883,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn wait_ui(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn wait_ui(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let deadline = now_ms() + p.get("timeout_ms").and_then(Value::as_u64).unwrap_or(5000);
         let case_sensitive = p
             .get("case_sensitive")
@@ -1551,7 +1941,7 @@ impl Sessions {
         }))
     }
 
-    pub fn system(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn system(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         let args = Self::args(p, &["session_id"]);
         if args.get("command").and_then(Value::as_str) != Some("status")
@@ -1569,7 +1959,7 @@ impl Sessions {
             .request("system", Value::Object(args), Duration::from_secs(7))
     }
 
-    pub fn release_inputs(&self, session_id: &str) -> Result<Value, Failure> {
+    pub fn release_inputs(self: &Arc<Self>, session_id: &str) -> Result<Value, Failure> {
         let session = self.session(session_id)?;
         self.cancel_unlock(&session, "CANCELLED");
         session
@@ -1577,7 +1967,7 @@ impl Sessions {
             .request("release_inputs", json!({}), Duration::from_secs(7))
     }
 
-    pub fn control(&self, id: &str, enabled: bool) -> Result<Value, Failure> {
+    pub fn control(self: &Arc<Self>, id: &str, enabled: bool) -> Result<Value, Failure> {
         let session = self.session(id)?;
         if !enabled {
             self.cancel_unlock(&session, "CANCELLED");
@@ -1592,7 +1982,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn display(&self, id: &str, index: u64) -> Result<Value, Failure> {
+    pub fn display(self: &Arc<Self>, id: &str, index: u64) -> Result<Value, Failure> {
         let session = self.session(id)?;
         if session.display_batch.load(Ordering::SeqCst) {
             return Err(Failure::new("BUSY"));
@@ -1612,7 +2002,11 @@ impl Sessions {
             .request("display", json!({"index": index}), Duration::from_secs(5))
     }
 
-    pub fn viewer_control(&self, view: &View, operation: &str) -> Result<Value, Failure> {
+    pub fn viewer_control(
+        self: &Arc<Self>,
+        view: &View,
+        operation: &str,
+    ) -> Result<Value, Failure> {
         let session_id = view
             .session
             .clone()
@@ -1642,7 +2036,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn viewer_input(&self, view: &View, args: &Value) -> Result<Value, Failure> {
+    pub fn viewer_input(self: &Arc<Self>, view: &View, args: &Value) -> Result<Value, Failure> {
         let session_id = view
             .session
             .clone()
@@ -1660,7 +2054,7 @@ impl Sessions {
         )
     }
 
-    pub fn request_unlock(&self, p: &Value) -> Result<Value, Failure> {
+    pub fn request_unlock(self: &Arc<Self>, p: &Value) -> Result<Value, Failure> {
         let session = self.session(&Self::session_arg(p)?)?;
         if session.display_batch.load(Ordering::SeqCst) {
             return Err(Failure::new("BUSY"));
@@ -1790,7 +2184,7 @@ impl Sessions {
     }
 
     fn submit_unlock(
-        &self,
+        self: &Arc<Self>,
         session: &Session,
         id: &str,
         secret: String,
@@ -1934,7 +2328,7 @@ impl Sessions {
         Ok(())
     }
 
-    pub fn unlock_ui(&self, view: &View, p: &Value) -> Result<Value, Failure> {
+    pub fn unlock_ui(self: &Arc<Self>, view: &View, p: &Value) -> Result<Value, Failure> {
         let session_id = view
             .session
             .clone()
@@ -1968,7 +2362,7 @@ impl Sessions {
     }
 
     pub fn wait_for_unlock(
-        &self,
+        self: &Arc<Self>,
         session_id: Option<&str>,
         view_id: Option<&str>,
         request_id: &str,
@@ -2008,7 +2402,7 @@ impl Sessions {
         }
     }
 
-    pub fn terminal_frame(&self, view: &View, args: &Value) -> Result<Value, Failure> {
+    pub fn terminal_frame(self: &Arc<Self>, view: &View, args: &Value) -> Result<Value, Failure> {
         let Some(session_id) = view.session.clone() else {
             return Err(Failure::new("NOT_READY"));
         };
@@ -2021,7 +2415,7 @@ impl Sessions {
             .request("terminal_frame", args.clone(), Duration::from_secs(5))
     }
 
-    pub fn open_video(&self, view: &View, origin: &str) -> Result<Value, Failure> {
+    pub fn open_video(self: &Arc<Self>, view: &View, origin: &str) -> Result<Value, Failure> {
         let Some(session_id) = view.session.clone() else {
             return Err(Failure::new("NOT_READY"));
         };
@@ -2087,7 +2481,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn preview(&self, view: &View, args: &Value) -> Result<Value, Failure> {
+    pub fn preview(self: &Arc<Self>, view: &View, args: &Value) -> Result<Value, Failure> {
         let Some(session_id) = view.session.clone() else {
             return Err(Failure::new("NOT_READY"));
         };
@@ -2153,7 +2547,7 @@ impl Sessions {
         Ok(result)
     }
 
-    pub fn revoke_video(&self, view: Option<&View>) {
+    pub fn revoke_video(self: &Arc<Self>, view: Option<&View>) {
         let targets: Vec<Arc<Session>> = match view {
             Some(view) => view
                 .session
@@ -2168,18 +2562,22 @@ impl Sessions {
                 Some(view) => json!({"view": view.id}),
                 None => json!({}),
             };
+            let still_active = {
+                let active = self.active.lock().unwrap();
+                active.contains_key(&session.id)
+            };
             if session
                 .native
                 .request("video_revoke", args, Duration::from_secs(5))
                 .is_err()
-                && self.active.lock().unwrap().contains_key(&session.id)
+                && still_active
             {
                 let _ = self.disconnect(&session.id);
             }
         }
     }
 
-    pub fn close(&self) {
+    pub fn close(self: &Arc<Self>) {
         self.closing.store(true, Ordering::SeqCst);
         let ids: Vec<String> = self.active.lock().unwrap().keys().cloned().collect();
         for id in ids {
@@ -2193,7 +2591,7 @@ mod tests {
     use super::*;
 
     const AGENT: &str = r#"#!/usr/bin/env python3
-import json, sys
+import json, os, sys
 if len(sys.argv) > 1 and sys.argv[1] == "doctor":
     print(json.dumps({
         "automation_protocol": "crossdesk-automation/1",
@@ -2224,7 +2622,9 @@ for line in sys.stdin:
         failed = request.get("device") == "999999999"
         print(json.dumps({"id": request["id"], "ok": True, "result": {"state": "connecting"}}), flush=True)
     elif method == "status":
-        if failed:
+        if os.path.exists(__file__ + ".closed"):
+            result = {"state": "closed", "error": "connection_lost", "control": False}
+        elif failed:
             result = {"state": "failed", "error": "incorrect_password", "control": False}
         else:
             result = {"state": "ready", "frame_age_ms": 12, "display": 0,
@@ -2285,6 +2685,13 @@ for line in sys.stdin:
         print(json.dumps({"id": request["id"], "ok": True, "result": {}}), flush=True)
 "#;
 
+    fn set_password() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            std::env::set_var("CROSSDESK_ENGINE_TEST_PASSWORD", "pässwörd");
+        });
+    }
+
     fn agent_path() -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("crossdesk-engine-{}.py", common::token()));
         std::fs::write(&path, AGENT).unwrap();
@@ -2322,7 +2729,7 @@ for line in sys.stdin:
     fn saved_devices_connect_and_disconnect() {
         let agent = agent_path();
         let (store, directory) = store_with(device("Mac", "123456789"));
-        std::env::set_var("CROSSDESK_ENGINE_TEST_PASSWORD", "pässwörd");
+        set_password();
         let sessions = Sessions::new(
             store,
             Panel::Browser,
@@ -2354,7 +2761,6 @@ for line in sys.stdin:
             "SESSION_NOT_FOUND"
         );
         sessions.close();
-        std::env::remove_var("CROSSDESK_ENGINE_TEST_PASSWORD");
         let _ = std::fs::remove_file(agent);
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -2387,7 +2793,7 @@ for line in sys.stdin:
     fn native_connection_failures_map_to_public_codes() {
         let agent = agent_path();
         let (store, directory) = store_with(device("Bad", "999999999"));
-        std::env::set_var("CROSSDESK_ENGINE_TEST_PASSWORD", "pw");
+        set_password();
         let sessions = Sessions::new(
             store,
             Panel::Browser,
@@ -2398,7 +2804,6 @@ for line in sys.stdin:
         assert_eq!(error.code, "AUTH_FAILED");
         assert_eq!(error.reason.as_deref(), Some("incorrect_password"));
         sessions.close();
-        std::env::remove_var("CROSSDESK_ENGINE_TEST_PASSWORD");
         let _ = std::fs::remove_file(agent);
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -2440,9 +2845,9 @@ for line in sys.stdin:
         let _ = std::fs::remove_dir_all(directory);
     }
 
-    fn connected(agent: &std::path::Path) -> (Sessions, String) {
+    fn connected(agent: &std::path::Path) -> (Arc<Sessions>, String) {
         let (store, directory) = store_with(device("Mac", "123456789"));
-        std::env::set_var("CROSSDESK_ENGINE_TEST_PASSWORD", "pässwörd");
+        set_password();
         let sessions = Sessions::new(
             store,
             Panel::Browser,
@@ -2594,6 +2999,49 @@ for line in sys.stdin:
         let video = sessions.open_video(&view, "http://127.0.0.1").unwrap();
         assert!(video["ticket"].as_str().is_some());
         assert_eq!(video["protocol"], "h264-annexb/1");
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+    }
+
+    #[test]
+    fn closed_sessions_reconnect_and_remap_views() {
+        let agent = agent_path();
+        let (sessions, id) = connected(&agent);
+        let view = sessions.create(ViewPanel::Browser, None).unwrap();
+        sessions
+            .update_view(&view.id, |view| view.session = Some(id.clone()))
+            .unwrap();
+        sessions.set_recovery(&id, true, 2).unwrap();
+        let marker = format!("{}.closed", agent.to_string_lossy());
+        std::fs::write(&marker, b"").unwrap();
+        let mut reconnecting = false;
+        for _ in 0..60 {
+            let status = sessions.status(Some(&id), None).unwrap();
+            if status["state"] == "reconnecting" {
+                reconnecting = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_file(&marker);
+        let mut recovered = None;
+        for _ in 0..600 {
+            let status = sessions.status(Some(&id), None).unwrap();
+            if status["state"] == "ready" && status.get("previous_session_id").is_some() {
+                recovered = Some(status);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(reconnecting);
+        let recovered = recovered.expect("recovery never completed");
+        let next = recovered["session_id"].as_str().unwrap().to_string();
+        assert_ne!(next, id);
+        assert_eq!(recovered["recovered_from"], id);
+        assert_eq!(
+            sessions.view(&view.id).unwrap().session.as_deref(),
+            Some(next.as_str())
+        );
         sessions.close();
         let _ = std::fs::remove_file(agent);
     }
