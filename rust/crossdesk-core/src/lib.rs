@@ -23,6 +23,7 @@ pub mod lan_identity;
 pub mod lan_identity_store;
 pub mod lan_mdns_wire;
 pub mod lan_password_store;
+pub mod lan_session;
 pub mod lan_signal;
 pub mod lan_transport_policy;
 pub mod legacy_display_input;
