@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crossdesk_wire::constants::{
     CONTROL_STREAM, KEYBOARD_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
 };
+use crossdesk_wire::display_stream_id::make_display_stream_id;
 use crossdesk_wire::remote_action::{
     valid_video_settings, HostInfo, Payload, PrivacyCommand, RemoteAction, VideoSettings,
 };
@@ -249,7 +250,10 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
             let Some(frame) = self.source.take_frame(display) else {
                 continue;
             };
-            if self.transport.send_video("video", &frame) {
+            if self
+                .transport
+                .send_video(&make_display_stream_id(display), &frame)
+            {
                 self.last_sent[display] = Some(now);
                 calls += 1;
             }
@@ -530,7 +534,8 @@ mod tests {
         host.controller_connected("peer");
         assert_eq!(host.tick(start), 2);
         assert_eq!(frames.lock().unwrap().len(), 2);
-        assert_eq!(frames.lock().unwrap()[0].0, "video");
+        assert_eq!(frames.lock().unwrap()[0].0, "Display1");
+        assert_eq!(frames.lock().unwrap()[1].0, "Display2");
         assert_eq!(frames.lock().unwrap()[1].1.display, 1);
         // Inside the frame interval nothing new is sent.
         assert_eq!(host.tick(start + Duration::from_millis(10)), 0);
