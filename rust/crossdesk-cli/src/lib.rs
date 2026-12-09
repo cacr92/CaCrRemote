@@ -6,4 +6,6 @@
 
 pub mod automation;
 #[cfg(unix)]
+pub mod bridge;
+#[cfg(unix)]
 pub mod terminal_io;

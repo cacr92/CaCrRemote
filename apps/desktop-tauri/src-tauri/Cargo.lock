@@ -541,6 +541,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "crossdesk-client"
+version = "0.1.0"
+dependencies = [
+ "crossdesk-controller",
+ "crossdesk-minirtc",
+]
+
+[[package]]
 name = "crossdesk-controller"
 version = "0.1.0"
 dependencies = [
@@ -572,6 +580,7 @@ dependencies = [
 name = "crossdesk-desktop"
 version = "1.7.9"
 dependencies = [
+ "crossdesk-client",
  "crossdesk-controller",
  "crossdesk-core",
  "crossdesk-minirtc",

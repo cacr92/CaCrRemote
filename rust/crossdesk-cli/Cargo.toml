@@ -6,6 +6,17 @@ rust-version = "1.80"
 license = "GPL-3.0-only"
 description = "CrossDesk CLI automation protocol, ported from apps/cli"
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "crossdesk-cli"
+path = "src/main.rs"
+
 [dependencies]
 serde_json = "1.0"
 libc = "0.2"
+crossdesk-controller = { path = "../crossdesk-controller" }
+crossdesk-terminal = { path = "../crossdesk-terminal" }
+crossdesk-client = { path = "../crossdesk-client" }
+crossdesk-minirtc = { path = "../crossdesk-minirtc" }

@@ -1,0 +1,231 @@
+//! One controller session backed by a real MiniRTC peer.
+//!
+//! `ControllerSession` is transport-agnostic; this crate installs the MiniRTC
+//! callbacks and the outgoing stream set that `libs/controller` creates in
+//! `Connect`. Both the desktop and the CLI use it, so the two cannot drift.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crossdesk_controller::controller_session::{
+    ConnectionStatus as SessionConnection, ControllerSession, NetStatus, SessionOptions,
+    SignalStatus as SessionSignal, Transport, TraversalMode as SessionTraversal,
+};
+use crossdesk_minirtc::{
+    ConnectionStatus, NetTrafficStats, Peer, PeerConfig, PeerEvents, SignalStatus, TraversalMode,
+    TurnMode, VideoCodec, VideoFrame,
+};
+
+const AUDIO_STREAM: &str = "control_audio";
+const DATA_STREAM: &str = "data";
+const MOUSE_STREAM: &str = "mouse";
+const KEYBOARD_STREAM: &str = "keyboard";
+const CONTROL_STREAM: &str = "control_data";
+const CLIPBOARD_STREAM: &str = "clipboard";
+const FILE_STREAM: &str = "file";
+const FILE_FEEDBACK_STREAM: &str = "file_feedback";
+
+/// Controller login identity and codec, as the C++ `ControllerSession::Parameters`.
+pub fn controller_peer_config(options: &SessionOptions) -> PeerConfig {
+    let mut config = PeerConfig {
+        signal_server: options.host.clone(),
+        signal_server_port: options.port,
+        user_id: "cli".to_string(),
+        log_path: options.log_directory.clone(),
+        hardware_acceleration: options.hardware_acceleration,
+        native_video_output: false,
+        enable_srtp: true,
+        turn_mode: TurnMode::AutoUdpTcp,
+        codec: VideoCodec::H264,
+        ..PeerConfig::default()
+    };
+    config.proxy = if options.network_proxy.is_empty() {
+        None
+    } else {
+        Some(crossdesk_minirtc::PeerProxy {
+            url: options.network_proxy.clone(),
+            username: options.proxy_username.clone(),
+            credential: options.proxy_credential.clone(),
+            signaling_only: false,
+        })
+    };
+    config
+}
+
+/// Creates the peer, registers the controller streams and joins `device`.
+pub fn connect(
+    session: &mut ControllerSession,
+    options: SessionOptions,
+    device: &str,
+    credential: &str,
+    peer_config: &PeerConfig,
+) -> Result<(), String> {
+    session.disconnect();
+    let callbacks = session.callbacks();
+    let peer = Peer::new(
+        peer_config,
+        Arc::new(PeerBridge {
+            callbacks: callbacks.clone(),
+        }),
+    )
+    .map_err(|error| error.to_string())?;
+    peer.add_audio_stream(AUDIO_STREAM);
+    peer.add_data_stream(DATA_STREAM, false);
+    for stream in [
+        MOUSE_STREAM,
+        KEYBOARD_STREAM,
+        CONTROL_STREAM,
+        CLIPBOARD_STREAM,
+        FILE_STREAM,
+        FILE_FEEDBACK_STREAM,
+    ] {
+        peer.add_data_stream(stream, true);
+    }
+    peer.init().map_err(|error| error.to_string())?;
+    session.connect(
+        options,
+        device.to_string(),
+        credential.to_string(),
+        Box::new(PeerTransport {
+            peer: Arc::new(Mutex::new(peer)),
+        }),
+    )
+}
+
+struct PeerBridge {
+    callbacks: crossdesk_controller::controller_session::SessionCallbacks,
+}
+
+impl PeerEvents for PeerBridge {
+    fn signal_status(&self, status: SignalStatus, peer_id: &str) {
+        let status = match status {
+            SignalStatus::Connecting => SessionSignal::Connecting,
+            SignalStatus::Connected => SessionSignal::Connected,
+            SignalStatus::Failed => SessionSignal::Failed,
+            SignalStatus::Closed => SessionSignal::Closed,
+            SignalStatus::Reconnecting => SessionSignal::Reconnecting,
+            SignalStatus::ServerClosed => SessionSignal::ServerClosed,
+            SignalStatus::TlsCertError => SessionSignal::TlsCertError,
+            SignalStatus::ServerRestarting => SessionSignal::ServerRestarting,
+        };
+        self.callbacks.signal(status, peer_id);
+    }
+
+    fn connection_status(&self, status: ConnectionStatus, _remote_id: &str) {
+        let status = match status {
+            ConnectionStatus::Connecting => SessionConnection::Connecting,
+            ConnectionStatus::Connected => SessionConnection::Connected,
+            ConnectionStatus::Gathering => SessionConnection::Gathering,
+            ConnectionStatus::Disconnected => SessionConnection::Disconnected,
+            ConnectionStatus::Failed => SessionConnection::Failed,
+            ConnectionStatus::Closed => SessionConnection::Closed,
+            ConnectionStatus::IncorrectPassword => SessionConnection::IncorrectPassword,
+            ConnectionStatus::NoSuchTransmissionId => SessionConnection::NoSuchTransmissionId,
+            ConnectionStatus::RemoteUnavailable => SessionConnection::RemoteUnavailable,
+            ConnectionStatus::ProxyRelayUnavailable => SessionConnection::ProxyRelayUnavailable,
+        };
+        self.callbacks.connection(status);
+    }
+
+    fn net_status(
+        &self,
+        _peer_id: &str,
+        mode: TraversalMode,
+        stats: &NetTrafficStats,
+        _remote_id: &str,
+    ) {
+        self.callbacks.network(
+            NetStatus {
+                video_inbound_bitrate: stats.video_inbound_bitrate,
+                total_inbound_bitrate: stats.total_inbound_bitrate,
+                total_outbound_bitrate: stats.total_outbound_bitrate,
+                rtt_ms: stats.rtt_ms,
+                srtp: stats.srtp_active,
+                video_decoder: stats.video_decoder.clone(),
+                local_endpoint: stats.local_endpoint.clone(),
+                remote_endpoint: stats.remote_endpoint.clone(),
+            },
+            match mode {
+                TraversalMode::Unknown => SessionTraversal::Unknown,
+                TraversalMode::P2p => SessionTraversal::Direct,
+                TraversalMode::Relay => SessionTraversal::Relay,
+            },
+        );
+    }
+
+    fn video_frame(&self, frame: &VideoFrame<'_>, _remote_id: &str, source_id: &str) {
+        self.callbacks
+            .video(frame.width, frame.height, frame.data, source_id);
+    }
+
+    fn audio(&self, data: &[u8], _remote_id: &str, source_id: &str) {
+        self.callbacks.audio(data, source_id);
+    }
+
+    fn data(&self, data: &[u8], _remote_id: &str, source_id: &str) {
+        self.callbacks.data(data, source_id);
+    }
+
+    fn encoded_video(&self, data: &[u8], source_id: &str) -> bool {
+        self.callbacks
+            .encoded_video(data, source_id, Instant::now())
+    }
+}
+
+struct PeerTransport {
+    peer: Arc<Mutex<Peer>>,
+}
+
+impl Transport for PeerTransport {
+    fn join(&self, transmission_id: &str) -> bool {
+        self.peer
+            .lock()
+            .map(|peer| peer.join(transmission_id))
+            .unwrap_or(false)
+    }
+
+    fn leave(&self, transmission_id: &str) {
+        if let Ok(peer) = self.peer.lock() {
+            peer.leave(transmission_id);
+        }
+    }
+
+    fn send(&self, stream: &str, payload: &[u8]) -> bool {
+        self.peer
+            .lock()
+            .map(|peer| peer.send_reliable(stream, payload))
+            .unwrap_or(false)
+    }
+
+    fn request_video_keyframe(&self, device: &str, stream: &str) {
+        if let Ok(peer) = self.peer.lock() {
+            peer.request_remote_video_key_frame(device, stream);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::controller_peer_config;
+    use crossdesk_controller::controller_session::SessionOptions;
+    use crossdesk_minirtc::{TurnMode, VideoCodec};
+
+    #[test]
+    fn the_controller_logs_in_as_cli_with_h264() {
+        let options = SessionOptions {
+            host: "signal.example".into(),
+            port: 9500,
+            log_directory: "/tmp/logs".into(),
+            ..SessionOptions::default()
+        };
+        let peer = controller_peer_config(&options);
+        assert_eq!(peer.signal_server, "signal.example");
+        assert_eq!(peer.signal_server_port, 9500);
+        assert_eq!(peer.user_id, "cli");
+        assert_eq!(peer.codec, VideoCodec::H264);
+        assert_eq!(peer.turn_mode, TurnMode::AutoUdpTcp);
+        assert!(peer.enable_srtp);
+        assert!(!peer.native_video_output);
+        assert!(peer.proxy.is_none());
+    }
+}
