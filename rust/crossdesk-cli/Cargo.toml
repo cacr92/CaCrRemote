@@ -20,3 +20,4 @@ crossdesk-controller = { path = "../crossdesk-controller" }
 crossdesk-terminal = { path = "../crossdesk-terminal" }
 crossdesk-client = { path = "../crossdesk-client" }
 crossdesk-minirtc = { path = "../crossdesk-minirtc" }
+tungstenite = "0.24"

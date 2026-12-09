@@ -10,4 +10,6 @@ pub mod bridge;
 #[cfg(unix)]
 pub mod terminal_io;
 #[cfg(unix)]
+pub mod video_server;
+#[cfg(unix)]
 pub mod view;
