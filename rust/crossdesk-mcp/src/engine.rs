@@ -255,6 +255,11 @@ impl Sessions {
         self.views.lock().unwrap().contains_key(id)
     }
 
+    /// Snapshot of every live view, for panels that keep their own references.
+    pub fn views_snapshot(&self) -> Vec<View> {
+        self.views.lock().unwrap().values().cloned().collect()
+    }
+
     pub fn describe(self: &Arc<Self>, view: &View) -> Map<String, Value> {
         describe(view, now_ms())
     }
