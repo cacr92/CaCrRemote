@@ -1,5 +1,7 @@
 # GUI 目录结构与职责说明
 
+> Rust + Tauri 重写版位于 [`apps/desktop-tauri`](../apps/desktop-tauri/README.md)，业务层与平台后端在 [`rust/`](../rust/MAP.md)。本文描述原始 C++/Slint 实现，作为迁移参考；平台后端迁移进度见 `rust/MAP.md`。
+
 本文说明 `apps/desktop/src/gui` 的目录结构、核心类型、依赖方向和代码归属。界面操作见 [桌面使用指南](USER_GUIDE.md)，连接协议见 [连接架构](connection-architecture.md)。
 
 ## 目录结构

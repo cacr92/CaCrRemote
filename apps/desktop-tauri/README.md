@@ -52,7 +52,18 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   information, captures each display with ScreenCaptureKit, paces frames onto
   the registered `DisplayN` streams and injects mouse/keyboard/text on macOS.
   State arrives as `host` events; `host_snapshot` returns it directly.
+- The host loop serves clipboard text/files, incoming file pushes, the remote
+  file browser (`FileBrowser`, including `capabilities`), announcements and
+  device presence, and requests the macOS screen lock after the last controller
+  leaves (`DisconnectLockPolicy` + `SACLockScreenImmediate`).
+- The window shows recent connections with previews and presence, a session
+  panel with display selection and a remote file browser, and an About page
+  that exports a bounded diagnostic ZIP.
+- Saving settings applies the macOS login item; the app starts hosting when an
+  identity exists and shows a tray icon (show, settings, quit), hiding the
+  window instead of exiting.
 
 Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows and
-Linux capture/input backends, the privacy overlay, tray, unlock and the recent
-device list still follow the platform units.
+Linux capture/input backends, the privacy overlay, microphone capture,
+conversation unlock and the platform installer still follow the platform
+units.

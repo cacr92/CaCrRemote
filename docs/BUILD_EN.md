@@ -15,6 +15,27 @@ The default configuration builds the desktop client. Use `--CROSSDESK_BUILD_DESK
 
 The HarmonyOS Slint desktop port compiles the shared desktop UI and application logic; see its [PC installation and permission guide (Chinese)](../apps/harmony/desktop-port/README.md) (API 26). The separate ArkUI phone / tablet project is documented in the [HarmonyOS guide (Chinese)](../apps/harmony/README.md). Use the respective scripts instead of reconfiguring the desktop root project.
 
+## Rust / Tauri desktop
+
+`apps/desktop-tauri` is the desktop client rewritten in Rust + Tauri 2; its business layer and platform backends live under `rust/`, with progress tracked in [`rust/MAP.md`](../rust/MAP.md). It links the same MiniRTC static library, so build that once:
+
+```bash
+cd deps/submodules/minirtc
+xmake config -P . -m release
+xmake build -P . minirtc
+cd -
+```
+
+Then build and run the desktop shell:
+
+```bash
+cd apps/desktop-tauri/src-tauri
+cargo build
+cargo run
+```
+
+Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the submodule or its `build/macosx/arm64/release` output lives elsewhere. Windows/Linux backends, the privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen and inject input.
+
 ## Windows
 
 Install Visual Studio 2022 with the **Desktop development with C++** workload, Windows SDK, and **C++ Clang Compiler for Windows** component, plus Xmake. Windows x64 builds use clang-cl for libyuv to enable SIMD conversion and scaling; the application still uses MSVC. In a developer PowerShell, run:

@@ -260,3 +260,26 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 **后果**：控制器不需要平台采集即可看到并控制远端；宿主共享本机屏幕
 仍需单元 8。键盘事件用浏览器 `keyCode` 映射到 0–255，与 C++ 平台
 键码表在非 US 布局下可能不完全一致。
+
+---
+
+## ADR-012 桌面外壳采用 Tauri 2 + 纯 Web 资源
+
+**状态**：已接受（2026-12-10）
+
+**背景**：Slint 与 C++ 应用外壳无法直接复用 Rust 业务层；迁移要求界面与
+功能保持不变，同时避免再引入 Node 构建链。
+
+**决策**：
+- `apps/desktop-tauri` 用 Tauri 2 承载纯 HTML/CSS/JS（`ui/`，无打包步骤），
+  窗口动作只通过 `#[tauri::command]` 调用 `crossdesk-core` /
+  `crossdesk-controller`；平台差异留在 `crossdesk-platform`。
+- 本地化仍以 `localization/catalog.json` 为唯一来源，编译期嵌入，
+  Rust 与 Web 侧共享键；新增文案只改 catalog 并运行生成脚本校验。
+- 文件浏览、诊断导出、登录项与断线锁屏以独立命令接入；需要系统对话框时
+  使用 `tauri-plugin-dialog` 的最小权限（`dialog:default`）。
+- 原始 C++/Slint 桌面端保留为迁移参考；Windows/Linux 后端完成前不删除，
+  以免丢失未迁移的平台行为。
+
+**后果**：桌面端不再依赖 Slint 运行库；WebView 的渲染、字体与系统主题
+需按平台实机验证。Tauri 安装包（bundle）尚未接入，打包随平台单元。

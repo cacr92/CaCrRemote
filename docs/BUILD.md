@@ -15,6 +15,27 @@
 
 鸿蒙 PC 的 Slint 移植直接编译桌面公共界面和业务代码，见 [鸿蒙 PC 安装与权限](../apps/harmony/desktop-port/README.md)（API 26）。独立 ArkUI 手机 / 平板工程见 [HarmonyOS 构建与安装](../apps/harmony/README.md)。请使用各自说明中的脚本，不要通过桌面根工程切换鸿蒙配置。
 
+## Rust / Tauri 桌面端
+
+`apps/desktop-tauri` 是用 Rust + Tauri 2 重写的桌面端，业务层与平台后端位于 `rust/`，迁移进度见 [`rust/MAP.md`](../rust/MAP.md)。它复用 MiniRTC 静态库，首次构建需先编译：
+
+```bash
+cd deps/submodules/minirtc
+xmake config -P . -m release
+xmake build -P . minirtc
+cd -
+```
+
+然后在桌面端目录构建并运行：
+
+```bash
+cd apps/desktop-tauri/src-tauri
+cargo build
+cargo run
+```
+
+当 MiniRTC 子模块或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。Windows/Linux 平台后端、隐私覆盖、麦克风采集与安装包打包仍在平台单元中，当前 macOS 被控端可采集屏幕并注入输入。
+
 ## Windows
 
 安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和“适用于 Windows 的 C++ Clang 编译器”组件，并安装 Xmake。Windows x64 的 libyuv 使用 clang-cl 编译，以启用 SIMD 图像转换和缩放；主程序仍使用 MSVC。在开发者 PowerShell 中执行：
