@@ -6,12 +6,23 @@ arrive with platform units 8 and 9.
 
 ## Run
 
+MiniRTC must be built once (its static library is linked into the shell):
+
+```sh
+cd deps/submodules/minirtc
+xmake config -P . -m release
+xmake build -P . minirtc
+cd -
+```
+
 ```sh
 cd apps/desktop-tauri/src-tauri
 cargo run
 ```
 
-The first build compiles the Tauri runtime. `tauri build` (via the Tauri CLI)
+Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the submodule or its
+`build/macosx/arm64/release` output lives elsewhere. The first build compiles
+the Tauri runtime. `tauri build` (via the Tauri CLI)
 is not wired yet; `bundle.active` is off until installers are packaged.
 
 ## Current surface

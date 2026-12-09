@@ -100,7 +100,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | --- | --- | --- | --- | --- |
 | 6a | `version_checker/update_checker.*`、`log/build_identity.h` | `update_checker.rs`、`build_identity.rs` | gated | 单测 7 项（新版本/相同版本、5/30/60 分钟退避、证书错误、非法版本、首次到期检查）；HTTP 获取随网络单元 |
 | 6b | `config_center/config_center.*`（INI、默认值、迁移、设置读写） | `ini.rs`、`config_center.rs` | gated | 单测 24 项 + INI 单测 5 项（迁移、语言映射、连接策略、JSON 设备表、原子保存） |
-| 6f | `config_center/proxy_settings.*`、`ExportSharedHostConfig`/`ApplySharedHostConfig` | 待定 | todo | 代理规范化与信号地址解析依赖 MiniRTC（单元 9）；凭据库随单元 8 |
+| 6f | `config_center/proxy_settings.*`、`ExportSharedHostConfig`/`ApplySharedHostConfig` | `crossdesk-minirtc`（代理/地址规范化、校验） | porting | 代理规范化与 `ValidProxySettings` 已通过 FFI 单测；共享主机配置与凭据存储随单元 8 |
 | 6e | `common/private_file.*`（0600 私有文件、原子替换、目录 0700） | `private_file.rs` | gated | 单测 4 项（往返/0600、拒绝 0644 与符号链接、64KiB 上限、目录 0700）；Windows ACL 随单元 8 |
 | 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9 |

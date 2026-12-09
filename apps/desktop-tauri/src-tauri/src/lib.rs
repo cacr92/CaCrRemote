@@ -14,6 +14,7 @@ use crossdesk_core::config_center::{
 };
 use crossdesk_core::identity_store;
 use crossdesk_core::rd_log;
+use crossdesk_minirtc::{normalize_network_proxy, normalize_signaling_proxy, valid_proxy_settings, ProxyKind};
 use crossdesk_core::trusted_devices::TrustedDevices;
 use crossdesk_core::{log_info, log_warn};
 use serde::{Deserialize, Serialize};
@@ -170,7 +171,37 @@ fn settings(state: tauri::State<'_, AppState>) -> Result<SettingsDto, String> {
 }
 
 #[tauri::command]
-fn save_settings(state: tauri::State<'_, AppState>, settings: SettingsDto) -> Result<(), String> {
+fn save_settings(
+    state: tauri::State<'_, AppState>,
+    mut settings: SettingsDto,
+) -> Result<(), String> {
+    let kind = match settings.proxy_mode {
+        0 => None,
+        1 | 2 => Some(ProxyKind::Full),
+        3 => Some(ProxyKind::SignalingOnly),
+        _ => return Err("Invalid proxy settings".into()),
+    };
+    if let Some(kind) = kind {
+        let normalize = match kind {
+            ProxyKind::Full => normalize_network_proxy,
+            ProxyKind::SignalingOnly => normalize_signaling_proxy,
+        };
+        settings.proxy_url =
+            normalize(&settings.proxy_url).ok_or("Invalid proxy address")?;
+        if !valid_proxy_settings(
+            kind.into(),
+            &settings.proxy_url,
+            &settings.proxy_username,
+            &settings.proxy_credential,
+        ) {
+            return Err("Invalid proxy settings".into());
+        }
+    } else if !settings.proxy_url.is_empty()
+        || !settings.proxy_username.is_empty()
+        || !settings.proxy_credential.is_empty()
+    {
+        return Err("Invalid proxy settings".into());
+    }
     let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
     settings.apply(&mut config)
 }
