@@ -51,3 +51,4 @@ pub mod unlock_exchange;
 pub mod update_checker;
 pub mod update_controller;
 pub mod updater;
+pub mod video_latency;

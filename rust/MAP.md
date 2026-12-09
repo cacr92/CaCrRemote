@@ -164,6 +164,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6ao | `thumbnail/thumbnail.cpp`（旧文件名记录、AES-128-CBC 单块口令解密、主机名与尾部解析） | `legacy_history.rs` | gated | 单测 4 项（单块解密与尾部 NUL/大写 hex、长度/非 hex/坏填充拒绝、Y/N 文件名与 `@` 主机名、空/超长/NUL 口令与错密钥拒绝）；旧记录导入与历史文件迁移随 8 |
 | 6ap | `common/desktop_automation.*`（快照协议、元素引用、30s 过期/8 份上限、UI 文本清洗） | `desktop_automation.rs` | gated | 单测 8 项（UTF-8 边界截断与控制字符、能力/启动/URL 校验、快照重建索引与变更后失效、owner 隔离、越界/secure/无处理器、tree 参数校验与 inspect、过期与淘汰、元素/字节上限）；平台 provider（Windows/UIA、macOS AX、Linux AT-SPI）随 8 |
 | 6aq | `thumbnail/thumbnail.cpp`（v4 历史记录结构、旧 v3 域凭据结构校验、记录序列化） | `history_record.rs` | gated | 单测 7 项（入站记录解析/回写、文件名与身份校验、LAN 原生端点与旧 device_id、云端 id、delete 标记约束、v3 域凭据结构、v4 DNS pin）；凭据库读写与缩略图文件随 8 |
+| 6ar | `gui/rendering/video_latency.h`（帧延迟样本、节奏桶、帧间隙、流水线阶段与窗口诊断） | `video_latency.rs` | gated | 单测 10 项（节奏桶边界与均值、呈现优先/估计回退与升级、非法捕获时间、1s/240 样本裁剪、按估计分槽的间隙与进行中间隙、阶段去重与提交等待、tick/wake 统计、乱序到达、重置尾部快照与 id 失效、主机时钟换算）；渲染器与主机时钟接入随 Tauri 单元 |
 
 ## 单元 4：`apps/cli` 拆分
 
