@@ -255,6 +255,11 @@ impl Sessions {
         self.views.lock().unwrap().contains_key(id)
     }
 
+    /// Drop a view the caller could not finish creating.
+    pub fn remove_view(&self, id: &str) {
+        self.views.lock().unwrap().remove(id);
+    }
+
     /// Snapshot of every live view, for panels that keep their own references.
     pub fn views_snapshot(&self) -> Vec<View> {
         self.views.lock().unwrap().values().cloned().collect()

@@ -90,7 +90,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 5j | `terminal.ts` 本地终端通道（Unix 域套接字 + JSON 行协议 + 描述符文件） | `terminal.rs` | gated | 单元 1 项 + 集成 1 项（socket 往返、帧校验、ready/connect） |
 | 5k | `terminal-view.ts`（交互式终端渲染，`crossdesk-mcp view`） | `terminal_view.rs` | gated | 单元 4 项（帧行/视口校验、按键、颜色深度）；TTY 交互需人工验证 |
 | 5l | `browser.ts`（HTTP 面板、配对、一次性启动器、setup IPC） | `browser.rs` | gated | 单元 4 项 + 集成 1 项（Host/Origin/CSRF 拒绝、配对 Cookie、状态动作）；Windows 命名管道待平台单元 |
-| 5m | `server.ts`（MCP 工具/资源注册）、`main.ts`（CLI：serve/setup/view） | 待定 | todo | 依赖 5l |
+| 5m | `server.ts`（MCP 工具/资源注册、JSON-RPC stdio）、`main.ts`（CLI：serve/setup/view） | `server.rs`、`main.rs`、`tool_text.rs` | gated | 单元 5 项 + CLI 冒烟（initialize/tools-list/call、apps 投影 42 工具） |
 
 ## 单元 4：`apps/cli` 拆分
 

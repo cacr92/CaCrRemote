@@ -535,7 +535,7 @@ fn write_out(text: &str) -> Result<(), Failure> {
 }
 
 #[cfg(unix)]
-fn ask(label: &str, hidden: bool) -> Result<Option<String>, Failure> {
+pub fn ask(label: &str, hidden: bool) -> Result<Option<String>, Failure> {
     write_out(label)?;
     let previous = set_echo(!hidden);
     let line = read_line();

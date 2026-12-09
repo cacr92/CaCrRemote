@@ -364,17 +364,28 @@ impl BrowserPanel {
 }
 
 fn read_viewer_html() -> Result<String, Failure> {
+    read_viewer("viewer-browser.html")
+}
+
+/// The MCP Apps resource document, same build output as the browser panel.
+pub fn viewer_apps_html() -> Result<String, Failure> {
+    read_viewer("viewer-apps.html")
+}
+
+fn read_viewer(file: &str) -> Result<String, Failure> {
     let mut candidates = Vec::new();
     if let Ok(path) = std::env::var("CROSSDESK_MCP_VIEWER") {
         candidates.push(PathBuf::from(path));
     }
     if let Ok(executable) = std::env::current_exe() {
         if let Some(directory) = executable.parent() {
-            candidates.push(directory.join("viewer-browser.html"));
+            candidates.push(directory.join(file));
         }
     }
     candidates.push(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/mcp/dist/viewer-browser.html"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../apps/mcp/dist")
+            .join(file),
     );
     for path in candidates {
         if let Ok(html) = std::fs::read_to_string(&path) {
