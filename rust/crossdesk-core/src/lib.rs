@@ -6,12 +6,15 @@
 pub mod announcement_inbox;
 pub mod build_identity;
 pub mod config_center;
+pub mod connection_auth;
 pub mod gui_state;
 pub mod identity_store;
 pub mod ini;
 pub mod preview_subscriptions;
+pub mod privacy;
 pub mod private_file;
 pub mod rd_log;
+pub mod received_video_stats;
 pub mod session_lifecycle;
 pub mod update_checker;
 pub mod updater;
