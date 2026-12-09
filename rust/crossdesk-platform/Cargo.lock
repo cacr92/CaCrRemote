@@ -93,6 +93,7 @@ dependencies = [
  "crossdesk-minirtc-sys",
  "crossdesk-wire",
  "dispatch2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",

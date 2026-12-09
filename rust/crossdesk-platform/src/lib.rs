@@ -11,9 +11,13 @@ pub mod macos_autostart;
 pub mod macos_capture;
 #[cfg(target_os = "macos")]
 pub mod macos_input;
+#[cfg(target_os = "macos")]
+pub mod macos_paths;
 pub mod macos_resolution;
 #[cfg(target_os = "macos")]
 pub mod macos_sck;
+#[cfg(target_os = "macos")]
+pub mod macos_system_info;
 pub mod nv12_scaler;
 pub mod sdr_color;
 pub mod video_resolution;
