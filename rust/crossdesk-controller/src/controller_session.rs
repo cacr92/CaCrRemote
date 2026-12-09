@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossdesk_wire::constants::{
-    is_video_frame_rate, AUDIO_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
-    WEB_CONTROL_STREAM,
+    is_video_frame_rate, AUDIO_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM,
+    FILE_STREAM, MAX_CLIPBOARD_BYTES, WEB_CONTROL_STREAM,
 };
 use crossdesk_wire::cursor::HostPlatform;
 use crossdesk_wire::display_stream_id::make_display_stream_id;
@@ -37,6 +37,8 @@ use crate::latest_frame::{DecodedFrame, FrameInput, LatestFrame};
 const MAX_REMOTE_RESULTS: usize = 512;
 /// Maximum queued callback events before the session fails.
 const MAX_EVENTS: usize = 64;
+/// Bounded native clipboard queue; one 4 MiB text is at most 256 chunks.
+const MAX_NATIVE_CLIPBOARD_PACKETS: usize = 256;
 /// Bounded audio queue (48 kHz mono s16le).
 const MAX_AUDIO_BYTES: usize = 96_000;
 /// Largest PCM callback payload.
@@ -97,6 +99,7 @@ enum Event {
     Signal(SignalStatus, String),
     Connection(ConnectionStatus),
     Clipboard(Vec<u8>),
+    NativeClipboard(Vec<u8>),
     Control(Vec<u8>),
     File(Vec<u8>, bool),
 }
@@ -237,6 +240,8 @@ impl SessionCallbacks {
             && data.len() <= web_clipboard::HEADER_BYTES + web_clipboard::CHUNK_BYTES
         {
             self.shared.enqueue(Event::Clipboard(data.to_vec()));
+        } else if stream == CLIPBOARD_STREAM && data.len() <= MAX_CLIPBOARD_BYTES {
+            self.shared.enqueue(Event::NativeClipboard(data.to_vec()));
         } else if (stream == CONTROL_STREAM || stream == WEB_CONTROL_STREAM) && data.len() <= 65_536
         {
             self.shared.enqueue(Event::Control(data.to_vec()));
@@ -335,6 +340,8 @@ pub struct ControllerSession {
     input_ack_transport: bool,
     clipboard_ready: bool,
     clipboard_assembler: web_clipboard::Assembler,
+    native_clipboard: VecDeque<Vec<u8>>,
+    clipboard_chunked: bool,
     files: Option<ControllerFiles>,
     preview_request: u32,
     preview_ack: u32,
@@ -403,6 +410,8 @@ impl ControllerSession {
             input_ack_transport: false,
             clipboard_ready: false,
             clipboard_assembler: web_clipboard::Assembler::default(),
+            native_clipboard: VecDeque::new(),
+            clipboard_chunked: false,
             files: None,
             preview_request: 0,
             preview_ack: 0,
@@ -473,6 +482,8 @@ impl ControllerSession {
         self.capability_request = 0;
         self.clipboard_ready = false;
         self.clipboard_assembler = web_clipboard::Assembler::default();
+        self.native_clipboard.clear();
+        self.clipboard_chunked = false;
         self.displays.clear();
         self.host_platform = HostPlatform::Unknown;
         self.preview_supported = false;
@@ -541,6 +552,13 @@ impl ControllerSession {
                 Event::Signal(status, peer_id) => self.handle_signal(status, &peer_id),
                 Event::Connection(status) => self.handle_connection(status),
                 Event::Clipboard(data) => self.handle_clipboard(&data),
+                Event::NativeClipboard(data) => {
+                    if self.connected()
+                        && self.native_clipboard.len() < MAX_NATIVE_CLIPBOARD_PACKETS
+                    {
+                        self.native_clipboard.push_back(data);
+                    }
+                }
                 Event::Control(data) => self.handle_control(&data),
                 Event::File(data, feedback) => {
                     if self.connected() {
@@ -634,9 +652,14 @@ impl ControllerSession {
             ConnectionStatus::Connected if !self.connected() => {
                 self.state = "connected";
                 self.shared.connected.store(true, Ordering::Relaxed);
-                let hello =
-                    make_host_information("CrossDesk CLI", &[], false, "", HostPlatform::Unknown)
-                        .to_json();
+                let mut hello =
+                    make_host_information("CrossDesk CLI", &[], false, "", HostPlatform::Unknown);
+                // The controller assembles chunked clipboard text, like the
+                // desktop viewer, so the host may exceed one legacy packet.
+                if let Payload::HostInformation(info) = &mut hello.payload {
+                    info.supports_chunked_clipboard_text = true;
+                }
+                let hello = hello.to_json();
                 self.send(CONTROL_STREAM, hello.as_bytes());
                 let mute = RemoteAction {
                     payload: Payload::AudioCapture(false),
@@ -767,6 +790,7 @@ impl ControllerSession {
         self.high_frame_rate = info.supports_high_frame_rate;
         self.bandwidth = info.supports_deskhub_bandwidth;
         self.text_supported = info.supports_text_input;
+        self.clipboard_chunked = info.supports_chunked_clipboard_text;
         if !self.select_display(self.options.display, false) {
             self.fail("display_not_available");
         } else {
@@ -822,6 +846,8 @@ impl ControllerSession {
 
     fn close_peers(&mut self) {
         self.files = None;
+        self.native_clipboard.clear();
+        self.clipboard_chunked = false;
         if let Ok(mut state) = self.shared.data.lock() {
             state.stopping = true;
             state.audio_enabled = false;
@@ -1215,6 +1241,24 @@ impl ControllerSession {
             return 0;
         }
         u64::from(id)
+    }
+
+    /// Drains native clipboard packets received on the legacy `clipboard`
+    /// stream; the owner thread reassembles them into text.
+    pub fn take_native_clipboard(&mut self) -> Vec<Vec<u8>> {
+        self.native_clipboard.drain(..).collect()
+    }
+
+    /// Sends one native clipboard packet to the host.
+    pub fn send_native_clipboard(&self, packet: &[u8]) -> bool {
+        !packet.is_empty()
+            && packet.len() <= MAX_CLIPBOARD_BYTES
+            && self.send(CLIPBOARD_STREAM, packet)
+    }
+
+    /// Whether the host announced chunked clipboard text support.
+    pub fn clipboard_chunked(&self) -> bool {
+        self.clipboard_chunked
     }
 
     pub fn files(&self, request: &Value) -> Result<Value, String> {
@@ -1807,6 +1851,101 @@ mod tests {
         harness.session.tick(Instant::now());
         let result = harness.session.take_remote_result(id).expect("text");
         assert_eq!(result["result"]["text"], "hello");
+    }
+
+    #[test]
+    fn native_clipboard_packets_are_bounded_and_drain() {
+        let mut harness = harness();
+        harness.connect();
+        harness.callbacks.data(b"hello", CLIPBOARD_STREAM);
+        harness.session.tick(Instant::now());
+        assert_eq!(
+            harness.session.take_native_clipboard(),
+            vec![b"hello".to_vec()]
+        );
+
+        // Oversized legacy packets are refused at the callback boundary.
+        let oversized = vec![b'x'; MAX_CLIPBOARD_BYTES + 1];
+        harness.callbacks.data(&oversized, CLIPBOARD_STREAM);
+        harness.session.tick(Instant::now());
+        assert!(harness.session.take_native_clipboard().is_empty());
+
+        // Web clipboard frames never reach the native queue.
+        let ready = web_clipboard::frame(web_clipboard::READY, 0, web_clipboard::VERSION, 0, &[]);
+        harness.callbacks.data(&ready, web_clipboard::STREAM);
+        harness.session.tick(Instant::now());
+        assert!(harness.session.take_native_clipboard().is_empty());
+
+        // The owner queue is bounded; excess chunks are dropped.
+        let packet = vec![b'x'; 16 * 1024];
+        for _ in 0..(MAX_NATIVE_CLIPBOARD_PACKETS / MAX_EVENTS + 1) {
+            for _ in 0..MAX_EVENTS {
+                harness.callbacks.data(&packet, CLIPBOARD_STREAM);
+            }
+            harness.session.tick(Instant::now());
+        }
+        assert_eq!(
+            harness.session.take_native_clipboard().len(),
+            MAX_NATIVE_CLIPBOARD_PACKETS
+        );
+    }
+
+    #[test]
+    fn native_clipboard_sends_on_the_legacy_stream() {
+        let mut harness = harness();
+        harness.connect();
+        assert!(harness.session.send_native_clipboard(b"hello"));
+        assert!(harness
+            .sent()
+            .iter()
+            .any(|(stream, payload)| stream == CLIPBOARD_STREAM && payload == "hello"));
+        assert!(!harness.session.send_native_clipboard(b""));
+        assert!(!harness
+            .session
+            .send_native_clipboard(&vec![b'x'; MAX_CLIPBOARD_BYTES + 1]));
+        harness.session.disconnect();
+        assert!(!harness.session.send_native_clipboard(b"after"));
+    }
+
+    #[test]
+    fn host_information_reports_chunked_clipboard_support() {
+        let mut harness = harness();
+        harness.connect();
+        assert!(!harness.session.clipboard_chunked());
+
+        let mut action = make_host_information(
+            "Host",
+            &[HostDisplay {
+                name: "Main".into(),
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            }],
+            false,
+            "1.0",
+            HostPlatform::MacOS,
+        );
+        if let Payload::HostInformation(info) = &mut action.payload {
+            info.supports_chunked_clipboard_text = true;
+        }
+        harness
+            .callbacks
+            .data(action.to_json().as_bytes(), CONTROL_STREAM);
+        harness.session.tick(Instant::now());
+        assert!(harness.session.clipboard_chunked());
+
+        // The controller announces the same capability in its own hello.
+        let (_, hello) = harness
+            .sent()
+            .into_iter()
+            .find(|(stream, _)| stream == CONTROL_STREAM)
+            .expect("hello");
+        let action = RemoteAction::from_json(&hello).expect("hello json");
+        let Payload::HostInformation(info) = action.payload else {
+            panic!("expected host information");
+        };
+        assert!(info.supports_chunked_clipboard_text);
     }
 
     #[test]
