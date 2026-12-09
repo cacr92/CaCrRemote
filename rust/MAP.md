@@ -104,7 +104,8 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 8b-2 | `screen_capturer_sck_impl.mm` 像素缓冲/错误分类 | `crossdesk-platform::macos_capture` | gated | 单测 4 项（SCStream 错误分类、带 stride 的 NV12 紧凑拷贝、全范围归一化、短缓冲/坏 stride 拒绝） |
 | 8b-3 | `screen_capturer_sck.cpp` / `screen_capturer_sck_impl.mm` SCStream 采集 | `crossdesk-platform::macos_sck` | gated | 屏幕枚举、按显示启动/停止、帧回调（NV12）、帧率更新、中断上报；单测 1 项（零帧率拒绝）；本机终端无屏幕录制权限，未实机采集 |
 | 8b-4 | `macos/input/{mouse,keyboard}/*`（CGEvent 注入） | `crossdesk-platform::macos_input` | gated | 单测 4 项（绝对坐标裁剪、连击链/距离/超时、104 键映射与修饰键 flags、Win VK→CGKeyCode 唯一性）；需辅助功能权限实机验证 |
-| 8b | macOS 隐私 / 托盘 / 解锁 | 待定 | todo | 需 macOS 平台环境 |
+| 8b-5 | `macos/autostart.mm`（LaunchAgent plist、标记迁移、原子写入） | `crossdesk-platform::macos_autostart` | gated | 单测 4 项（新 plist 字段、迁移不创建/不重复、保留 launchd 覆盖键、异 Label/坏 plist 不接管）；`_NSGetExecutablePath` 由 `current_exe` 替代 |
+| 8b | macOS 隐私 / 托盘 / 解锁 / 权限迁移 | 部分落地（8b-5 自启动） | porting | 隐私/托盘/解锁需 macOS 平台环境 |
 | 8e | `common/nv12_scaler.cpp`（I420 分离色度后缩放） | `crossdesk-platform::nv12_scaler` | gated | 单测 3 项（同尺寸恒等、双向缩放、非法几何/短缓冲拒绝）；与 C++ 参考实现 25 组随机输入 × 4 种滤波逐字节一致 |
 | 8c-1 | `capture_backend_policy.h`、`screen_capture_method.h`、`display_info.h`、`display_presence.h`、`display_label.h`、`hdr_tone_map_math.h`、`dxgi_capture_schedule.h`、`dxgi_cursor_state.h`、`secure_desktop_cursor_state.h`、`headless_recovery.h` | `crossdesk-platform::{windows_capture,hdr_tone_map}` | gated | 单测 17 项（后端顺序、显示存在性矩阵、合盖 GDI、目标身份、无头去抖/重试、光标修订、安全桌面 28 字节快照与 1.5s 失效、DXGI 节奏与超时、HDR 半精度解码/色调映射/短缓冲）
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |

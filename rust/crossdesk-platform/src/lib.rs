@@ -6,6 +6,8 @@
 pub mod captured_nv12_frame;
 pub mod hdr_tone_map;
 pub mod linux_cursor;
+#[cfg(target_os = "macos")]
+pub mod macos_autostart;
 pub mod macos_capture;
 #[cfg(target_os = "macos")]
 pub mod macos_input;
