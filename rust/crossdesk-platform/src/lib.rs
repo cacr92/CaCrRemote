@@ -4,5 +4,8 @@
 //! input backends follow (unit 8).
 
 pub mod captured_nv12_frame;
+pub mod hdr_tone_map;
+pub mod windows_capture;
 
 pub use captured_nv12_frame::{CapturedFrame, FramePool};
+pub use windows_capture::{DisplayInfo, DisplayPresence, ScreenCaptureMethod};
