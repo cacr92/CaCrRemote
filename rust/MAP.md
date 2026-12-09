@@ -159,7 +159,6 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6aj | `network/lan/lan_transport.cpp`（消息计数/字节预算、心跳、打开超时、通道与预认证准入） | `lan_channel_policy.rs` | gated | 单测 4 项（256 条/1MiB 预算、8s 打开与 15s 心跳超时、5s 空闲心跳、24 通道/64 事件/16 预认证准入）；套接字与 TLS 接线随平台传输单元 |
 | 6ak | `network/lan/lan_transport.cpp`（TLS 1.3 上下文、证书校验回调、指纹固定） | `lan_tls.rs` | gated | 单测 4 项（TLS1.3/无压缩/无私钥缓存上下文、坏证书/坏密钥拒绝、自签校验与指纹固定、客户端上下文构建）；WebSocket 握手与真实 TLS 流随传输接线 |
 | 6al | `gui/features/clipboard/clipboard_text_channels.h`（按对端的分片支持、连接代次、单包/分片发送、旧格式接收） | `clipboard_text_channels.rs` | gated | 单测 6 项（4MiB 上限、单包发送、分片需对端支持且协议 128KiB 上限、分片按序重组、NUL/超长包取消、代次变更丢弃半包、`forget` 使连接令牌失效） |
-| 6am | `gui/runtime/display_resolution_state.h`（请求 id/超时、状态回复校验、启动元数据一次性消费与 2s 兜底） | `display_resolution_state.rs` | gated | 单测 6 项（重复/不支持/已是当前模式拒绝、请求 id 回绕、accepted 回复产生新偏好、错配/未生效失败、10s 过期、启动元数据只收一次且超时可开始采集）；原生模式切换与恢复随平台单元 |
 
 ## 单元 4：`apps/cli` 拆分
 
