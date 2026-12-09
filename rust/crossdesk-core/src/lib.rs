@@ -21,6 +21,7 @@ pub mod lan_auth_limiter;
 pub mod lan_identity;
 pub mod lan_mdns_wire;
 pub mod lan_password_store;
+pub mod lan_signal;
 pub mod legacy_display_input;
 pub mod local_host_status;
 pub mod net_traffic_stats;
