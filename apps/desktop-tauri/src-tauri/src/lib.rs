@@ -262,6 +262,9 @@ fn save_settings(
     }
     state.host.set_clipboard_sync(settings.clipboard_sync);
     state.session.set_clipboard_sync(settings.clipboard_sync);
+    state
+        .host
+        .set_lock_on_disconnect(settings.lock_on_disconnect);
     Ok(())
 }
 

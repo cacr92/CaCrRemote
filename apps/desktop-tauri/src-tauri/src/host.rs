@@ -22,7 +22,7 @@ use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use crossdesk_core::controller_trust::{Action, ControllerTrust};
 use crossdesk_core::device_presence::build_device_presence_request;
-use crossdesk_core::gui_state::DevicePresenceCache;
+use crossdesk_core::gui_state::{DevicePresenceCache, DisconnectLockPolicy};
 use crossdesk_core::host_session::{
     DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
@@ -106,6 +106,7 @@ pub struct Host {
     inbox: Arc<Mutex<AnnouncementInbox>>,
     presence: Arc<Mutex<DevicePresenceCache>>,
     transfers: Arc<Transfers>,
+    lock_on_disconnect: Arc<AtomicBool>,
 }
 
 impl Host {
@@ -147,6 +148,8 @@ impl Host {
             return Err("No capturable display".into());
         }
         let fps = fps.clamp(1, 120);
+        self.lock_on_disconnect
+            .store(config.is_lock_on_disconnect(), Ordering::Relaxed);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
         let required = config.is_trusted_devices_only();
         let trust = ControllerTrust::new(
@@ -200,6 +203,7 @@ impl Host {
             Arc::clone(&self.inbox),
             Arc::clone(&self.presence),
             Arc::clone(&self.transfers),
+            Arc::clone(&self.lock_on_disconnect),
             trust,
             recent_directory.to_path_buf(),
         );
@@ -232,6 +236,11 @@ impl Host {
         if let Some(clipboard) = clipboard {
             clipboard.set_sync_enabled(enabled, Instant::now());
         }
+    }
+
+    /// Applies the lock-on-disconnect setting to a running host.
+    pub fn set_lock_on_disconnect(&self, enabled: bool) {
+        self.lock_on_disconnect.store(enabled, Ordering::Relaxed);
     }
 
     /// Current announcement inbox state for the window.
@@ -588,6 +597,7 @@ fn spawn(
     inbox: Arc<Mutex<AnnouncementInbox>>,
     presence: Arc<Mutex<DevicePresenceCache>>,
     transfers: Arc<Transfers>,
+    lock_on_disconnect: Arc<AtomicBool>,
     mut trust: ControllerTrust,
     recent_directory: PathBuf,
 ) {
@@ -678,6 +688,7 @@ fn spawn(
         let mut presence_requested = true;
         let mut last_presence_attempt: Option<Instant> = None;
         let mut next_presence_at = Instant::now();
+        let mut lock_request = DisconnectLockPolicy::default();
 
         let mut last_status = Instant::now();
         let mut transfers_version = transfers.version();
@@ -728,6 +739,7 @@ fn spawn(
                             // A trusted-only host admits on the proof, in tick.
                             if trust.begin(&controller, now) {
                                 host.controller_connected(&controller);
+                                lock_request.connected(&controller);
                             }
                         }
                         ConnectionStatus::Disconnected
@@ -739,7 +751,11 @@ fn spawn(
                             transfers.cancel(&controller);
                             sends.forget(&controller);
                             browser.disconnect(&controller);
-                            host.controller_disconnected(&controller, now)
+                            host.controller_disconnected(&controller, now);
+                            lock_request.disconnected(
+                                &controller,
+                                lock_on_disconnect.load(Ordering::Relaxed),
+                            );
                         }
                         _ => {}
                     },
@@ -799,6 +815,7 @@ fn spawn(
                         early_host_information,
                     } => {
                         host.controller_connected(&controller);
+                        lock_request.connected(&controller);
                         // The controller sent host information while the proof
                         // was in flight; process it now that the session exists.
                         if let Some((stream, data)) = early_host_information {
@@ -822,6 +839,8 @@ fn spawn(
                         sends.forget(&controller);
                         browser.disconnect(&controller);
                         host.controller_disconnected(&controller, now);
+                        lock_request
+                            .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
                             send_reliable(&slot, &controller, CONTROL_STREAM, message.as_bytes());
@@ -833,6 +852,9 @@ fn spawn(
                         disconnect_controller(&slot, &transmission_id, &controller);
                     }
                 }
+            }
+            if lock_request.take_request(lock_on_disconnect.load(Ordering::Relaxed)) {
+                request_screen_lock();
             }
             if let Some(command) = host.take_privacy_command() {
                 // Display-off privacy mode pauses capture; the overlay window
@@ -968,6 +990,15 @@ fn send_reliable(
         })
         .unwrap_or(false)
 }
+
+/// Locks the screen on platforms with a ported screen-lock backend.
+#[cfg(target_os = "macos")]
+fn request_screen_lock() {
+    let _ = crossdesk_platform::macos_screen_lock::lock_screen();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn request_screen_lock() {}
 
 fn disconnect_controller(
     slot: &Arc<Mutex<Option<Peer>>>,

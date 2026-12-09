@@ -23,6 +23,8 @@ pub mod macos_resolution;
 #[cfg(target_os = "macos")]
 pub mod macos_sck;
 #[cfg(target_os = "macos")]
+pub mod macos_screen_lock;
+#[cfg(target_os = "macos")]
 pub mod macos_system_info;
 pub mod nv12_scaler;
 pub mod sdr_color;
