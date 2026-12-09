@@ -10,6 +10,7 @@
 //! lands with the peer log hook.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,6 +32,7 @@ use serde_json::{json, Value};
 
 use crate::controller_files::ControllerFiles;
 use crate::encoded_video::{EncodedVideoFrame, EncodedVideoTap};
+use crate::file_transfer_core::{Options as TransferOptions, Session as TransferSession};
 use crate::latest_frame::{DecodedFrame, FrameInput, LatestFrame};
 
 /// Maximum pending automation results.
@@ -43,6 +45,8 @@ const MAX_NATIVE_CLIPBOARD_PACKETS: usize = 256;
 /// Signaling carries small JSON messages; announcements pages are the largest.
 const MAX_SIGNAL_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_SIGNAL_MESSAGES: usize = 64;
+/// Files a controller may queue for the host's receive directory.
+const MAX_PUSH_FILES: usize = 256;
 /// Bounded audio queue (48 kHz mono s16le).
 const MAX_AUDIO_BYTES: usize = 96_000;
 /// Largest PCM callback payload.
@@ -337,6 +341,15 @@ impl SessionCallbacks {
 }
 
 /// The controller side of one remote session.
+/// Progress of the controller's last outgoing file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FilePushProgress {
+    pub name: String,
+    /// 0..=0.99 while sending, 1.0 completed, -1.0 failed or cancelled.
+    pub percent: f64,
+    pub sending: bool,
+}
+
 pub struct ControllerSession {
     shared: Arc<Shared>,
     options: SessionOptions,
@@ -359,6 +372,9 @@ pub struct ControllerSession {
     signal_messages: VecDeque<Vec<u8>>,
     clipboard_chunked: bool,
     files: Option<ControllerFiles>,
+    push: Mutex<Option<Arc<TransferSession>>>,
+    push_queue: VecDeque<PathBuf>,
+    push_progress: Arc<Mutex<FilePushProgress>>,
     preview_request: u32,
     preview_ack: u32,
     control: bool,
@@ -431,6 +447,9 @@ impl ControllerSession {
             signal_messages: VecDeque::new(),
             clipboard_chunked: false,
             files: None,
+            push: Mutex::new(None),
+            push_queue: VecDeque::new(),
+            push_progress: Arc::new(Mutex::new(FilePushProgress::default())),
             preview_request: 0,
             preview_ack: 0,
             control: false,
@@ -588,7 +607,13 @@ impl ControllerSession {
                 Event::Control(data) => self.handle_control(&data),
                 Event::File(data, feedback) => {
                     if self.connected() {
-                        if let Some(files) = &self.files {
+                        if feedback {
+                            if let Ok(push) = self.push.lock() {
+                                if let Some(session) = push.as_ref() {
+                                    session.ack(&data, now);
+                                }
+                            }
+                        } else if let Some(files) = &self.files {
                             files.receive(&data, feedback);
                         }
                     }
@@ -615,6 +640,7 @@ impl ControllerSession {
         if let Some(files) = &self.files {
             files.tick();
         }
+        self.pump_push(now);
     }
 
     fn log(&mut self, message: &str) {
@@ -873,6 +899,12 @@ impl ControllerSession {
 
     fn close_peers(&mut self) {
         self.files = None;
+        if let Ok(mut push) = self.push.lock() {
+            if let Some(session) = push.take() {
+                session.cancel();
+            }
+        }
+        self.push_queue.clear();
         self.native_clipboard.clear();
         self.signal_messages.clear();
         self.clipboard_chunked = false;
@@ -1302,6 +1334,111 @@ impl ControllerSession {
             && self.send(CLIPBOARD_STREAM, packet)
     }
 
+    /// Queues local files for the host's receive directory; one is sent at a
+    /// time, like the desktop manager. Returns how many paths were accepted.
+    pub fn queue_files(&mut self, paths: &[PathBuf]) -> usize {
+        if !self.connected() {
+            return 0;
+        }
+        let mut accepted = 0;
+        for path in paths {
+            if self.push_queue.len() >= MAX_PUSH_FILES {
+                break;
+            }
+            let Ok(metadata) = std::fs::metadata(path) else {
+                continue;
+            };
+            if !metadata.is_file() || path.file_name().is_none() {
+                continue;
+            }
+            self.push_queue.push_back(path.clone());
+            accepted += 1;
+        }
+        accepted
+    }
+
+    /// Stops the outgoing file and drops everything still queued.
+    pub fn cancel_files(&mut self) {
+        self.push_queue.clear();
+        if let Ok(push) = self.push.lock() {
+            if let Some(session) = push.as_ref() {
+                session.cancel_send();
+            }
+        }
+    }
+
+    pub fn file_progress(&self) -> FilePushProgress {
+        self.push_progress
+            .lock()
+            .map(|progress| progress.clone())
+            .unwrap_or_default()
+    }
+
+    fn push_session(&self) -> Arc<TransferSession> {
+        let mut push = self
+            .push
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(session) = push.as_ref() {
+            return Arc::clone(session);
+        }
+        let shared = Arc::clone(&self.shared);
+        let progress = Arc::clone(&self.push_progress);
+        let session = Arc::new(TransferSession::new(
+            Some(Arc::new(
+                move |stream: &str, data: &[u8]| {
+                    if shared.send(stream, data) {
+                        0
+                    } else {
+                        -1
+                    }
+                },
+            )),
+            Some(Arc::new(
+                move |name: &[u8], value: f64, sending: bool, _path: &Path| {
+                    if let Ok(mut current) = progress.lock() {
+                        *current = FilePushProgress {
+                            name: String::from_utf8_lossy(name).into_owned(),
+                            percent: value,
+                            sending,
+                        };
+                    }
+                },
+            )),
+            None,
+            TransferOptions::default(),
+        ));
+        *push = Some(Arc::clone(&session));
+        session
+    }
+
+    fn pump_push(&mut self, now: Instant) {
+        let session = self
+            .push
+            .lock()
+            .ok()
+            .and_then(|push| push.as_ref().map(Arc::clone));
+        if let Some(session) = session.as_ref() {
+            session.pump(now);
+        }
+        if !self.connected() || self.push_queue.is_empty() {
+            return;
+        }
+        if session.is_some_and(|session| session.sending()) {
+            return;
+        }
+        let Some(path) = self.push_queue.pop_front() else {
+            // INFALLIBLE: the queue was checked above on this thread.
+            return;
+        };
+        let session = self.push_session();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        session.start(&path, name.as_bytes(), now);
+    }
+
     /// Whether the host announced chunked clipboard text support.
     pub fn clipboard_chunked(&self) -> bool {
         self.clipboard_chunked
@@ -1529,6 +1666,7 @@ mod tests {
     #[derive(Default)]
     struct Recorder {
         sent: Mutex<Vec<(String, String)>>,
+        packets: Mutex<Vec<(String, Vec<u8>)>>,
         joined: Mutex<Vec<String>>,
         keyframes: Mutex<Vec<(String, String)>>,
         signals: Mutex<Vec<String>>,
@@ -1547,6 +1685,10 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((stream.into(), String::from_utf8_lossy(payload).into()));
+            self.packets
+                .lock()
+                .unwrap()
+                .push((stream.into(), payload.to_vec()));
             true
         }
 
@@ -1605,6 +1747,10 @@ mod tests {
 
         fn sent(&self) -> Vec<(String, String)> {
             self.recorder.sent.lock().unwrap().clone()
+        }
+
+        fn packets(&self) -> Vec<(String, Vec<u8>)> {
+            self.recorder.packets.lock().unwrap().clone()
         }
 
         fn last_control(&self) -> Value {
@@ -2116,5 +2262,85 @@ mod tests {
                 .unwrap_err(),
             "preview out of range"
         );
+    }
+
+    #[test]
+    fn queue_files_requires_a_connection_and_regular_files() {
+        let root = std::env::temp_dir().join(format!("crossdesk-push-gate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp root");
+        let file = root.join("gate.bin");
+        std::fs::write(&file, b"x").expect("file");
+
+        let mut harness = harness();
+        assert_eq!(harness.session.queue_files(std::slice::from_ref(&file)), 0);
+        harness.connect();
+        assert_eq!(harness.session.queue_files(std::slice::from_ref(&root)), 0);
+        assert_eq!(harness.session.queue_files(&[]), 0);
+        assert_eq!(harness.session.queue_files(&[file]), 1);
+        // Nothing goes on the wire until the ticker pumps the queue.
+        assert!(!harness
+            .packets()
+            .iter()
+            .any(|(stream, _)| stream == FILE_STREAM));
+    }
+
+    #[test]
+    fn queued_files_reach_the_host_and_report_completion() {
+        use crossdesk_wire::file_transfer::{
+            decode_file_chunk, encode_file_transfer_ack, FileTransferAck, FILE_ACK_MAGIC,
+            FILE_FLAG_LAST,
+        };
+
+        let root = std::env::temp_dir().join(format!("crossdesk-push-send-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp root");
+        let path = root.join("push.bin");
+        let data = vec![9u8; 1000];
+        std::fs::write(&path, &data).expect("file");
+
+        let mut harness = harness();
+        harness.connect();
+        assert_eq!(harness.session.queue_files(&[path]), 1);
+        let mut now = Instant::now();
+        for _ in 0..20 {
+            harness.session.tick(now);
+            now += Duration::from_millis(10);
+            let last = harness
+                .packets()
+                .into_iter()
+                .rev()
+                .find(|(stream, _)| stream == FILE_STREAM);
+            let Some((_, packet)) = last else {
+                continue;
+            };
+            let view = decode_file_chunk(&packet).expect("chunk");
+            if view.header.flags & FILE_FLAG_LAST == 0 {
+                continue;
+            }
+            harness.callbacks.data(
+                &encode_file_transfer_ack(&FileTransferAck {
+                    magic: FILE_ACK_MAGIC,
+                    file_id: view.header.file_id,
+                    acked_offset: view.header.total_size,
+                    total_size: view.header.total_size,
+                    flags: 1,
+                }),
+                FILE_FEEDBACK_STREAM,
+            );
+            harness.session.tick(now);
+            break;
+        }
+        let progress = harness.session.file_progress();
+        assert_eq!(progress.name, "push.bin");
+        assert_eq!(progress.percent, 1.0);
+        let chunk = harness
+            .packets()
+            .into_iter()
+            .find(|(stream, _)| stream == FILE_STREAM)
+            .expect("file chunk");
+        let view = decode_file_chunk(&chunk.1).expect("chunk");
+        assert_eq!(view.header.total_size, data.len() as u64);
+        assert_eq!(view.payload, data.as_slice());
     }
 }

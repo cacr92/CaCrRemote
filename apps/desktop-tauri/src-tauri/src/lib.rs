@@ -333,6 +333,22 @@ fn session_snapshot(state: tauri::State<'_, AppState>) -> session::SessionSnapsh
     state.session.snapshot()
 }
 
+#[tauri::command]
+fn session_files(state: tauri::State<'_, AppState>, paths: Vec<String>) -> Result<u32, String> {
+    let paths: Vec<std::path::PathBuf> = paths.into_iter().map(Into::into).collect();
+    state.session.queue_files(&paths)
+}
+
+#[tauri::command]
+fn session_files_cancel(state: tauri::State<'_, AppState>) {
+    state.session.cancel_files();
+}
+
+#[tauri::command]
+fn session_file_progress(state: tauri::State<'_, AppState>) -> session::FilePushSnapshot {
+    state.session.file_progress()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecentConnectionDto {
@@ -698,6 +714,9 @@ pub fn run() {
             start_session,
             stop_session,
             session_snapshot,
+            session_files,
+            session_files_cancel,
+            session_file_progress,
             session_status,
             recent_connections,
             remove_recent_connection,

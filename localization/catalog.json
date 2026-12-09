@@ -16799,6 +16799,62 @@
       "pt-BR": "Nenhum arquivo recebido ainda",
       "tr": "Henüz alınan dosya yok",
       "he": "אין קבצים שהתקבלו עדיין"
+    },
+    "正在发送": {
+      "zh-Hans": "正在发送",
+      "en": "Sending",
+      "ru": "Отправка",
+      "zh-Hant": "傳送中",
+      "ja": "送信中",
+      "ko": "보내는 중",
+      "de": "Wird gesendet",
+      "fr": "Envoi en cours",
+      "es": "Enviando",
+      "pt-BR": "Enviando",
+      "tr": "Gönderiliyor",
+      "he": "שולח"
+    },
+    "已发送": {
+      "zh-Hans": "已发送",
+      "en": "Sent",
+      "ru": "Отправлено",
+      "zh-Hant": "已傳送",
+      "ja": "送信済み",
+      "ko": "보냄",
+      "de": "Gesendet",
+      "fr": "Envoyé",
+      "es": "Enviado",
+      "pt-BR": "Enviado",
+      "tr": "Gönderildi",
+      "he": "נשלח"
+    },
+    "发送失败": {
+      "zh-Hans": "发送失败",
+      "en": "Sending failed",
+      "ru": "Не удалось отправить",
+      "zh-Hant": "傳送失敗",
+      "ja": "送信に失敗しました",
+      "ko": "보내기 실패",
+      "de": "Senden fehlgeschlagen",
+      "fr": "Échec de l'envoi",
+      "es": "Error al enviar",
+      "pt-BR": "Falha ao enviar",
+      "tr": "Gönderme başarısız",
+      "he": "השליחה נכשלה"
+    },
+    "拖入文件即可发送到被控电脑的桌面": {
+      "zh-Hans": "拖入文件即可发送到被控电脑的桌面",
+      "en": "Drop files here to send them to the controlled computer's desktop",
+      "ru": "Перетащите файлы сюда, чтобы отправить их на рабочий стол управляемого компьютера",
+      "zh-Hant": "將檔案拖到此處即可傳送到被控電腦的桌面",
+      "ja": "ファイルをここにドロップすると、被控コンピューターのデスクトップに送信されます",
+      "ko": "파일을 여기로 끌어다 놓으면 제어 대상 컴퓨터의 바탕 화면으로 전송됩니다",
+      "de": "Dateien hier ablegen, um sie auf den Desktop des gesteuerten Computers zu senden",
+      "fr": "Déposez des fichiers ici pour les envoyer sur le bureau de l'ordinateur contrôlé",
+      "es": "Suelta archivos aquí para enviarlos al escritorio del equipo controlado",
+      "pt-BR": "Solte arquivos aqui para enviá-los à área de trabalho do computador controlado",
+      "tr": "Dosyaları denetlenen bilgisayarın masaüstüne göndermek için buraya bırakın",
+      "he": "גרור קבצים לכאן כדי לשלוח אותם לשולחן העבודה של המחשב הנשלט"
     }
   },
   "desktop": {

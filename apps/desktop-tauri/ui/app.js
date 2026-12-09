@@ -117,6 +117,47 @@
       snapshot.signal === "connected" || snapshot.signal === "connecting";
     $("#session-stop").disabled = snapshot.signal === "idle";
     $("#remote-screen").classList.toggle("is-live", snapshot.signal === "connected");
+    $("#file-send-hint").hidden = snapshot.signal !== "connected";
+  }
+
+  function renderFileSend(progress) {
+    const status = $("#file-send-status");
+    if (!progress || !progress.name || progress.status === "idle") {
+      status.hidden = true;
+      status.textContent = "";
+      return;
+    }
+    status.hidden = false;
+    if (progress.status === "completed") {
+      status.textContent = i18n.t("已发送") + " " + progress.name;
+    } else if (progress.status === "failed") {
+      status.textContent = i18n.t("发送失败") + " " + progress.name;
+    } else {
+      const percent = Math.max(0, Math.round(progress.percent * 100));
+      status.textContent =
+        i18n.t("正在发送") + " " + percent + "% " + progress.name;
+    }
+  }
+
+  async function sendDroppedFiles(event) {
+    const payload = (event && event.payload) || {};
+    const paths = Array.isArray(payload.paths) ? payload.paths : [];
+    if (!paths.length || !lastSnapshot || lastSnapshot.signal !== "connected") return;
+    if (payload.position) {
+      const scale = window.devicePixelRatio || 1;
+      const target = document.elementFromPoint(
+        payload.position.x / scale,
+        payload.position.y / scale
+      );
+      if (!target || target !== $("#remote-screen")) return;
+    }
+    try {
+      if (!(await invoke("session_files", { paths }))) {
+        toast(i18n.t("未连接"), true);
+      }
+    } catch (error) {
+      toast(String(error), true);
+    }
   }
 
   let frameChannel = null;
@@ -833,7 +874,7 @@
     try {
       i18n.load(await invoke("localization_catalog"));
       i18n.followSystem();
-      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot, transfersSnapshot] =
+      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot, transfersSnapshot, fileProgress] =
         await Promise.all([
           invoke("settings"),
           invoke("identity"),
@@ -843,6 +884,7 @@
           invoke("host_snapshot"),
           invoke("announcements"),
           invoke("file_transfers"),
+          invoke("session_file_progress"),
         ]);
       settings = loadedSettings;
       const languageIndex =
@@ -862,6 +904,7 @@
           : identity
       );
       renderSession(snapshot);
+      renderFileSend(fileProgress);
       renderHost(host);
       renderAnnouncements(announcementsSnapshot);
       renderFileTransfers(transfersSnapshot);
@@ -871,6 +914,8 @@
         await listen("announcements", (event) => renderAnnouncements(event.payload));
         await listen("presence", () => loadRecentConnections());
         await listen("file-transfer", (event) => renderFileTransfers(event.payload));
+        await listen("file-send", (event) => renderFileSend(event.payload));
+        await listen("tauri://drag-drop", sendDroppedFiles);
       }
       showBuild(info);
       await loadTrustedDevices();

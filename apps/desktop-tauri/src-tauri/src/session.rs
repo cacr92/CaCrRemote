@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossdesk_controller::controller_session::{ControllerSession, SessionOptions};
+use crossdesk_controller::controller_session::{
+    ControllerSession, FilePushProgress, SessionOptions,
+};
 use crossdesk_controller::frame_image::nv12_to_rgba;
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
@@ -45,6 +47,37 @@ pub struct SessionSnapshot {
     pub outbound_bitrate: u32,
     pub rtt_ms: f64,
     pub srtp: bool,
+}
+
+/// Progress of the file the viewer is sending to the controlled host.
+#[derive(Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilePushSnapshot {
+    pub name: String,
+    pub percent: f64,
+    pub sending: bool,
+    /// `idle`, `sending`, `completed` or `failed`.
+    pub status: String,
+}
+
+impl From<FilePushProgress> for FilePushSnapshot {
+    fn from(progress: FilePushProgress) -> Self {
+        let status = if progress.percent >= 1.0 {
+            "completed"
+        } else if progress.percent < 0.0 {
+            "failed"
+        } else if progress.sending {
+            "sending"
+        } else {
+            "idle"
+        };
+        Self {
+            name: progress.name,
+            percent: progress.percent,
+            sending: progress.sending,
+            status: status.into(),
+        }
+    }
 }
 
 /// The desktop owns at most one controller session.
@@ -288,6 +321,23 @@ impl Session {
             .unwrap_or(Value::Null)
     }
 
+    /// Queues local files for the controlled host's receive directory.
+    pub fn queue_files(&self, paths: &[PathBuf]) -> Result<u32, String> {
+        self.with(|session| session.queue_files(paths) as u32)
+    }
+
+    /// Stops the outgoing file and drops the queue.
+    pub fn cancel_files(&self) {
+        let _ = self.with(|session| session.cancel_files());
+    }
+
+    pub fn file_progress(&self) -> FilePushSnapshot {
+        self.inner
+            .lock()
+            .map(|session| session.file_progress().into())
+            .unwrap_or_default()
+    }
+
     pub fn with<T>(&self, action: impl FnOnce(&mut ControllerSession) -> T) -> Result<T, String> {
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
         Ok(action(&mut session))
@@ -315,6 +365,7 @@ fn spawn_ticker(
 ) {
     thread::spawn(move || {
         let mut last_status = Instant::now() - STATUS_INTERVAL;
+        let mut last_push = FilePushSnapshot::default();
         loop {
             if ticket.load(Ordering::Relaxed) != mine || !running.load(Ordering::Relaxed) {
                 break;
@@ -329,6 +380,7 @@ fn spawn_ticker(
                 connected,
                 control,
                 chunked,
+                file_progress,
                 audio_frames,
                 first_connection,
             ) = {
@@ -340,6 +392,7 @@ fn spawn_ticker(
                 let connected = session.connected();
                 let control = session.control_enabled();
                 let chunked = session.clipboard_chunked();
+                let file_progress: FilePushSnapshot = session.file_progress().into();
                 if connected && session.audio_enabled() != want_audio {
                     let _ = session.set_audio(want_audio);
                 }
@@ -385,6 +438,7 @@ fn spawn_ticker(
                     connected,
                     control,
                     chunked,
+                    file_progress,
                     audio_frames,
                     first_connection,
                 )
@@ -423,6 +477,10 @@ fn spawn_ticker(
             if changed {
                 last_status = now;
                 let _ = app.emit("session", &snapshot);
+                if file_progress != last_push {
+                    last_push = file_progress.clone();
+                    let _ = app.emit("file-send", &file_progress);
+                }
             }
             if snapshot.signal == "failed" || snapshot.signal == "closed" {
                 if snapshot.signal == "closed" {
