@@ -191,6 +191,7 @@ fn settings(state: tauri::State<'_, AppState>) -> Result<SettingsDto, String> {
 
 #[tauri::command]
 fn save_settings(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     mut settings: SettingsDto,
 ) -> Result<(), String> {
@@ -221,8 +222,16 @@ fn save_settings(
         return Err("Invalid proxy settings".into());
     }
     let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    let previous_ip_only = config.is_ip_direct_only();
     settings.apply(&mut config)?;
+    let ip_only = config.is_ip_direct_only();
     drop(config);
+    // Turning on IP-only mode stops the ID-signaling host and controller,
+    // like `StopIdConnections` in the C++ client.
+    if ip_only && !previous_ip_only {
+        state.host.stop();
+        state.session.stop(&app);
+    }
     state.host.set_clipboard_sync(settings.clipboard_sync);
     state.session.set_clipboard_sync(settings.clipboard_sync);
     Ok(())
@@ -319,6 +328,9 @@ fn start_session(
         return Err("Enter a remote device ID".into());
     }
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    if config.is_ip_direct_only() {
+        return Err("IP direct mode does not use ID connections".into());
+    }
     let history_directory = state.paths.cache_dir.join("thumbnails");
     let self_hosted = config.is_self_hosted();
     let active = state
@@ -515,6 +527,9 @@ fn start_hosting(
     fps: u32,
 ) -> Result<host::HostSnapshot, String> {
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    if config.is_ip_direct_only() {
+        return Err("IP direct mode does not use ID signaling".into());
+    }
     let self_hosted = config.is_self_hosted();
     let identity = {
         let cache = state.identity.lock().map_err(|_| "Identity unavailable")?;
