@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CrossDesk</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="titlebar">
+      <div class="brand">
+        <span class="logo">CD</span>
+        <span class="product">CrossDesk</span>
+        <span id="version" class="version"></span>
+      </div>
+      <nav class="tabs">
+        <button class="tab is-active" data-view="connect" data-i18n="设备">设备</button>
+        <button class="tab" data-view="settings" data-i18n="设置">设置</button>
+        <button class="tab" data-view="about" data-i18n="关于">关于</button>
+      </nav>
+      <select id="language" class="language" aria-label="Language"></select>
+    </header>
+
+    <main>
+      <section id="view-connect" class="view is-active">
+        <article class="panel identity">
+          <div class="panel-heading">
+            <h2 data-i18n="设备 ID">设备 ID</h2>
+            <span id="connection-mode" class="badge"></span>
+          </div>
+          <div class="device-id-row">
+            <code id="device-id">—</code>
+            <button id="copy-id" class="ghost" data-i18n="复制 IP 和端口">复制 IP 和端口</button>
+          </div>
+          <p class="muted" data-i18n="9 位设备 ID">9 位设备 ID</p>
+          <dl class="facts">
+            <div><dt data-i18n="服务器地址">服务器地址</dt><dd id="signal-host">—</dd></div>
+            <div><dt data-i18n="信令服务端口">信令服务端口</dt><dd id="signal-port">—</dd></div>
+            <div><dt data-i18n="本机 IP / 端口">本机 IP / 端口</dt><dd id="local-endpoint">—</dd></div>
+          </dl>
+        </article>
+
+        <article class="panel devices">
+          <div class="panel-heading">
+            <h2 data-i18n="设备">设备</h2>
+            <span id="device-count" class="muted"></span>
+          </div>
+          <div class="empty">
+            <p data-i18n="连接过的设备会显示在这里，方便下次快速访问。">连接过的设备会显示在这里，方便下次快速访问。</p>
+            <p class="muted" data-i18n="成功连接后，这里会显示最近的远程设备。">成功连接后，这里会显示最近的远程设备。</p>
+          </div>
+        </article>
+      </section>
+
+      <section id="view-settings" class="view">
+        <form id="settings-form" class="settings-grid" autocomplete="off">
+          <article class="panel">
+            <h2 data-i18n="连接模式">连接模式</h2>
+            <label class="row">
+              <span data-i18n="ID 连接">ID 连接</span>
+              <input type="radio" name="connection-mode" value="id" />
+            </label>
+            <label class="row">
+              <span data-i18n="IP 连接">IP 连接</span>
+              <input type="radio" name="connection-mode" value="ip" />
+            </label>
+            <label class="row">
+              <span data-i18n="启用 IP 连接">启用 IP 连接</span>
+              <input type="checkbox" id="enable-ip" />
+            </label>
+            <label class="row">
+              <span data-i18n="仅 IP 直连模式下不能通过 ID 连接。">仅 IP 直连模式下不能通过 ID 连接。</span>
+              <input type="checkbox" id="ip-only" />
+            </label>
+            <label class="field">
+              <span data-i18n="服务器地址">服务器地址</span>
+              <input id="signal-host-input" type="text" readonly />
+            </label>
+            <label class="field">
+              <span data-i18n="信令服务端口">信令服务端口</span>
+              <input id="signal-port-input" type="number" min="1" max="65535" />
+            </label>
+            <label class="row">
+              <span data-i18n="自托管">自托管</span>
+              <input type="checkbox" id="self-hosted" />
+            </label>
+          </article>
+
+          <article class="panel">
+            <h2 data-i18n="画面设置">画面设置</h2>
+            <label class="field">
+              <span data-i18n="视频编码格式">视频编码格式</span>
+              <select id="video-format">
+                <option value="0">H.264</option>
+                <option value="1">H.265</option>
+                <option value="2">AV1</option>
+              </select>
+            </label>
+          </article>
+
+          <article class="panel">
+            <h2 data-i18n="网络代理">网络代理</h2>
+            <label class="field">
+              <span data-i18n="网络代理">网络代理</span>
+              <select id="proxy-mode">
+                <option value="0" data-i18n="不使用代理">不使用代理</option>
+                <option value="1" data-i18n="使用系统固定代理">使用系统固定代理</option>
+                <option value="2" data-i18n="手动设置">手动设置</option>
+                <option value="3" data-i18n="仅用于 ID（旧设置）">仅用于 ID（旧设置）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="代理地址">代理地址</span>
+              <input id="proxy-url" type="text" placeholder="proxy.example:8080" />
+            </label>
+            <label class="field">
+              <span data-i18n="代理用户名（可选）">代理用户名（可选）</span>
+              <input id="proxy-username" type="text" />
+            </label>
+            <label class="field">
+              <span data-i18n="代理密码">代理密码</span>
+              <input id="proxy-credential" type="password" />
+            </label>
+          </article>
+
+          <article class="panel">
+            <h2 data-i18n="隐私">隐私</h2>
+            <label class="row">
+              <span data-i18n="被连接时开启隐私屏">被连接时开启隐私屏</span>
+              <input type="checkbox" id="privacy-screen" />
+            </label>
+            <label class="row">
+              <span data-i18n="允许被控时解锁隐私屏">允许被控时解锁隐私屏</span>
+              <input type="checkbox" id="privacy-unlock" />
+            </label>
+            <label class="row">
+              <span data-i18n="连接断开后锁屏">连接断开后锁屏</span>
+              <input type="checkbox" id="lock-on-disconnect" />
+            </label>
+            <label class="row">
+              <span data-i18n="仅允许可信设备控制">仅允许可信设备控制</span>
+              <input type="checkbox" id="trusted-only" />
+            </label>
+            <label class="row">
+              <span data-i18n="保存远程画面预览">保存远程画面预览</span>
+              <input type="checkbox" id="save-previews" />
+            </label>
+          </article>
+
+          <article class="panel">
+            <h2 data-i18n="输入">输入</h2>
+            <label class="row">
+              <span data-i18n="使用远程光标">使用远程光标</span>
+              <input type="checkbox" id="remote-cursor" />
+            </label>
+            <label class="row">
+              <span data-i18n="剪贴板同步">剪贴板同步</span>
+              <input type="checkbox" id="clipboard-sync" />
+            </label>
+            <label class="row">
+              <span data-i18n="控制窗口最小化时暂停接收视频，降低本机解码资源占用。">控制窗口最小化时暂停接收视频，降低本机解码资源占用。</span>
+              <input type="checkbox" id="pause-minimized" />
+            </label>
+          </article>
+
+          <article class="panel">
+            <h2 data-i18n="系统">系统</h2>
+            <label class="row">
+              <span data-i18n="设置开机自启动">设置开机自启动</span>
+              <input type="checkbox" id="autostart" />
+            </label>
+            <label class="row">
+              <span data-i18n="启用守护进程">启用守护进程</span>
+              <input type="checkbox" id="daemon" />
+            </label>
+          </article>
+
+          <div class="save-bar">
+            <span id="save-status" class="muted"></span>
+            <button id="save" class="primary" type="submit" data-i18n="保存">保存</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="view-about" class="view">
+        <article class="panel about">
+          <h2 data-i18n="关于 CrossDesk">关于 CrossDesk</h2>
+          <dl class="facts">
+            <div><dt data-i18n="版本">版本</dt><dd id="about-version">—</dd></div>
+            <div><dt data-i18n="源码版本">源码版本</dt><dd id="about-revision">—</dd></div>
+            <div><dt>MiniRTC</dt><dd id="about-minirtc">—</dd></div>
+          </dl>
+          <p class="muted">© 2026 JUNKUN DI. GPL-3.0</p>
+        </article>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="i18n.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

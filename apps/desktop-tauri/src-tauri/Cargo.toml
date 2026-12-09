@@ -1,0 +1,17 @@
+[package]
+name = "crossdesk-desktop"
+version = "1.7.9"
+edition = "2021"
+rust-version = "1.90"
+license = "GPL-3.0-only"
+description = "CrossDesk desktop client (Tauri)"
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crossdesk-core = { path = "../../../rust/crossdesk-core" }
+crossdesk-wire = { path = "../../../rust/crossdesk-wire" }

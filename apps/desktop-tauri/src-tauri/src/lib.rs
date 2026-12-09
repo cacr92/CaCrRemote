@@ -1,0 +1,375 @@
+//! CrossDesk desktop client on Tauri 2.
+//!
+//! The web UI talks to the ported business layer in `crossdesk-core`; platform
+//! capture/input and the MiniRTC session land in their own units and are not
+//! wired into this shell yet.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use crossdesk_core::build_identity::build_identity;
+use crossdesk_core::config_center::{
+    ConfigCenter, ConnectionMode, Language, LoadMode, ProxyMode, ProxySettings,
+    VIDEO_ENCODE_FORMATS,
+};
+use crossdesk_core::identity_store;
+use crossdesk_core::rd_log;
+use crossdesk_core::{log_info, log_warn};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const APP_NAME: &str = "CrossDesk";
+const LANGUAGES: &str = include_str!("../../../../localization/catalog.json");
+
+struct Paths {
+    config_dir: PathBuf,
+    cache_dir: PathBuf,
+    log_dir: PathBuf,
+}
+
+struct AppState {
+    config: Mutex<ConfigCenter>,
+    paths: Paths,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsDto {
+    language_setting: i64,
+    direct_ip_mode: bool,
+    enable_ip_direct: bool,
+    ip_direct_only: bool,
+    video_encode_format: usize,
+    direct_start_bitrate_bps: i32,
+    relay_start_bitrate_bps: i32,
+    desktop_realtime_rate_control: bool,
+    proxy_mode: i32,
+    proxy_url: String,
+    proxy_username: String,
+    proxy_credential: String,
+    signal_server_host: String,
+    signal_server_port: i32,
+    self_hosted: bool,
+    autostart: bool,
+    daemon: bool,
+    privacy_screen: bool,
+    privacy_local_unlock: bool,
+    lock_on_disconnect: bool,
+    trusted_devices_only: bool,
+    save_remote_previews: bool,
+    pause_video_when_minimized: bool,
+    use_remote_cursor: bool,
+    clipboard_sync: bool,
+}
+
+impl SettingsDto {
+    fn load(config: &ConfigCenter) -> Self {
+        let proxy = config.proxy_settings();
+        Self {
+            language_setting: config.language().setting_value(),
+            direct_ip_mode: config.connection_mode() == ConnectionMode::DirectIp,
+            enable_ip_direct: config.is_ip_direct_enabled(),
+            ip_direct_only: config.is_ip_direct_only(),
+            video_encode_format: config.video_encode_format_index(),
+            direct_start_bitrate_bps: config.direct_start_bitrate_bps(),
+            relay_start_bitrate_bps: config.relay_start_bitrate_bps(),
+            desktop_realtime_rate_control: config.is_desktop_realtime_rate_control_enabled(),
+            proxy_mode: proxy_mode_value(proxy.mode),
+            proxy_url: proxy.url.clone(),
+            proxy_username: proxy.username.clone(),
+            proxy_credential: proxy.credential.clone(),
+            signal_server_host: if config.signal_server_host().is_empty() {
+                config.default_server_host().to_string()
+            } else {
+                config.signal_server_host().to_string()
+            },
+            signal_server_port: config.signal_server_port(),
+            self_hosted: config.is_self_hosted(),
+            autostart: config.is_autostart_enabled(),
+            daemon: config.is_daemon_enabled(),
+            privacy_screen: config.is_privacy_screen_enabled(),
+            privacy_local_unlock: config.is_privacy_local_unlock_allowed(),
+            lock_on_disconnect: config.is_lock_on_disconnect(),
+            trusted_devices_only: config.is_trusted_devices_only(),
+            save_remote_previews: config.is_save_remote_previews(),
+            pause_video_when_minimized: config.is_pause_video_when_minimized(),
+            use_remote_cursor: config.use_remote_cursor(),
+            clipboard_sync: config.is_clipboard_sync_enabled(),
+        }
+    }
+
+    fn apply(&self, config: &mut ConfigCenter) -> Result<(), String> {
+        config.set_language(Language::from_setting(self.language_setting));
+        config.set_connection_mode(if self.direct_ip_mode {
+            ConnectionMode::DirectIp
+        } else {
+            ConnectionMode::DeviceId
+        });
+        config.set_network_access(self.enable_ip_direct, self.ip_direct_only);
+        if let Some(format) = VIDEO_ENCODE_FORMATS.get(self.video_encode_format) {
+            config.set_video_encode_format(*format);
+        }
+        config.set_desktop_realtime_rate_control(self.desktop_realtime_rate_control);
+        config.set_proxy_settings(ProxySettings {
+            mode: proxy_mode_from_value(self.proxy_mode),
+            url: self.proxy_url.clone(),
+            username: self.proxy_username.clone(),
+            credential: self.proxy_credential.clone(),
+        });
+        if self.signal_server_port > 0 {
+            config.set_server_port(self.signal_server_port);
+        }
+        config.set_self_hosted(self.self_hosted);
+        config.set_autostart(self.autostart);
+        config.set_daemon(self.daemon);
+        config.set_privacy_screen(self.privacy_screen);
+        config.set_privacy_local_unlock(self.privacy_local_unlock);
+        config.set_lock_on_disconnect(self.lock_on_disconnect);
+        config.set_trusted_devices_only(self.trusted_devices_only);
+        config.set_save_remote_previews(self.save_remote_previews);
+        config.set_pause_video_when_minimized(self.pause_video_when_minimized);
+        config.set_use_remote_cursor(self.use_remote_cursor);
+        config.set_clipboard_sync_enabled(self.clipboard_sync);
+        config.save().map_err(|error| error.to_string())
+    }
+}
+
+fn proxy_mode_value(mode: ProxyMode) -> i32 {
+    match mode {
+        ProxyMode::Off | ProxyMode::Invalid => 0,
+        ProxyMode::System => 1,
+        ProxyMode::Manual => 2,
+        ProxyMode::SignalingOnly => 3,
+    }
+}
+
+fn proxy_mode_from_value(value: i32) -> ProxyMode {
+    match value {
+        1 => ProxyMode::System,
+        2 => ProxyMode::Manual,
+        3 => ProxyMode::SignalingOnly,
+        _ => ProxyMode::Off,
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuildInfo {
+    version: &'static str,
+    crossdesk_revision: &'static str,
+    crossdesk_state: &'static str,
+    minirtc_revision: &'static str,
+    minirtc_state: &'static str,
+}
+
+#[tauri::command]
+fn settings(state: tauri::State<'_, AppState>) -> Result<SettingsDto, String> {
+    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    Ok(SettingsDto::load(&config))
+}
+
+#[tauri::command]
+fn save_settings(state: tauri::State<'_, AppState>, settings: SettingsDto) -> Result<(), String> {
+    let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    settings.apply(&mut config)
+}
+
+#[tauri::command]
+fn localization_catalog() -> &'static str {
+    LANGUAGES
+}
+
+#[tauri::command]
+fn identity(state: tauri::State<'_, AppState>) -> Result<Option<Value>, String> {
+    identity_store::read(&state.paths.config_dir.join("trusted-devices"))
+}
+
+#[tauri::command]
+fn build_info() -> BuildInfo {
+    let identity = build_identity();
+    BuildInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        crossdesk_revision: identity.crossdesk_revision,
+        crossdesk_state: identity.crossdesk_state,
+        minirtc_revision: identity.minirtc_revision,
+        minirtc_state: identity.minirtc_state,
+    }
+}
+
+fn environment_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn resolve_paths() -> Paths {
+    let home = environment_path("HOME")
+        .or_else(|| environment_path("USERPROFILE"))
+        .unwrap_or_default();
+    #[cfg(target_os = "windows")]
+    {
+        let roaming = environment_path("APPDATA")
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+            .join(APP_NAME);
+        let local = environment_path("LOCALAPPDATA")
+            .unwrap_or_else(|| home.join("AppData").join("Local"))
+            .join(APP_NAME);
+        Paths {
+            config_dir: roaming,
+            cache_dir: local.join("cache"),
+            log_dir: local.join("logs"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let config_root =
+            environment_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let cache_root = environment_path("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
+        Paths {
+            config_dir: config_root.join(APP_NAME),
+            cache_dir: cache_root.join(APP_NAME),
+            log_dir: home.join("Library").join("Logs").join(APP_NAME),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let config_root =
+            environment_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let cache_root = environment_path("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
+        let cache_dir = cache_root.join(APP_NAME);
+        Paths {
+            config_dir: config_root.join(APP_NAME),
+            cache_dir: cache_dir.clone(),
+            log_dir: cache_dir.join("logs"),
+        }
+    }
+}
+
+fn initialize() -> AppState {
+    let paths = resolve_paths();
+    let _ = std::fs::create_dir_all(&paths.config_dir);
+    let _ = std::fs::create_dir_all(&paths.cache_dir);
+    let _ = std::fs::create_dir_all(&paths.log_dir);
+    rd_log::init_logger(&paths.log_dir, "crossdesk");
+    let (config, error) =
+        ConfigCenter::open(paths.cache_dir.join("config.ini"), LoadMode::RepairFile);
+    if let Some(error) = error {
+        log_warn!("Could not load config.ini: {error:?}");
+    }
+    log_info!("CrossDesk desktop (Tauri) starting");
+    AppState {
+        config: Mutex::new(config),
+        paths,
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let state = initialize();
+    tauri::Builder::default()
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            settings,
+            save_settings,
+            localization_catalog,
+            identity,
+            build_info
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the CrossDesk desktop app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{proxy_mode_from_value, proxy_mode_value, SettingsDto};
+    use crossdesk_core::config_center::{LoadMode, ProxyMode, ProxySettings};
+
+    #[test]
+    fn proxy_modes_round_trip_through_the_ui_value() {
+        for mode in [
+            ProxyMode::Off,
+            ProxyMode::System,
+            ProxyMode::Manual,
+            ProxyMode::SignalingOnly,
+        ] {
+            assert_eq!(proxy_mode_from_value(proxy_mode_value(mode)), mode);
+        }
+        assert_eq!(proxy_mode_from_value(99), ProxyMode::Off);
+    }
+
+    #[test]
+    fn saved_settings_reload_with_the_same_values() {
+        let directory = std::env::temp_dir().join(format!(
+            "crossdesk-desktop-roundtrip-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("config.ini");
+        let mut config =
+            crossdesk_core::config_center::ConfigCenter::open(&path, LoadMode::RepairFile).0;
+        let mut settings = SettingsDto::load(&config);
+        settings.direct_ip_mode = true;
+        settings.enable_ip_direct = true;
+        settings.ip_direct_only = true;
+        settings.video_encode_format = 2;
+        settings.proxy_mode = 2;
+        settings.proxy_url = "http://127.0.0.1:3128".into();
+        settings.signal_server_port = 9500;
+        settings.privacy_screen = true;
+        settings.trusted_devices_only = true;
+        settings.clipboard_sync = true;
+        settings.language_setting = 11;
+        settings.apply(&mut config).unwrap();
+
+        let mut reloaded =
+            crossdesk_core::config_center::ConfigCenter::open(&path, LoadMode::RepairFile).0;
+        let loaded = SettingsDto::load(&reloaded);
+        assert!(loaded.direct_ip_mode);
+        assert!(loaded.ip_direct_only);
+        assert_eq!(loaded.video_encode_format, 2);
+        assert_eq!(loaded.proxy_mode, 2);
+        assert_eq!(loaded.proxy_url, "http://127.0.0.1:3128");
+        assert_eq!(loaded.signal_server_port, 9500);
+        assert!(loaded.privacy_screen);
+        assert!(loaded.trusted_devices_only);
+        assert!(loaded.clipboard_sync);
+        assert_eq!(loaded.language_setting, 11);
+        // The second open is writable, not a read-only fallback.
+        assert!(reloaded.set_language(crossdesk_core::config_center::Language::English));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn settings_dto_reads_the_ported_configuration() {
+        let directory = std::env::temp_dir().join(format!(
+            "crossdesk-desktop-settings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut config = crossdesk_core::config_center::ConfigCenter::open(
+            directory.join("config.ini"),
+            crossdesk_core::config_center::LoadMode::RepairFile,
+        )
+        .0;
+        assert!(config.set_proxy_settings(ProxySettings {
+            mode: ProxyMode::Manual,
+            url: "http://127.0.0.1:8080".into(),
+            username: "user".into(),
+            credential: "secret".into(),
+        }));
+        config.set_language(crossdesk_core::config_center::Language::Japanese);
+        let settings = SettingsDto::load(&config);
+        assert_eq!(settings.proxy_mode, 2);
+        assert_eq!(settings.proxy_url, "http://127.0.0.1:8080");
+        assert_eq!(settings.language_setting, 4);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}

@@ -1,0 +1,213 @@
+// CrossDesk desktop window: settings and identity over Tauri commands.
+(function () {
+  "use strict";
+
+  const i18n = window.CrossDeskI18n;
+  const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+  const $ = (selector) => document.querySelector(selector);
+
+  let settings = null;
+
+  function languageValue(index) {
+    return index < 10 ? index : index + 1;
+  }
+
+  function buildLanguageOptions(selected) {
+    const select = $("#language");
+    select.replaceChildren();
+    const system = new Option(i18n.t("跟随系统"), "10");
+    select.add(system);
+    i18n.names.forEach((name, index) => {
+      select.add(new Option(name, String(languageValue(index))));
+    });
+    select.value = String(selected);
+  }
+
+  function setRadio(name, value) {
+    document.querySelectorAll(`input[name="${name}"]`).forEach((input) => {
+      input.checked = input.value === value;
+    });
+  }
+
+  function populateForm() {
+    setRadio("connection-mode", settings.directIpMode ? "ip" : "id");
+    $("#enable-ip").checked = settings.enableIpDirect;
+    $("#ip-only").checked = settings.ipDirectOnly;
+    $("#signal-host-input").value = settings.signalServerHost;
+    $("#signal-port-input").value = settings.signalServerPort;
+    $("#self-hosted").checked = settings.selfHosted;
+    $("#video-format").value = String(settings.videoEncodeFormat);
+    $("#proxy-mode").value = String(settings.proxyMode);
+    $("#proxy-url").value = settings.proxyUrl;
+    $("#proxy-username").value = settings.proxyUsername;
+    $("#proxy-credential").value = settings.proxyCredential;
+    $("#privacy-screen").checked = settings.privacyScreen;
+    $("#privacy-unlock").checked = settings.privacyLocalUnlock;
+    $("#lock-on-disconnect").checked = settings.lockOnDisconnect;
+    $("#trusted-only").checked = settings.trustedDevicesOnly;
+    $("#save-previews").checked = settings.saveRemotePreviews;
+    $("#remote-cursor").checked = settings.useRemoteCursor;
+    $("#clipboard-sync").checked = settings.clipboardSync;
+    $("#pause-minimized").checked = settings.pauseVideoWhenMinimized;
+    $("#autostart").checked = settings.autostart;
+    $("#daemon").checked = settings.daemon;
+    buildLanguageOptions(settings.languageSetting);
+  }
+
+  function gatherForm() {
+    const mode = document.querySelector('input[name="connection-mode"]:checked');
+    return {
+      ...settings,
+      directIpMode: mode ? mode.value === "ip" : false,
+      enableIpDirect: $("#enable-ip").checked,
+      ipDirectOnly: $("#ip-only").checked,
+      signalServerPort: Number($("#signal-port-input").value) || settings.signalServerPort,
+      selfHosted: $("#self-hosted").checked,
+      videoEncodeFormat: Number($("#video-format").value),
+      proxyMode: Number($("#proxy-mode").value),
+      proxyUrl: $("#proxy-url").value.trim(),
+      proxyUsername: $("#proxy-username").value.trim(),
+      proxyCredential: $("#proxy-credential").value,
+      privacyScreen: $("#privacy-screen").checked,
+      privacyLocalUnlock: $("#privacy-unlock").checked,
+      lockOnDisconnect: $("#lock-on-disconnect").checked,
+      trustedDevicesOnly: $("#trusted-only").checked,
+      saveRemotePreviews: $("#save-previews").checked,
+      useRemoteCursor: $("#remote-cursor").checked,
+      clipboardSync: $("#clipboard-sync").checked,
+      pauseVideoWhenMinimized: $("#pause-minimized").checked,
+      autostart: $("#autostart").checked,
+      daemon: $("#daemon").checked,
+      languageSetting: Number($("#language").value),
+    };
+  }
+
+  function showConnectionState() {
+    const idMode = !settings.directIpMode;
+    $("#connection-mode").textContent = i18n.t(idMode ? "ID 连接" : "IP 连接");
+    $("#signal-host").textContent = settings.signalServerHost;
+    $("#signal-port").textContent = String(settings.signalServerPort);
+    $("#local-endpoint").textContent = idMode
+      ? i18n.t("未连接服务器")
+      : i18n.t("IP 连接未就绪");
+  }
+
+  function showIdentity(identity) {
+    const deviceId = identity && identity.device_id ? String(identity.device_id) : "—";
+    $("#device-id").textContent = deviceId;
+    $("#copy-id").disabled = deviceId === "—";
+    $("#device-count").textContent = "";
+  }
+
+  function showBuild(info) {
+    $("#version").textContent = "v" + info.version;
+    $("#about-version").textContent = info.version;
+    $("#about-revision").textContent =
+      info.crossdeskRevision + " (" + info.crossdeskState + ")";
+    $("#about-minirtc").textContent = info.minirtcRevision + " (" + info.minirtcState + ")";
+  }
+
+  function toast(message, isError) {
+    const element = $("#toast");
+    element.textContent = message;
+    element.classList.toggle("is-error", Boolean(isError));
+    element.classList.add("is-visible");
+    window.clearTimeout(toast.timer);
+    toast.timer = window.setTimeout(() => element.classList.remove("is-visible"), 2600);
+  }
+
+  function selectView(name) {
+    document.querySelectorAll(".view").forEach((view) => {
+      view.classList.toggle("is-active", view.id === "view-" + name);
+    });
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.classList.toggle("is-active", tab.dataset.view === name);
+    });
+  }
+
+  async function saveSettings(next, successMessage) {
+    try {
+      await invoke("save_settings", { settings: next });
+      settings = next;
+      populateForm();
+      showConnectionState();
+      $("#save-status").textContent = successMessage || i18n.t("已保存并生效。");
+      if (successMessage) toast(successMessage);
+      return true;
+    } catch (error) {
+      const message = i18n.t("保存设置失败，原设置保持不变。请检查日志。");
+      $("#save-status").textContent = message + " " + error;
+      toast(message, true);
+      return false;
+    }
+  }
+
+  async function start() {
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.addEventListener("click", () => selectView(tab.dataset.view));
+    });
+
+    $("#settings-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const next = gatherForm();
+      if (next.signalServerPort < 1 || next.signalServerPort > 65535) {
+        toast(i18n.t("请输入 1–65535 范围内的信令端口。"), true);
+        return;
+      }
+      await saveSettings(next);
+    });
+
+    $("#copy-id").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("#device-id").textContent);
+        toast(i18n.t("已复制到剪贴板"));
+      } catch (error) {
+        toast(String(error), true);
+      }
+    });
+
+    $("#language").addEventListener("change", async () => {
+      const value = Number($("#language").value);
+      const index = value === 10 ? -1 : value > 10 ? value - 1 : value;
+      if (index < 0) i18n.followSystem();
+      else i18n.setLanguage(index);
+      if (!settings) return;
+      const next = { ...settings, languageSetting: value };
+      if (await saveSettings(next)) buildLanguageOptions(value);
+    });
+
+    if (!invoke) {
+      toast("Tauri API unavailable", true);
+      return;
+    }
+
+    try {
+      i18n.load(await invoke("localization_catalog"));
+      i18n.followSystem();
+      const [loadedSettings, identity, info] = await Promise.all([
+        invoke("settings"),
+        invoke("identity"),
+        invoke("build_info"),
+      ]);
+      settings = loadedSettings;
+      const languageIndex =
+        settings.languageSetting === 10
+          ? -1
+          : settings.languageSetting > 10
+            ? settings.languageSetting - 1
+            : settings.languageSetting;
+      if (languageIndex >= 0) i18n.setLanguage(languageIndex);
+      else i18n.followSystem();
+      populateForm();
+      if (settings.languageSetting === 10) $("#language").value = "10";
+      showConnectionState();
+      showIdentity(identity);
+      showBuild(info);
+      i18n.apply();
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", start);
+})();
