@@ -115,3 +115,22 @@ FFI 边界必须：
 **后果**：新增 3 个直接依赖（`ed25519-dalek`、`sha2`、`rand_core`），均为纯 Rust、
 无 C 依赖，跨平台（含 HarmonyOS/Android/iOS）构建更容易。平台仍负责把 seed
 存入安全存储，与 C++ 版相同。
+
+## ADR-006 终端渲染器：严格 IEEE 浮点与差分 oracle
+
+**状态**：已接受（2026-12-09）
+
+**背景**：`libs/terminal` 的面板/字符转换用面积重采样，采样权重与颜色误差都是
+`double`。C++ 默认允许 FMA 收缩（`-ffp-contract=on`），同一表达式在有无 FMA
+时可能在 `.5` 边界上取整到相邻整数，导致个别通道相差 1。
+
+**决策**：Rust 移植按严格 IEEE 双精度实现，不做 FMA 收缩；差分 oracle 用
+`-ffp-contract=off` 编译，使两边逐字节可比。正式 C++ 构建若启用 FMA，个别像素
+可能与 Rust 相差 1 个 RGB 级（≤1/255），对显示无可见影响。
+
+**验证**：`term_render` op 比较布局、全部单元格、逐行 ANSI、增量差异、
+指针映射的 float 位模式与 RGB 像素缓冲。语料 73 条覆盖采样模式、色深、
+native/pixel 模式、缩放裁剪、无效参数；随机 fuzz 三个 seed。
+
+**后果**：渲染逻辑（`convert`/`lines`/`difference`/`image_pixels`）已 gate；
+Sixel 与 Kitty 输出在后续单元单独 gate（Kitty 的 zlib 字节需与系统 zlib 对齐）。

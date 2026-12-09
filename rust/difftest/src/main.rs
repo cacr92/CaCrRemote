@@ -20,6 +20,11 @@ use crossdesk_controller::protocol::{
 };
 use crossdesk_controller::relative_mouse::RelativeMouseMotion;
 use crossdesk_controller::video_timing::video_latency_milliseconds;
+use crossdesk_terminal::render::{
+    convert as term_convert, difference as term_difference, image_pixels as term_image_pixels,
+    lines as term_lines, map_pointer as term_map_pointer, DecodedFrame,
+};
+use crossdesk_terminal::Viewport as TermViewport;
 use crossdesk_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
 use crossdesk_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
@@ -208,6 +213,10 @@ fn value_i64(value: &Value, key: &str, default: i64) -> i64 {
 
 fn value_u64(value: &Value, key: &str, default: u64) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(default)
+}
+
+fn value_f64(value: &Value, key: &str, default: f64) -> f64 {
+    value.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
 fn value_bool(value: &Value, key: &str, default: bool) -> bool {
@@ -1359,6 +1368,123 @@ fn handle(command: &Value) -> Value {
                 "pixel_width": viewport.pixel_width,
                 "pixel_height": viewport.pixel_height,
             })
+        }
+        "term_render" => {
+            let read_viewport = |source: &Value| TermViewport {
+                columns: value_i64(source, "columns", 80) as i32,
+                rows: value_i64(source, "rows", 23) as i32,
+                cell_aspect: value_f64(source, "cell_aspect", 0.5),
+                utf8: value_bool(source, "utf8", true),
+                colors: value_i64(source, "colors", 24) as i32,
+                detail: if value_i64(source, "detail", 0) != 0 {
+                    crossdesk_terminal::AnsiDetail::Quadrant
+                } else {
+                    crossdesk_terminal::AnsiDetail::Half
+                },
+                zoom: value_f64(source, "zoom", 1.0),
+                center_x: value_f64(source, "center_x", 0.5),
+                center_y: value_f64(source, "center_y", 0.5),
+                pixel_width: value_i64(source, "pixel_width", 0) as i32,
+                pixel_height: value_i64(source, "pixel_height", 0) as i32,
+                native: value_bool(source, "native", false),
+                pixel_mode: value_bool(source, "pixel_mode", false),
+                row_offset: value_i64(source, "row_offset", 0) as i32,
+            };
+            let make_frame = |width: u32, height: u32, seed: u64| {
+                let size = width as usize * height as usize * 3 / 2;
+                DecodedFrame {
+                    width,
+                    height,
+                    nv12: (0..size)
+                        .map(|i| {
+                            (i.wrapping_mul(37)
+                                .wrapping_add(seed.wrapping_mul(11) as usize))
+                                as u8
+                        })
+                        .collect(),
+                }
+            };
+            let width = value_i64(command, "width", 64) as u32;
+            let height = value_i64(command, "height", 48) as u32;
+            let seed = value_u64(command, "seed", 0);
+            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
+            let viewport = read_viewport(&viewport_json);
+            let grid = match term_convert(&make_frame(width, height, seed), viewport) {
+                Ok(grid) => grid,
+                Err(message) => return json!({ "error": message }),
+            };
+            let rect = |r: crossdesk_terminal::Rect| json!({"x": r.x, "y": r.y, "width": r.width, "height": r.height});
+            let mut cells = Vec::with_capacity(grid.cells.len() * 12);
+            for cell in &grid.cells {
+                cells.extend_from_slice(&cell.top.to_le_bytes());
+                cells.extend_from_slice(&cell.bottom.to_le_bytes());
+                cells.extend_from_slice(&cell.glyph.to_le_bytes());
+            }
+            let lines: Vec<Value> = term_lines(&grid)
+                .iter()
+                .map(|line| json!(to_hex(line)))
+                .collect();
+            let previous = command.get("previous_seed").map(|p| {
+                let previous_json = command
+                    .get("previous_viewport")
+                    .cloned()
+                    .unwrap_or_else(|| viewport_json.clone());
+                let previous_seed = p.as_u64().unwrap_or(0);
+                term_convert(
+                    &make_frame(width, height, previous_seed),
+                    read_viewport(&previous_json),
+                )
+            });
+            let difference = previous.as_ref().and_then(|p| p.as_ref().ok()).map_or_else(
+                || term_difference(&grid, None),
+                |p| term_difference(&grid, Some(p)),
+            );
+            let points: Vec<Value> = command
+                .get("points")
+                .and_then(Value::as_array)
+                .map(|points| {
+                    points
+                        .iter()
+                        .map(|point| {
+                            let pair = point.as_array().filter(|pair| pair.len() == 2);
+                            let mapped = pair.and_then(|pair| {
+                                let x = pair[0].as_i64()? as i32;
+                                let y = pair[1].as_i64()? as i32;
+                                term_map_pointer(&grid, x, y)
+                            });
+                            match mapped {
+                                Some((x, y)) => json!([x.to_bits(), y.to_bits()]),
+                                None => Value::Null,
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut result = json!({
+                "layout": {
+                    "content": rect(grid.content),
+                    "source": rect(grid.source),
+                    "samples_x": grid.samples_x,
+                    "samples_y": grid.samples_y,
+                },
+                "cells": to_hex(&cells),
+                "lines": lines,
+                "difference": to_hex(&difference),
+                "map": points,
+            });
+            if value_bool(command, "image", false) {
+                match term_image_pixels(&make_frame(width, height, seed), &viewport) {
+                    Ok(pixels) => {
+                        result["pixels"] = json!({
+                            "width": pixels.width,
+                            "height": pixels.height,
+                            "rgb": to_hex(&pixels.rgb),
+                        });
+                    }
+                    Err(message) => return json!({ "error": message }),
+                }
+            }
+            result
         }
         _ => json!({ "error": "unknown op" }),
     }

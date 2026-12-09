@@ -556,6 +556,44 @@ def rnd_term_metrics(rng):
             "rows": rng.choice([0, 1, 23, 200, -1, rng.randrange(-5, 100)])}
 
 
+def rnd_term_render(rng):
+    def viewport():
+        return {
+            "columns": rng.choice([0, 1, 2, 5, 10, 16, 40, 80, 241, rng.randrange(-3, 60)]),
+            "rows": rng.choice([0, 1, 3, 5, 8, 23, 101, rng.randrange(-3, 30)]),
+            "cell_aspect": rng.choice([0.1, 0.2, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5]),
+            "utf8": maybe(rng),
+            "colors": rng.choice([2, 8, 16, 24, 256, 0]),
+            "detail": rng.choice([0, 1]),
+            "zoom": rng.choice([0.5, 1.0, 1.5, 2.0, 32.0, 33.0]),
+            "center_x": rng.choice([0.0, 0.5, 1.0, -0.1, 1.1]),
+            "center_y": rng.choice([0.0, 0.5, 1.0, -0.1, 1.1]),
+            "pixel_width": rng.choice([0, 1, 100, 5000, -1]),
+            "pixel_height": rng.choice([0, 1, 80, 5000, -1]),
+            "native": maybe(rng),
+            "pixel_mode": maybe(rng),
+            "row_offset": rng.choice([0, 3, 100, 101, -1]),
+        }
+
+    command = {
+        "op": "term_render",
+        "width": rng.choice([0, 1, 2, 16, 32, 64, 128, 8194]),
+        "height": rng.choice([0, 1, 2, 16, 24, 48, 96, 8194]),
+        "seed": rng.randrange(1 << 32),
+        "viewport": viewport(),
+    }
+    if maybe(rng, 0.6):
+        command["points"] = [[rng.randrange(-2, 12), rng.randrange(-2, 12)]
+                             for _ in range(rng.randrange(5))]
+    if maybe(rng, 0.4):
+        command["previous_seed"] = rng.randrange(1 << 32)
+        if maybe(rng, 0.5):
+            command["previous_viewport"] = viewport()
+    if maybe(rng, 0.2):
+        command["image"] = True
+    return command
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -571,7 +609,8 @@ def rnd_command(rng):
          "game_input_events", "game_input_events", "cursor_display_scale",
          "device_trust", "device_trust",
          "ft_session", "ft_session", "ft_session",
-         "term_status", "term_status", "term_metrics", "term_metrics"]
+         "term_status", "term_status", "term_metrics", "term_metrics",
+         "term_render", "term_render", "term_render"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -609,6 +648,8 @@ def rnd_command(rng):
         return rnd_term_status(rng)
     if op == "term_metrics":
         return rnd_term_metrics(rng)
+    if op == "term_render":
+        return rnd_term_render(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

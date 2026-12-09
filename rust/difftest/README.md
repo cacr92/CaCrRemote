@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 41 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 42 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -20,21 +20,27 @@ rust/difftest/fuzz.py --seed 1 --count 4000
 ```
 
 要求：`clang++`（或 `CXX` 指定编译器）、`cargo`、OpenSSL（`mobile_device_trust.cpp`
-用 `pkg-config --cflags --libs openssl` 查找头文件与库）。oracle 需要 nlohmann/json 3.11.3：
+用 `pkg-config --cflags --libs openssl` 查找头文件与库）、zlib（终端渲染器的 Kitty
+压缩）。oracle 需要 nlohmann/json 3.11.3：
 脚本优先使用 `/tmp/difftest_deps`，否则下载到 `.build/deps/`（`DIFFTEST_DEPS` 可覆盖）。
 
 oracle 的编译命令与仓库一致：
 
 ```sh
-clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include -I libs/terminal/include \
+clang++ -std=c++17 -O1 -ffp-contract=off \
+  -I libs/wire/include -I libs/controller/include -I libs/terminal/include \
   -I deps/submodules/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
   libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
   libs/controller/src/mobile_game_layout.cpp \
   libs/controller/src/mobile_device_trust.cpp \
   libs/terminal/src/terminal_metrics.cpp libs/terminal/src/terminal_status.cpp \
+  libs/terminal/src/terminal_renderer.cpp -lz \
   $(pkg-config --cflags --libs openssl) -o oracle
 ```
+
+`-ffp-contract=off` 让 oracle 与 Rust 都按严格 IEEE 双精度计算。C++ 正式构建默认
+允许 FMA 收缩，面积重采样在个别像素上可能相差 1 个 RGB 级，属量化噪声。
 
 ## 命令
 
@@ -83,6 +89,7 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include -I libs/t
 | `ft_session` | `files{}`(hex)、`steps[]{do,...}`、`list[]`、`remove_source`?、`receive_subdirectory`?、`max_incoming`? | `steps[]{do,ret,state?}`、`packets[]{stream,hex}`、`events[]`、`receives[]`、`state`、`files[]{path,content}` |
 | `term_status` | `progress`、`compact_progress`、`error`、`view`、`network`、`fps`（hex）、`control`、`command_mode`、`columns` | `lines[]`（hex） |
 | `term_metrics` | `events[]{do:begin/report,hex}`、`columns`、`rows` | `known`、`cell_aspect`、`pixel_width`、`pixel_height` |
+| `term_render` | `width`、`height`、`seed`、`viewport{...}`、`points[]`、`previous_seed`?、`previous_viewport`?、`image`? | `layout{content,source,samples_x,samples_y}`、`cells`(hex)、`lines[]`(hex)、`difference`(hex)、`map[]`（float 位模式或 null）、`pixels{width,height,rgb}`（可选） |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。

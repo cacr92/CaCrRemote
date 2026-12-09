@@ -932,6 +932,100 @@ json Handle(const json& command) {
     out["cell_aspect"] = viewport.cell_aspect;
     out["pixel_width"] = viewport.pixel_width;
     out["pixel_height"] = viewport.pixel_height;
+  } else if (op == "term_render") {
+    auto read_viewport = [](const json& source) {
+      crossdesk::terminal::Viewport v;
+      v.columns = source.value("columns", 80);
+      v.rows = source.value("rows", 23);
+      v.cell_aspect = source.value("cell_aspect", .5);
+      v.utf8 = source.value("utf8", true);
+      v.colors = source.value("colors", 24);
+      v.detail = source.value("detail", 0)
+                     ? crossdesk::terminal::AnsiDetail::Quadrant
+                     : crossdesk::terminal::AnsiDetail::Half;
+      v.zoom = source.value("zoom", 1.0);
+      v.center_x = source.value("center_x", .5);
+      v.center_y = source.value("center_y", .5);
+      v.pixel_width = source.value("pixel_width", 0);
+      v.pixel_height = source.value("pixel_height", 0);
+      v.native = source.value("native", false);
+      v.pixel_mode = source.value("pixel_mode", false);
+      v.row_offset = source.value("row_offset", 0);
+      return v;
+    };
+    auto make_frame = [](unsigned width, unsigned height, uint64_t seed) {
+      crossdesk::DecodedFrame f;
+      f.width = width;
+      f.height = height;
+      f.nv12.resize(size_t(width) * height * 3 / 2);
+      for (size_t i = 0; i < f.nv12.size(); ++i)
+        f.nv12[i] = uint8_t(i * 37 + seed * 11);
+      return f;
+    };
+    const json viewport_json = command.value("viewport", json::object());
+    const unsigned width = command.value("width", 64u);
+    const unsigned height = command.value("height", 48u);
+    const auto viewport = read_viewport(viewport_json);
+    const auto grid =
+        crossdesk::terminal::Convert(make_frame(width, height,
+                                                command.value("seed", uint64_t{0})),
+                                     viewport);
+    auto rect_json = [](const crossdesk::terminal::Rect& r) {
+      return json{{"x", r.x}, {"y", r.y}, {"width", r.width}, {"height", r.height}};
+    };
+    out["layout"] = json{{"content", rect_json(grid.content)},
+                         {"source", rect_json(grid.source)},
+                         {"samples_x", grid.samples_x},
+                         {"samples_y", grid.samples_y}};
+    std::string cells;
+    cells.reserve(grid.cells.size() * 12);
+    auto append_u32 = [&](std::string& raw, uint32_t value) {
+      for (int shift = 0; shift < 32; shift += 8)
+        raw += char((value >> shift) & 255);
+    };
+    for (const auto& cell : grid.cells) {
+      append_u32(cells, cell.top);
+      append_u32(cells, cell.bottom);
+      append_u32(cells, cell.glyph);
+    }
+    out["cells"] = ToHex(cells.data(), cells.size());
+    out["lines"] = json::array();
+    for (const auto& line : crossdesk::terminal::Lines(grid))
+      out["lines"].push_back(ToHex(line.data(), line.size()));
+    std::optional<crossdesk::terminal::Grid> previous;
+    if (command.contains("previous_seed")) {
+      const json previous_json = command.value("previous_viewport", viewport_json);
+      previous = crossdesk::terminal::Convert(
+          make_frame(width, height, command.value("previous_seed", uint64_t{0})),
+          read_viewport(previous_json));
+    }
+    const auto difference = crossdesk::terminal::Difference(grid, previous);
+    out["difference"] = ToHex(difference.data(), difference.size());
+    out["map"] = json::array();
+    for (const auto& point : command.value("points", json::array())) {
+      if (!point.is_array() || point.size() != 2) {
+        out["map"].push_back(nullptr);
+        continue;
+      }
+      const auto mapped = crossdesk::terminal::MapPointer(
+          grid, point[0].get<int>(), point[1].get<int>());
+      if (!mapped) {
+        out["map"].push_back(nullptr);
+        continue;
+      }
+      uint32_t bits_x = 0, bits_y = 0;
+      std::memcpy(&bits_x, &mapped->first, 4);
+      std::memcpy(&bits_y, &mapped->second, 4);
+      out["map"].push_back(json::array({bits_x, bits_y}));
+    }
+    if (command.value("image", false)) {
+      const auto pixels = crossdesk::terminal::ImagePixels(
+          make_frame(width, height, command.value("seed", uint64_t{0})),
+          viewport);
+      out["pixels"] = json{{"width", pixels.width},
+                           {"height", pixels.height},
+                           {"rgb", ToHex(pixels.rgb.data(), pixels.rgb.size())}};
+    }
   } else {
     out["error"] = "unknown op";
   }
