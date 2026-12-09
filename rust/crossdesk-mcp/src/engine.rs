@@ -832,6 +832,153 @@ impl Sessions {
         }
     }
 
+    /// One browser/terminal panel action (`apps/mcp/src/ui-actions.ts`).
+    pub fn ui_action(
+        self: &Arc<Self>,
+        view: &View,
+        name: &str,
+        args: &Value,
+    ) -> Result<Value, Failure> {
+        let invalid = || Failure::new("INVALID_ARGUMENT");
+        let fields = args.as_object().cloned().unwrap_or_default();
+        let allowed = |keys: &[&str]| -> Result<(), Failure> {
+            if fields.keys().any(|key| !keys.contains(&key.as_str())) {
+                return Err(invalid());
+            }
+            Ok(())
+        };
+        let p = match name {
+            "ready" | "devices" | "status" | "video_open" => {
+                allowed(&[])?;
+                json!({})
+            }
+            "preview" => {
+                allowed(&["generation", "after_frame_id"])?;
+                let mut out = Map::new();
+                for key in ["generation", "after_frame_id"] {
+                    match fields.get(key) {
+                        None | Some(Value::Null) => {}
+                        Some(value) => match value.as_u64() {
+                            Some(value) => {
+                                out.insert(key.into(), json!(value));
+                            }
+                            None => return Err(invalid()),
+                        },
+                    }
+                }
+                Value::Object(out)
+            }
+            "connect" => json!({}),
+            "input" => crate::schema::viewer_input(args)?,
+            "audio" => {
+                allowed(&["enabled"])?;
+                let enabled = fields.get("enabled").and_then(Value::as_bool);
+                json!({"enabled": enabled.ok_or_else(invalid)?})
+            }
+            "recovery" => {
+                allowed(&["enabled", "max_attempts"])?;
+                let enabled = fields.get("enabled").and_then(Value::as_bool);
+                let attempts = match fields.get("max_attempts") {
+                    None | Some(Value::Null) => 3,
+                    Some(value) => value
+                        .as_u64()
+                        .filter(|value| (1..=5).contains(value))
+                        .ok_or_else(invalid)?,
+                };
+                json!({"enabled": enabled.ok_or_else(invalid)?, "max_attempts": attempts})
+            }
+            "unlock" => {
+                allowed(&["request_id", "password", "remember_password", "cancel"])?;
+                let request_id = fields
+                    .get("request_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| crate::schema::id(value))
+                    .ok_or_else(invalid)?;
+                let mut out = json!({
+                    "request_id": request_id,
+                    "remember_password": fields
+                        .get("remember_password")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    "cancel": fields
+                        .get("cancel")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                });
+                if let Some(value) = fields.get("password").filter(|value| !value.is_null()) {
+                    let value = value.as_str().ok_or_else(invalid)?;
+                    if !common::is_unlock_password(value) {
+                        return Err(invalid());
+                    }
+                    out["password"] = json!(value);
+                }
+                out
+            }
+            "control" => {
+                allowed(&["operation"])?;
+                let operation = fields
+                    .get("operation")
+                    .and_then(Value::as_str)
+                    .filter(|value| {
+                        matches!(*value, "pause" | "resume" | "disconnect" | "take_over")
+                    })
+                    .ok_or_else(invalid)?;
+                json!({"operation": operation})
+            }
+            _ => return Err(Failure::new("UNKNOWN_ACTION")),
+        };
+        self.update_view(&view.id, |view| view.last_seen = now_ms())?;
+        match name {
+            "ready" => {
+                self.update_view(&view.id, |view| view.ready = true)?;
+                Ok(Value::Object(self.describe(&self.view(&view.id)?)))
+            }
+            "devices" => {
+                let config = self.store.config()?;
+                Ok(json!({
+                    "devices": self.store.list()?,
+                    "defaults": {"server": config.server, "port": config.port},
+                }))
+            }
+            "status" => self.status(None, Some(&view.id)),
+            "preview" => self.preview(view, &p),
+            "connect" => self.connect_ui(view, args),
+            "audio" => {
+                let session_id = view
+                    .session
+                    .clone()
+                    .ok_or_else(|| Failure::new("NOT_READY"))?;
+                self.audio(
+                    &json!({"session_id": session_id, "enabled": p["enabled"]}),
+                    false,
+                )
+            }
+            "input" => self.viewer_input(view, &p),
+            "control" => self.viewer_control(
+                view,
+                p.get("operation").and_then(Value::as_str).unwrap_or(""),
+            ),
+            "unlock" => {
+                if p["cancel"].as_bool() != Some(true) && p.get("password").is_none() {
+                    return Err(Failure::new("UNLOCK_CREDENTIAL_REQUIRED"));
+                }
+                self.unlock_ui(view, &p)
+            }
+            "recovery" => {
+                let session_id = view
+                    .session
+                    .clone()
+                    .ok_or_else(|| Failure::new("NOT_READY"))?;
+                self.set_recovery(
+                    &session_id,
+                    p["enabled"].as_bool() == Some(true),
+                    p["max_attempts"].as_u64().unwrap_or(3) as u32,
+                )
+            }
+            _ => Err(Failure::new("UNKNOWN_ACTION")),
+        }
+    }
+
     pub fn set_recovery(
         self: &Arc<Self>,
         session_id: &str,
@@ -3186,6 +3333,60 @@ for line in sys.stdin:
             sessions.view(&view.id).unwrap().session.as_deref(),
             Some(result["session_id"].as_str().unwrap())
         );
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn ui_actions_cover_panels_and_validate_arguments() {
+        let agent = agent_path();
+        let (store, directory) = store_with(device("Mac", "123456789"));
+        set_password();
+        let sessions = Sessions::new(
+            store,
+            Panel::Browser,
+            Some(agent.to_string_lossy().into()),
+            None,
+        );
+        let view = sessions.create(ViewPanel::Browser, None).unwrap();
+        let devices = sessions.ui_action(&view, "devices", &json!({})).unwrap();
+        assert_eq!(devices["defaults"]["port"], 9099);
+        assert_eq!(
+            sessions.ui_action(&view, "ready", &json!({})).unwrap()["panel_status"],
+            "ready"
+        );
+        assert_eq!(
+            sessions
+                .ui_action(&view, "missing", &json!({}))
+                .unwrap_err()
+                .code,
+            "UNKNOWN_ACTION"
+        );
+        assert_eq!(
+            sessions
+                .ui_action(&view, "audio", &json!({"enabled": "yes"}))
+                .unwrap_err()
+                .code,
+            "INVALID_ARGUMENT"
+        );
+        let connected = sessions
+            .ui_action(
+                &view,
+                "connect",
+                &json!({
+                    "device_alias": "Mac",
+                    "password": "pässwörd",
+                }),
+            )
+            .unwrap();
+        assert_eq!(connected["state"], "ready");
+        let view = sessions.view(&view.id).unwrap();
+        sessions
+            .ui_action(&view, "control", &json!({"operation": "pause"}))
+            .unwrap();
+        let session = sessions.session(view.session.as_deref().unwrap()).unwrap();
+        assert!(!session.desired_control.load(Ordering::SeqCst));
         sessions.close();
         let _ = std::fs::remove_file(agent);
         let _ = std::fs::remove_dir_all(directory);

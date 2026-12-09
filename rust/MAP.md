@@ -86,7 +86,9 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 5f | `sessions.ts` 输入与观察动作：截图、动作+等待、多屏捕获、拖拽、音频、视频设置、剪贴板、文件分页、桌面/`wait_ui`、系统、解锁流程、窗口、预览 | `engine.rs` | gated | 单测 4 项（观察 id 作用域、文件分页、快照/UI 匹配、解锁验证+视频票据+捕获/拖拽） |
 | 5g | `sessions.ts` 恢复与监视：`setRecovery`/`startRecovery`/`monitor`/`recover`/`waitForSession` | `engine.rs` | gated | 单测 1 项（closed→reconnecting→新会话，视图重映射） |
 | 5h | `common.ts` 的 zod 校验层、`connectUI`、`waitForConnection` | `schema.rs`、`engine.rs` | gated | 单测 4 项（动作/等待/截图/面板输入/连接参数校验，UI 连接与视图等待） |
-| 5i | `browser.ts`、`terminal.ts`、`terminal-view.ts`、`server.ts`、`main.ts`、`ui-actions.ts` | 待定 | todo | 依赖 5h |
+| 5i | `ui-actions.ts` 面板动作分派 | `engine.rs` | gated | 单测 1 项（设备列表、ready、参数校验、连接与控制） |
+| 5j | `terminal.ts`、`terminal-view.ts`（Unix 本地通道与终端渲染） | 待定 | todo | 依赖 5i |
+| 5k | `browser.ts`（HTTP 面板与配对）、`server.ts`（MCP 工具）、`main.ts`（CLI） | 待定 | todo | 依赖 5i |
 
 ## 单元 4：`apps/cli` 拆分
 
