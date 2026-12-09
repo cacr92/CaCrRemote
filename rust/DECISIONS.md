@@ -214,3 +214,20 @@ zlib-rs 与系统 zlib 对同一输入的压缩字节**不保证相同**（实�
 **后果**：worker 的时序不进入差分（与 C++ 一样依赖调度）；Rust 侧
 `Utf8` 用 `to_string_lossy`，Unix 上非法 UTF-8 文件名会被替换字符代替，
 C++ 会原样输出字节，差异仅在非法文件名出现时。
+
+---
+
+## ADR-010 `crossdesk-core` 的依赖：getrandom、libc、serde_json
+
+**状态**：已接受（2026-12-09）
+
+**背景**：桌面业务层依次迁移 `private_file`、`config_center`。
+
+**决策**：
+- `getrandom`：私有文件（0600 凭据/锁文件）需要不可预测的临时文件名，
+  与 `private_file.cpp` 用随机后缀一致。
+- `libc`：Unix 侧的 `getuid`、`O_NOFOLLOW` 没有标准库等价物。
+- `serde_json`：配置里的设备映射与窗口尺寸按 JSON 存储，格式必须与
+  nlohmann::json 的数组/对象输出一致（`Map` 默认有序）。
+
+**后果**：三者都是工作区常用 crate；不引入新的传递依赖风险。

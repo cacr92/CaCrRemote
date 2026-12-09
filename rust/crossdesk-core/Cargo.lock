@@ -15,6 +15,7 @@ dependencies = [
  "crossdesk-wire",
  "getrandom",
  "libc",
+ "serde_json",
 ]
 
 [[package]]

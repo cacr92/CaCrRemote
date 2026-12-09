@@ -4,5 +4,7 @@
 //! their own units; this crate starts with the portable state machines.
 
 pub mod build_identity;
+pub mod config_center;
+pub mod ini;
 pub mod private_file;
 pub mod update_checker;
