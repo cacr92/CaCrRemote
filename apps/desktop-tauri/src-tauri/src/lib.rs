@@ -11,6 +11,7 @@ mod transfers;
 mod viewer_clipboard;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crossdesk_core::build_identity::build_identity;
@@ -28,10 +29,15 @@ use crossdesk_minirtc::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Emitter, Manager};
 
 const APP_NAME: &str = "CrossDesk";
 const LANGUAGES: &str = include_str!("../../../../localization/catalog.json");
+
+/// Set once the tray icon exists; closing the window then hides it.
+static TRAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 struct Paths {
     config_dir: PathBuf,
@@ -475,11 +481,11 @@ fn session_clipboard(
         .with(|session| session.clipboard(write, &text))
 }
 
-#[tauri::command]
-fn start_host(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    fps: Option<u32>,
+/// Starts hosting for the active identity; shared by the command and launch.
+fn start_hosting(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    fps: u32,
 ) -> Result<host::HostSnapshot, String> {
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
     let self_hosted = config.is_self_hosted();
@@ -488,15 +494,141 @@ fn start_host(
         cache.active_identity(self_hosted).to_string()
     };
     state.host.start(
-        &app,
+        app,
         &config,
         &state.paths.log_dir.to_string_lossy(),
         &state.paths.cache_dir,
         &state.paths.cache_dir.join("thumbnails"),
         &identity,
         self_hosted,
-        fps.unwrap_or(60),
+        fps,
     )
+}
+
+/// The C++ client creates its connection peer on launch unless IP-only mode
+/// turns ID connections off; an unregistered device has nothing to host yet.
+fn should_auto_host(ip_direct_only: bool, identity: &str) -> bool {
+    !ip_direct_only && !identity.is_empty()
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn catalog_label(catalog: &Value, key: &str, language: &str) -> String {
+    catalog["strings"][key][language]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| key.to_owned())
+}
+
+/// Catalog languages follow the `Language` enum order; `System` falls back to
+/// the process locale like the web UI falls back to `navigator.language`.
+fn tray_language(config: &ConfigCenter, catalog: &Value) -> String {
+    let language = config.language();
+    if language != Language::System {
+        if let Some(tag) = catalog["languages"]
+            .get(language as usize)
+            .and_then(Value::as_str)
+        {
+            return tag.to_owned();
+        }
+    }
+    system_language_tag().to_owned()
+}
+
+fn system_language_tag() -> &'static str {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok())
+        .unwrap_or_default()
+        .to_lowercase();
+    match () {
+        _ if locale.starts_with("zh-hant") || locale.starts_with("zh_tw") => "zh-Hant",
+        _ if locale.starts_with("zh_hk") => "zh-Hant",
+        _ if locale.starts_with("zh") => "zh-Hans",
+        _ if locale.starts_with("pt") => "pt-BR",
+        _ if locale.starts_with("ru") => "ru",
+        _ if locale.starts_with("ja") => "ja",
+        _ if locale.starts_with("ko") => "ko",
+        _ if locale.starts_with("de") => "de",
+        _ if locale.starts_with("fr") => "fr",
+        _ if locale.starts_with("es") => "es",
+        _ if locale.starts_with("tr") => "tr",
+        _ if locale.starts_with("he") || locale.starts_with("iw") => "he",
+        _ => "en",
+    }
+}
+
+fn install_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let catalog: Value = serde_json::from_str(LANGUAGES).unwrap_or(Value::Null);
+    let language = {
+        let state = app.state::<AppState>();
+        let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+        tray_language(&config, &catalog)
+    };
+    let show = MenuItem::with_id(
+        app,
+        "show",
+        catalog_label(&catalog, "显示主界面", &language),
+        true,
+        None::<&str>,
+    )?;
+    let settings = MenuItem::with_id(
+        app,
+        "settings",
+        catalog_label(&catalog, "设置", &language),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        catalog_label(&catalog, "退出", &language),
+        true,
+        None::<&str>,
+    )?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show,
+            &settings,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+    TrayIconBuilder::with_id("main")
+        .icon(tauri::image::Image::from_bytes(include_bytes!(
+            "../icons/icon.png"
+        ))?)
+        .tooltip(APP_NAME)
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main_window(app),
+            "settings" => {
+                show_main_window(app);
+                let _ = app.emit("open-settings", ());
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    TRAY_ACTIVE.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+fn start_host(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    fps: Option<u32>,
+) -> Result<host::HostSnapshot, String> {
+    start_hosting(&app, &state, fps.unwrap_or(60))
 }
 
 #[tauri::command]
@@ -696,12 +828,41 @@ fn initialize() -> AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = initialize();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(state)
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Focused(focused) = event {
+        .setup(|app| {
+            install_tray(app)?;
+            // The C++ client hosts from launch; a failure here (no screen
+            // recording permission yet) leaves the window free to start it.
+            let state = app.state::<AppState>();
+            let (ip_direct_only, self_hosted) = state
+                .config
+                .lock()
+                .map(|config| (config.is_ip_direct_only(), config.is_self_hosted()))
+                .unwrap_or((false, false));
+            let identity = state
+                .identity
+                .lock()
+                .map(|cache| cache.active_identity(self_hosted).to_string())
+                .unwrap_or_default();
+            if should_auto_host(ip_direct_only, &identity) {
+                if let Err(error) = start_hosting(app.handle(), &state, 60) {
+                    log_warn!("Could not start hosting automatically: {error}");
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(focused) => {
                 window.state::<AppState>().session.set_focused(*focused);
             }
+            tauri::WindowEvent::CloseRequested { api, .. }
+                if TRAY_ACTIVE.load(Ordering::Relaxed) =>
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             settings,
@@ -742,14 +903,43 @@ pub fn run() {
             open_url,
             build_info
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running the CrossDesk desktop app");
+    app.run(|_app, _event| {
+        // A Dock click on macOS reopens the hidden window, as the C++ tray does.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            show_main_window(_app);
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_web_url, proxy_mode_from_value, proxy_mode_value, SettingsDto};
+    use super::{
+        catalog_label, is_web_url, proxy_mode_from_value, proxy_mode_value, should_auto_host,
+        SettingsDto, LANGUAGES,
+    };
     use crossdesk_core::config_center::{LoadMode, ProxyMode, ProxySettings};
+
+    #[test]
+    fn hosting_starts_at_launch_only_with_an_identity_and_id_connections() {
+        assert!(should_auto_host(false, "123456789"));
+        assert!(!should_auto_host(true, "123456789"));
+        assert!(!should_auto_host(false, ""));
+    }
+
+    #[test]
+    fn tray_labels_use_the_catalog_and_fall_back_to_the_key() {
+        let catalog: serde_json::Value = serde_json::from_str(LANGUAGES).unwrap();
+        assert_eq!(
+            catalog_label(&catalog, "显示主界面", "zh-Hans"),
+            "显示主界面"
+        );
+        assert_eq!(catalog_label(&catalog, "退出", "en"), "Exit");
+        assert_eq!(catalog_label(&catalog, "退出", "xx"), "退出");
+        assert_eq!(catalog_label(&catalog, "missing-key", "en"), "missing-key");
+    }
 
     #[test]
     fn only_http_links_open_in_the_browser() {

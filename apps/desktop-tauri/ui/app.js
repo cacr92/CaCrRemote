@@ -915,6 +915,7 @@
         await listen("presence", () => loadRecentConnections());
         await listen("file-transfer", (event) => renderFileTransfers(event.payload));
         await listen("file-send", (event) => renderFileSend(event.payload));
+        await listen("open-settings", () => selectView("settings"));
         await listen("tauri://drag-drop", sendDroppedFiles);
       }
       showBuild(info);
