@@ -860,6 +860,8 @@ fn host_name() -> String {
 }
 
 fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
+    // The native file clipboard offer exists in the macOS backend for now.
+    let file_clipboard = cfg!(target_os = "macos");
     HostInfo {
         host_name: host_name(),
         platform: HostPlatform::MacOS,
@@ -881,8 +883,11 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
         supports_relative_mouse: crossdesk_wire::remote_action::host_supports_relative_mouse(),
         supports_deskhub_preview: true,
         supports_deskhub_resolution: true,
-        // The host implements the chunked native clipboard channel.
+        // The host implements the chunked native clipboard channel and the v2
+        // file clipboard (offer/marker/chunk) protocol.
         supports_chunked_clipboard_text: true,
+        supports_file_clipboard: file_clipboard,
+        file_clipboard_version: if file_clipboard { 2 } else { 0 },
         ..HostInfo::default()
     }
 }
@@ -1144,5 +1149,10 @@ mod tests {
         assert_eq!(info.displays[1].right, 3360);
         assert_eq!(info.displays[1].bottom, 1080);
         assert!(info.supports_text_input);
+        assert!(info.supports_chunked_clipboard_text);
+        #[cfg(target_os = "macos")]
+        assert!(info.supports_file_clipboard && info.file_clipboard_version == 2);
+        #[cfg(not(target_os = "macos"))]
+        assert!(!info.supports_file_clipboard && info.file_clipboard_version == 0);
     }
 }
