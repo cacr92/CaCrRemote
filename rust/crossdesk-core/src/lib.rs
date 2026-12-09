@@ -25,6 +25,7 @@ pub mod privacy;
 pub mod private_file;
 pub mod rd_log;
 pub mod received_video_stats;
+pub mod remote_input;
 pub mod session_lifecycle;
 pub mod shared_cursor_state;
 pub mod trusted_devices;
