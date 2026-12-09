@@ -201,6 +201,177 @@ pub fn connection_error(reason: &str) -> Option<&'static str> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnlockState {
+    Preparing,
+    AwaitingCredential,
+    Submitting,
+    Verifying,
+    Verified,
+    Submitted,
+    Failed,
+    Cancelled,
+}
+
+impl UnlockState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnlockState::Preparing => "preparing",
+            UnlockState::AwaitingCredential => "awaiting_password",
+            UnlockState::Submitting => "submitting",
+            UnlockState::Verifying => "verifying",
+            UnlockState::Verified => "verified",
+            UnlockState::Submitted => "submitted",
+            UnlockState::Failed => "failed",
+            UnlockState::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn pending(self) -> bool {
+        matches!(
+            self,
+            UnlockState::Preparing
+                | UnlockState::AwaitingCredential
+                | UnlockState::Submitting
+                | UnlockState::Verifying
+        )
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UnlockRequest {
+    pub id: String,
+    pub operation: String,
+    pub observation: String,
+    pub use_saved: bool,
+    pub state: Option<UnlockState>,
+    pub verification: Option<String>,
+    pub expires: u64,
+    pub generation: Option<u64>,
+    pub geometry: Option<u64>,
+    pub error: Option<Value>,
+    pub result: Option<Value>,
+    pub persistence_error: Option<String>,
+    pub saved: bool,
+}
+
+pub fn unlock_pending(request: &UnlockRequest) -> bool {
+    request.state.map(UnlockState::pending).unwrap_or(false)
+}
+
+pub fn unlock_status(request: &UnlockRequest) -> Value {
+    let state = request.state.unwrap_or(UnlockState::Preparing);
+    let mut value = json!({
+        "request_id": request.id,
+        "state": state.as_str(),
+        "expires_at": request.expires,
+    });
+    if let Some(verification) = &request.verification {
+        value["verification"] = json!(verification);
+    }
+    if let Some(error) = &request.error {
+        value["error"] = error.clone();
+    }
+    if let Some(result) = &request.result {
+        value["result"] = result.clone();
+    }
+    if let Some(error) = &request.persistence_error {
+        value["persistence_error"] = json!(error);
+    }
+    if request.saved {
+        value["credential_saved"] = json!(true);
+    }
+    value["next_step"] = json!(match state {
+        UnlockState::Verifying =>
+            "The remote system is verifying unlock completion. Wait with crossdesk_get_session and unlock_request_id.",
+        _ if state.pending() =>
+            "The user enters the system lock-screen password in the local panel. Never request it in chat. Wait with crossdesk_get_session and unlock_request_id.",
+        UnlockState::Submitted | UnlockState::Verified =>
+            "Take a fresh screenshot to verify that the desktop is unlocked, then continue the pending task. If the password was rejected, request user entry with use_saved: false; never automatically replay an unlock.",
+        _ =>
+            "Unlock stopped. Inspect the error and current screen before starting another request. Never automatically replay an uncertain submission.",
+    });
+    value
+}
+
+/// Prefix an observation id with the session id so references cannot cross
+/// sessions.
+pub fn public_observation(session_id: &str, mut observation: Value) -> Value {
+    let metadata = observation
+        .get_mut("metadata")
+        .and_then(Value::as_object_mut);
+    let previous = metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get("observation_id"))
+        .and_then(Value::as_str)
+        .unwrap_or("undefined")
+        .to_string();
+    let prefixed = format!("{session_id}_{previous}");
+    match metadata {
+        Some(metadata) => {
+            metadata.insert("observation_id".into(), json!(prefixed));
+        }
+        None => {
+            observation["metadata"] = json!({ "observation_id": prefixed });
+        }
+    }
+    observation
+}
+
+pub fn native_observation(session_id: &str, observation: &str) -> Result<String, Failure> {
+    observation
+        .strip_prefix(&format!("{session_id}_"))
+        .map(str::to_string)
+        .ok_or_else(|| Failure::new("STALE_OBSERVATION"))
+}
+
+pub fn native_snapshot(session_id: &str, snapshot: &mut Value) -> Result<(), Failure> {
+    let Some(id) = snapshot.get("snapshot_id").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let stripped =
+        native_observation(session_id, id).map_err(|_| Failure::new("STALE_UI_SNAPSHOT"))?;
+    snapshot["snapshot_id"] = json!(stripped);
+    Ok(())
+}
+
+pub fn public_snapshot(session_id: &str, result: &mut Value) {
+    if let Some(id) = result.get("snapshot_id").and_then(Value::as_str) {
+        if !id.is_empty() {
+            let prefixed = format!("{session_id}_{id}");
+            result["snapshot_id"] = json!(prefixed);
+        }
+    }
+}
+
+/// One accessibility element matching a `crossdesk_wait_ui` query.
+pub fn ui_element_matches(
+    element: &Value,
+    text: Option<&str>,
+    role: Option<&str>,
+    case_sensitive: bool,
+) -> bool {
+    // shortcut: JS toLocaleLowerCase is locale-aware; Rust lowercases with the
+    // Unicode default, which differs only for locale-specific casings.
+    let normalize = |value: &str| {
+        if case_sensitive {
+            value.to_string()
+        } else {
+            value.to_lowercase()
+        }
+    };
+    let text_matches = text.map_or(true, |text| {
+        let name = element.get("name").and_then(Value::as_str).unwrap_or("");
+        let value = element.get("value").and_then(Value::as_str).unwrap_or("");
+        normalize(&format!("{name} {value}")).contains(&normalize(text))
+    });
+    let role_matches = role.map_or(true, |role| {
+        let actual = element.get("role").and_then(Value::as_str).unwrap_or("");
+        normalize(actual) == normalize(role)
+    });
+    text_matches && role_matches
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +508,116 @@ mod tests {
         assert_eq!(view.secret.len(), 32);
         assert_ne!(view.id, view.secret);
         assert_eq!(view.generation, 1);
+    }
+}
+
+#[cfg(test)]
+mod unlock_and_observation_tests {
+    use super::*;
+
+    #[test]
+    fn unlock_states_split_pending_from_finished() {
+        assert!(UnlockState::Preparing.pending());
+        assert!(UnlockState::AwaitingCredential.pending());
+        assert!(UnlockState::Submitting.pending());
+        assert!(UnlockState::Verifying.pending());
+        assert!(!UnlockState::Verified.pending());
+        assert!(!UnlockState::Submitted.pending());
+        assert!(!UnlockState::Failed.pending());
+        assert!(!UnlockState::Cancelled.pending());
+        assert_eq!(
+            UnlockState::AwaitingCredential.as_str(),
+            "awaiting_password"
+        );
+    }
+
+    #[test]
+    fn unlock_status_reports_progress_and_next_steps() {
+        let mut request = UnlockRequest {
+            id: "op".into(),
+            expires: 42,
+            state: Some(UnlockState::Submitting),
+            ..UnlockRequest::default()
+        };
+        let value = unlock_status(&request);
+        assert_eq!(value["state"], "submitting");
+        assert_eq!(value["expires_at"], 42);
+        assert!(value["next_step"]
+            .as_str()
+            .unwrap()
+            .starts_with("The user enters"));
+        assert!(value.get("verification").is_none());
+
+        request.state = Some(UnlockState::Verifying);
+        assert!(unlock_status(&request)["next_step"]
+            .as_str()
+            .unwrap()
+            .starts_with("The remote system is verifying"));
+
+        request.state = Some(UnlockState::Verified);
+        request.verification = Some("unlocked".into());
+        request.saved = true;
+        let value = unlock_status(&request);
+        assert_eq!(value["verification"], "unlocked");
+        assert_eq!(value["credential_saved"], true);
+        assert!(value["next_step"]
+            .as_str()
+            .unwrap()
+            .starts_with("Take a fresh screenshot"));
+
+        request.state = Some(UnlockState::Failed);
+        request.error = Some(json!({"code": "UNLOCK_NOT_CONFIRMED"}));
+        assert!(unlock_status(&request)["next_step"]
+            .as_str()
+            .unwrap()
+            .starts_with("Unlock stopped"));
+    }
+
+    #[test]
+    fn observations_are_scoped_to_their_session() {
+        let observation = public_observation(
+            "s1",
+            json!({"metadata": {"observation_id": "o1", "width": 2}}),
+        );
+        assert_eq!(observation["metadata"]["observation_id"], "s1_o1");
+        assert_eq!(observation["metadata"]["width"], 2);
+        assert_eq!(native_observation("s1", "s1_o1").unwrap(), "o1");
+        assert_eq!(
+            native_observation("s1", "o1").unwrap_err().code,
+            "STALE_OBSERVATION"
+        );
+        assert_eq!(
+            native_observation("s1", "s2_o1").unwrap_err().code,
+            "STALE_OBSERVATION"
+        );
+
+        let mut snapshot = json!({"snapshot_id": "s1_snap", "elements": []});
+        native_snapshot("s1", &mut snapshot).unwrap();
+        assert_eq!(snapshot["snapshot_id"], "snap");
+        let mut stale = json!({"snapshot_id": "snap"});
+        assert_eq!(
+            native_snapshot("s1", &mut stale).unwrap_err().code,
+            "STALE_UI_SNAPSHOT"
+        );
+        let mut result = json!({"snapshot_id": "snap"});
+        public_snapshot("s1", &mut result);
+        assert_eq!(result["snapshot_id"], "s1_snap");
+    }
+
+    #[test]
+    fn ui_elements_match_text_and_role() {
+        let element = json!({"role": "button", "name": "Save File", "value": "ctrl+s"});
+        assert!(ui_element_matches(&element, Some("save"), None, false));
+        assert!(ui_element_matches(&element, Some("CTRL+S"), None, false));
+        assert!(!ui_element_matches(&element, Some("SAVE"), None, true));
+        assert!(ui_element_matches(&element, None, Some("BUTTON"), false));
+        assert!(!ui_element_matches(&element, None, Some("menu"), false));
+        assert!(ui_element_matches(
+            &element,
+            Some("save"),
+            Some("button"),
+            false
+        ));
+        assert!(ui_element_matches(&element, None, None, false));
     }
 }
