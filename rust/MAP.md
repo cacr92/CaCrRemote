@@ -102,7 +102,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6b | `config_center/config_center.*`（INI、默认值、迁移、设置读写） | `ini.rs`、`config_center.rs` | gated | 单测 24 项 + INI 单测 5 项（迁移、语言映射、连接策略、JSON 设备表、原子保存） |
 | 6f | `config_center/proxy_settings.*`、`ExportSharedHostConfig`/`ApplySharedHostConfig` | 待定 | todo | 代理规范化与信号地址解析依赖 MiniRTC（单元 9）；凭据库随单元 8 |
 | 6e | `common/private_file.*`（0600 私有文件、原子替换、目录 0700） | `private_file.rs` | gated | 单测 4 项（往返/0600、拒绝 0644 与符号链接、64KiB 上限、目录 0700）；Windows ACL 随单元 8 |
-| 6c | `log/rd_log.*` | 待定 | todo | 日志轮转需与 spdlog 行为对照 |
+| 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9 |
 
 ## 单元 4：`apps/cli` 拆分
