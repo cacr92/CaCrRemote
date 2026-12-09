@@ -1402,7 +1402,12 @@ impl ControllerSession {
                 "outbound_bps": state.network.total_outbound_bitrate,
                 "rtt_ms": state.network.rtt_ms,
                 "srtp": state.network.srtp,
-                "traversal": state.traversal as i32,
+                // MiniRTC enum order: P2P 0, Relay 1, Unknown 2.
+                "traversal": match state.traversal {
+                    TraversalMode::Direct => 0,
+                    TraversalMode::Relay => 1,
+                    TraversalMode::Unknown => 2,
+                },
                 "local_endpoint": state.network.local_endpoint,
                 "remote_endpoint": state.network.remote_endpoint,
             },

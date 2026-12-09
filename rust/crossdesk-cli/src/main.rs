@@ -1,7 +1,7 @@
 //! `crossdesk-cli` entry point, from `apps/cli/main.cpp`.
 //!
-//! `bridge --stdio` is ported; `view`, `agent` and `diagnostics` still run in
-//! the C++ CLI until the remaining units land.
+//! `view` and `bridge --stdio` are ported; `agent` and `diagnostics` still run
+//! in the C++ CLI until the remaining units land.
 
 #[cfg(unix)]
 fn main() {
@@ -21,18 +21,54 @@ mod platform {
 
     use crossdesk_cli::bridge;
     use crossdesk_cli::terminal_io;
+    use crossdesk_cli::view;
     use crossdesk_controller::controller_session::SessionOptions;
-    use crossdesk_terminal::Viewport;
+    use crossdesk_terminal::{AnsiDetail, Viewport};
     use serde_json::json;
 
-    const HELP: &str = r#"crossdesk-cli <9-digit-device-id> [options]
+    const HELP: &str = r#"crossdesk-cli <9-digit-device-id> [--renderer auto|ansi|kitty|sixel] [--fps 1..30]
+               [--display 0..63] [--control] [--proxy URL] [--server host] [--port 9099]
+               [--quality low|balanced|high|ultra] [--ansi-detail quadrant|half] [--zoom 1..32|native]
+               [--cell-aspect auto|0.2..2]
+crossdesk-cli view <9-digit-device-id> [options] (compatibility alias)
 crossdesk-cli doctor [--json]
+crossdesk-cli diagnostics [--server host] [--port 9099] [--last-failure]
 crossdesk-cli bridge --stdio [--credential-fd 3] [--server host] [--port 9099]
 
-Connect by device ID: read-only and silent by default.
-Bridge: one JSON request per line on stdin, replies and state/frame events on stdout.
-Default quality: high (1920x1080).
+Connect by device ID: read-only and silent by default; hidden credential prompt on the local terminal.
+Read-only: c enables control; q or Ctrl+C quits; ? shows local commands.
+Ctrl+] enters persistent local mode: c selects control on return; q quits; Esc/Ctrl+C returns.
+View keys (read-only/local): +/- zoom at mouse (= also zooms in); f restores the full desktop and resets pan.
+Pan: arrows or i up, j left, k down, l right. Read-only mouse: wheel zooms at pointer; click opens native detail.
+Local mode: move the mouse to choose the zoom anchor; clicks and wheel do not change the view.
+Zoom uses the current center when no mouse position is available or the pointer is outside the picture.
+Local mode stays active after commands, paste or focus loss; remote input remains paused.
+Ctrl+T and Ctrl+C pass through in control mode; another Ctrl+] leaves local mode and forwards Ctrl+] if control is enabled.
+Default ANSI detail: quadrant. Default quality: high (1920x1080); ultra requests up to 3840x2160.
+Remote previews prioritize resolution at every frame rate.
+Cell aspect is character width/height: auto detects terminal geometry; use --cell-aspect to calibrate.
+Display index is zero-based. ANSI cannot reproduce full desktop text at fit scale.
+Auto rendering prefers Kitty, then Sixel, then ANSI. Explicit pixel renderers require a successful probe.
+--fps controls local output (default 30). Without it, remote preview adapts to measured output speed.
+Explicit --fps keeps a fixed preview request. Kitty transport fallback keeps the local target unchanged.
+Preview requests above 15 use the negotiated interactive 30 FPS stream; lower requests use 1/8/15 FPS.
+bridge: private NDJSON v1, default 8 FPS, credentials on a separate inherited descriptor.
+agent: crossdesk-automation/1, structured actions and PNG screenshots; no terminal required.
+No IP direct connection, audio playback, clipboard or file transfer support.
 "#;
+
+    struct Settings {
+        options: SessionOptions,
+        renderer: String,
+        detail: AnsiDetail,
+        zoom: f64,
+        cell_aspect: f64,
+        native: bool,
+        control: bool,
+        stdio: bool,
+        secret_fd: i32,
+        fps_explicit: bool,
+    }
 
     pub fn run() -> i32 {
         match std::panic::catch_unwind(run_inner) {
@@ -52,22 +88,51 @@ Default quality: high (1920x1080).
 
     fn run_inner() -> i32 {
         terminal_io::initialize_io();
-        let mut arguments = env::args().skip(1);
-        let Some(command) = arguments.next() else {
-            print!("{HELP}");
-            return 0;
-        };
-        if command == "--help" {
+        let arguments: Vec<String> = env::args().skip(1).collect();
+        if arguments.is_empty() || arguments[0] == "--help" {
             print!("{HELP}");
             return 0;
         }
-        let Some(command) = normalize_command(&command) else {
-            eprintln!("crossdesk-cli: expected a 9-digit device ID or a command; use --help");
-            return 1;
+        if arguments[0] == "doctor" {
+            return doctor(&arguments[1..]);
+        }
+        let mut command = arguments[0].clone();
+        let mut index = 1;
+        if !matches!(
+            command.as_str(),
+            "view" | "bridge" | "agent" | "diagnostics"
+        ) {
+            if !(command.len() == 9 && command.bytes().all(|byte| byte.is_ascii_digit())) {
+                eprintln!("crossdesk-cli: expected a 9-digit device ID or a command; use --help");
+                return 1;
+            }
+            command = "view".to_string();
+            index = 0;
+        }
+        let device = if command == "view" {
+            let Some(device) = arguments.get(index) else {
+                eprintln!("crossdesk-cli: device ID required");
+                return 1;
+            };
+            if device.len() != 9 || !device.bytes().all(|byte| byte.is_ascii_digit()) {
+                eprintln!("crossdesk-cli: device ID must contain 9 digits");
+                return 1;
+            }
+            index += 1;
+            device.clone()
+        } else {
+            String::new()
+        };
+        let settings = match parse(&command, &arguments[index..]) {
+            Ok(settings) => settings,
+            Err(error) => {
+                eprintln!("crossdesk-cli: {error}");
+                return 1;
+            }
         };
         match command.as_str() {
-            "doctor" => doctor(arguments.collect()),
-            "bridge" => bridge_command(arguments.collect()),
+            "view" => run_view(&device, settings),
+            "bridge" => run_bridge(settings),
             other => {
                 eprintln!("crossdesk-cli: {other} is not ported yet");
                 1
@@ -75,20 +140,209 @@ Default quality: high (1920x1080).
         }
     }
 
-    fn normalize_command(command: &str) -> Option<String> {
-        if matches!(
-            command,
-            "view" | "bridge" | "agent" | "diagnostics" | "doctor"
+    fn parse(command: &str, arguments: &[String]) -> Result<Settings, String> {
+        let mut settings = Settings {
+            options: SessionOptions {
+                network_proxy: env::var("CROSSDESK_NETWORK_PROXY").unwrap_or_default(),
+                proxy_username: env::var("CROSSDESK_PROXY_USERNAME").unwrap_or_default(),
+                proxy_credential: env::var("CROSSDESK_PROXY_PASSWORD").unwrap_or_default(),
+                diagnostic_directory: diagnostic_directory(),
+                ..SessionOptions::default()
+            },
+            renderer: "auto".to_string(),
+            detail: AnsiDetail::Quadrant,
+            zoom: 1.0,
+            cell_aspect: 0.0,
+            native: false,
+            control: false,
+            stdio: false,
+            secret_fd: 3,
+            fps_explicit: false,
+        };
+        if command == "agent" {
+            settings.options.fps = 30;
+        }
+        let mut iterator = arguments.iter();
+        while let Some(argument) = iterator.next() {
+            match argument.as_str() {
+                "--control" if command == "view" => settings.control = true,
+                "--stdio" if command != "view" => settings.stdio = true,
+                "--video-ws" if command == "agent" => {}
+                "--last-failure" if command == "diagnostics" => {}
+                "--proxy" | "--server" | "--port" | "--quality" | "--log-dir" | "--fps"
+                | "--display" | "--renderer" | "--ansi-detail" | "--cell-aspect" | "--zoom"
+                | "--credential-fd" => {
+                    let value = iterator
+                        .next()
+                        .ok_or_else(|| "option value missing".to_string())?;
+                    match argument.as_str() {
+                        "--proxy" => {
+                            let normalized = crossdesk_minirtc::normalize_network_proxy(value)
+                                .filter(|proxy| !proxy.is_empty())
+                                .ok_or_else(|| "invalid network proxy address".to_string())?;
+                            if !settings.options.network_proxy.is_empty()
+                                && (!settings.options.proxy_username.is_empty()
+                                    || !settings.options.proxy_credential.is_empty())
+                            {
+                                let original = crossdesk_minirtc::normalize_network_proxy(
+                                    &settings.options.network_proxy,
+                                )
+                                .unwrap_or_default();
+                                if original != normalized {
+                                    return Err(
+                                        "proxy credentials are scoped to CROSSDESK_NETWORK_PROXY"
+                                            .to_string(),
+                                    );
+                                }
+                            }
+                            settings.options.network_proxy = normalized;
+                        }
+                        "--server" => settings.options.host = value.clone(),
+                        "--port" => settings.options.port = number(value, 1, 65535)?,
+                        "--log-dir" if command == "agent" => {
+                            settings.options.log_directory = value.clone();
+                        }
+                        "--fps" if command == "view" => {
+                            settings.options.fps = number(value, 1, 30)?;
+                            settings.fps_explicit = true;
+                        }
+                        "--display" if command == "view" => {
+                            settings.options.display = number(value, 0, 63)?;
+                        }
+                        "--renderer" if command == "view" => settings.renderer = value.clone(),
+                        "--quality" => quality(&mut settings.options, value)?,
+                        "--ansi-detail" if command == "view" => {
+                            settings.detail = match value.as_str() {
+                                "half" => AnsiDetail::Half,
+                                "quadrant" => AnsiDetail::Quadrant,
+                                _ => return Err("ansi-detail must be half or quadrant".into()),
+                            };
+                        }
+                        "--cell-aspect" if command == "view" => {
+                            settings.cell_aspect = if value == "auto" {
+                                0.0
+                            } else {
+                                value
+                                    .parse::<f64>()
+                                    .ok()
+                                    .filter(|aspect| {
+                                        aspect.is_finite() && (0.2..=2.0).contains(aspect)
+                                    })
+                                    .ok_or_else(|| {
+                                        "cell aspect must be auto or 0.2..2".to_string()
+                                    })?
+                            };
+                        }
+                        "--zoom" if command == "view" => {
+                            settings.native = value == "native";
+                            settings.zoom = if settings.native {
+                                1.0
+                            } else {
+                                f64::from(number(value, 1, 32)?)
+                            };
+                        }
+                        "--credential-fd" if command != "view" => {
+                            settings.secret_fd = number(value, 3, 1024)?;
+                        }
+                        _ => return Err("unsupported option".to_string()),
+                    }
+                }
+                other => return Err(format!("unsupported option {other}")),
+            }
+        }
+        if !matches!(
+            settings.renderer.as_str(),
+            "auto" | "ansi" | "kitty" | "sixel"
         ) {
-            return Some(command.to_string());
+            return Err("unknown renderer".into());
         }
-        if command.len() == 9 && command.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Some("view".to_string());
+        if command != "view" && !settings.stdio && command != "diagnostics" {
+            return Err("automation and bridge require --stdio".into());
         }
-        None
+        Ok(settings)
     }
 
-    fn doctor(arguments: Vec<String>) -> i32 {
+    fn run_view(device: &str, settings: Settings) -> i32 {
+        let Ok(log_directory) = terminal_io::logs() else {
+            eprintln!("crossdesk-cli: cannot create private log directory");
+            return 1;
+        };
+        let mut options = settings.options;
+        options.log_directory = log_directory;
+        let output = terminal_io::duplicate(1);
+        if output < 0 {
+            eprintln!("crossdesk-cli: cannot preserve output channel");
+            return 1;
+        }
+        let log = terminal_io::open_log(&format!("{}/client.log", options.log_directory));
+        if log < 0 || terminal_io::redirect(log, 2) < 0 {
+            eprintln!("crossdesk-cli: cannot open diagnostic log");
+            return 1;
+        }
+        terminal_io::close(log);
+        if terminal_io::redirect(2, 1) < 0 {
+            eprintln!("crossdesk-cli: cannot isolate protocol output");
+            return 1;
+        }
+        eprintln!(
+            "{}",
+            json!({
+                "event": "startup",
+                "executable": env::args().next().unwrap_or_default(),
+                "terminal_program": env::var("TERM_PROGRAM").unwrap_or_default(),
+                "input_shortcuts": "local_commands_v2",
+                "log_directory": options.log_directory,
+            })
+        );
+        let view_options = view::ViewOptions {
+            renderer: settings.renderer,
+            control: settings.control,
+            detail: settings.detail,
+            zoom: settings.zoom,
+            native: settings.native,
+            cell_aspect: settings.cell_aspect,
+            fps_explicit: settings.fps_explicit,
+        };
+        match view::view(options.clone(), device, output, view_options) {
+            Ok(code) => code,
+            Err(error) => {
+                let mut message = format!("crossdesk-cli: {error}\r\n");
+                if error == "connection_lost" {
+                    message.push_str("The remote connection was lost after connecting.\r\n");
+                }
+                message.push_str(&format!("Diagnostics: {}\r\n", options.log_directory));
+                terminal_io::write(output, message.as_bytes());
+                1
+            }
+        }
+    }
+
+    fn run_bridge(settings: Settings) -> i32 {
+        let Ok(log_directory) = terminal_io::logs() else {
+            eprintln!("crossdesk-cli: cannot create private log directory");
+            return 1;
+        };
+        let mut options = settings.options;
+        options.log_directory = log_directory.clone();
+        let output = terminal_io::duplicate(1);
+        if output < 0 {
+            eprintln!("crossdesk-cli: cannot preserve output channel");
+            return 1;
+        }
+        eprintln!(
+            "{}",
+            json!({
+                "event": "startup",
+                "executable": env::args().next().unwrap_or_default(),
+                "terminal_program": env::var("TERM_PROGRAM").unwrap_or_default(),
+                "input_shortcuts": "local_commands_v2",
+                "log_directory": log_directory,
+            })
+        );
+        bridge::run(output, options, settings.secret_fd)
+    }
+
+    fn doctor(arguments: &[String]) -> i32 {
         if arguments.len() > 1 || arguments.first().is_some_and(|value| value != "--json") {
             eprintln!("crossdesk-cli: doctor accepts only --json");
             return 1;
@@ -134,92 +388,30 @@ Default quality: high (1920x1080).
         0
     }
 
-    fn bridge_command(arguments: Vec<String>) -> i32 {
-        let mut options = SessionOptions {
-            network_proxy: env::var("CROSSDESK_NETWORK_PROXY").unwrap_or_default(),
-            proxy_username: env::var("CROSSDESK_PROXY_USERNAME").unwrap_or_default(),
-            proxy_credential: env::var("CROSSDESK_PROXY_PASSWORD").unwrap_or_default(),
-            diagnostic_directory: diagnostic_directory(),
-            ..SessionOptions::default()
-        };
-        let mut stdio = false;
-        let mut secret_fd = 3i32;
-        let mut iterator = arguments.into_iter();
-        while let Some(argument) = iterator.next() {
-            match argument.as_str() {
-                "--stdio" => stdio = true,
-                "--proxy" | "--server" | "--port" | "--quality" | "--credential-fd" => {
-                    let Some(value) = iterator.next() else {
-                        eprintln!("crossdesk-cli: option value missing");
-                        return 1;
-                    };
-                    let outcome = match argument.as_str() {
-                        "--proxy" => crossdesk_minirtc::normalize_network_proxy(&value)
-                            .map(|proxy| options.network_proxy = proxy),
-                        "--server" => {
-                            options.host = value;
-                            Some(())
-                        }
-                        "--port" => number(&value, 1, 65535).map(|port| options.port = port),
-                        "--quality" => quality(&mut options, &value),
-                        _ => number(&value, 3, 1024).map(|fd| secret_fd = fd),
-                    };
-                    if outcome.is_none() {
-                        eprintln!("crossdesk-cli: invalid option value");
-                        return 1;
-                    }
-                }
-                _ => {
-                    eprintln!("crossdesk-cli: unsupported option {argument}");
-                    return 1;
-                }
-            }
-        }
-        if !stdio {
-            eprintln!("crossdesk-cli: bridge requires --stdio");
-            return 1;
-        }
-        let Ok(log_directory) = terminal_io::logs() else {
-            eprintln!("crossdesk-cli: cannot create private log directory");
-            return 1;
-        };
-        options.log_directory = log_directory.clone();
-        let output = terminal_io::duplicate(1);
-        if output < 0 {
-            eprintln!("crossdesk-cli: cannot preserve output channel");
-            return 1;
-        }
-        eprintln!(
-            "{}",
-            json!({
-                "event": "startup",
-                "executable": env::args().next().unwrap_or_default(),
-                "terminal_program": env::var("TERM_PROGRAM").unwrap_or_default(),
-                "input_shortcuts": "local_commands_v2",
-                "log_directory": log_directory,
-            })
-        );
-        bridge::run(output, options, secret_fd)
-    }
-
-    fn quality(options: &mut SessionOptions, name: &str) -> Option<()> {
+    fn quality(options: &mut SessionOptions, name: &str) -> Result<(), String> {
         let (quality, width, height, bitrate) = match name {
             "low" => (0, 640, 360, 1_000_000),
             "balanced" => (1, 1280, 720, 2_500_000),
             "high" => (2, 1920, 1080, 6_000_000),
             "ultra" => (2, 3840, 2160, 12_000_000),
-            _ => return None,
+            _ => return Err("quality must be low, balanced, high or ultra".into()),
         };
         options.quality = quality;
         options.preview_width = width;
         options.preview_height = height;
         options.max_bitrate_bps = bitrate;
-        Some(())
+        Ok(())
     }
 
-    fn number(value: &str, low: i32, high: i32) -> Option<i32> {
-        let parsed = value.parse::<i32>().ok()?;
-        (low..=high).contains(&parsed).then_some(parsed)
+    fn number(value: &str, low: i32, high: i32) -> Result<i32, String> {
+        let parsed = value
+            .parse::<i32>()
+            .map_err(|_| "numeric option out of range".to_string())?;
+        if (low..=high).contains(&parsed) {
+            Ok(parsed)
+        } else {
+            Err("numeric option out of range".into())
+        }
     }
 
     struct Size {

@@ -29,7 +29,7 @@ const MAX_REPLIES: usize = 64;
 const MAX_OUTPUT: usize = 2 * 1024 * 1024;
 const FRAME_BUDGET: usize = 64 * 1024 * 1024;
 
-struct Terminal<'a>(&'a mut ControllerSession);
+pub(crate) struct Terminal<'a>(pub(crate) &'a mut ControllerSession);
 
 impl TerminalSession for Terminal<'_> {
     fn key(&mut self, key: i32, down: bool) {
@@ -570,7 +570,7 @@ pub fn run(fd: i32, options: SessionOptions, credential_fd: i32) -> i32 {
     }
 }
 
-fn read_secret(fd: i32) -> Result<String, String> {
+pub(crate) fn read_secret(fd: i32) -> Result<String, String> {
     if !(3..=1024).contains(&fd) {
         return Err("credential_fd must be a dedicated descriptor >= 3".into());
     }
@@ -605,7 +605,7 @@ fn read_secret(fd: i32) -> Result<String, String> {
 }
 
 /// Rate-limited, bounded stdout writer.
-struct Output {
+pub(crate) struct Output {
     fd: i32,
     pending: Vec<u8>,
     offset: usize,
@@ -617,7 +617,7 @@ struct Output {
 }
 
 impl Output {
-    fn new(fd: i32) -> Self {
+    pub(crate) fn new(fd: i32) -> Self {
         let mode = terminal_io::NonBlocking::new(fd).expect("nonblocking stdout");
         Self {
             fd,
@@ -631,21 +631,27 @@ impl Output {
         }
     }
 
-    fn idle(&self) -> bool {
+    pub(crate) fn idle(&self) -> bool {
         self.offset == self.pending.len()
     }
 
-    fn put(&mut self, text: String) -> bool {
-        if !self.idle() || text.len() > MAX_OUTPUT || self.pending.len() + text.len() > FRAME_BUDGET
+    pub(crate) fn put(&mut self, text: String) -> bool {
+        self.put_bytes(text.into_bytes())
+    }
+
+    pub(crate) fn put_bytes(&mut self, bytes: Vec<u8>) -> bool {
+        if !self.idle()
+            || bytes.len() > MAX_OUTPUT
+            || self.pending.len() + bytes.len() > FRAME_BUDGET
         {
             return false;
         }
-        self.pending = text.into_bytes();
+        self.pending = bytes;
         self.offset = 0;
         true
     }
 
-    fn pump(&mut self) -> bool {
+    pub(crate) fn pump(&mut self) -> bool {
         let now = Instant::now();
         self.credit = (self.credit + now.duration_since(self.last).as_secs_f64() * self.byte_rate)
             .min(1_048_576.0);
@@ -673,13 +679,26 @@ impl Output {
         self.offset == self.pending.len()
     }
 
-    fn wait(&self, input_fd: i32) {
+    pub(crate) fn set_byte_rate(&mut self, rate: f64) {
+        self.byte_rate = rate;
+        self.last = Instant::now();
+    }
+
+    pub(crate) fn byte_rate(&self) -> f64 {
+        self.byte_rate
+    }
+
+    pub(crate) fn wait(&self, input_fd: i32) {
+        self.wait_with_timeout(input_fd, 5);
+    }
+
+    pub(crate) fn wait_with_timeout(&self, input_fd: i32, timeout: i32) {
         let output = if !self.idle() && self.credit >= 1.0 {
             self.fd
         } else {
             -1
         };
-        terminal_io::wait_io(input_fd, output, 5);
+        terminal_io::wait_io(input_fd, output, timeout);
     }
 }
 
