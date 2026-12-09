@@ -28,7 +28,7 @@
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | gated | 4a gate；4b 终端 IO、View（自适应预览/Kitty/Sixel/共享图像）、stdio 桥、`doctor`/`diagnostics`、预览 WebSocket、agent 自动化全部 gate（27 项单测）；Windows 控制台随单元 8 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
-| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6v 已 gate；6d/6f/6h 随 2/8/9 |
+| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6x 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `crossdesk-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；屏幕采集/串流发送与设备列表随 8 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | porting | 8a 采集缓冲所有权、8b-1 macOS 分辨率策略、8c-1 Windows 采集策略、8e NV12 缩放已 gate（29 项单测）；采集/输入后端待各平台 |
 | 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` + `rust/crossdesk-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；安全 `Peer`（创建/Init/Join/Leave/销毁、信令交换、视频/音频/数据/网络/编码视频回调、加流、可靠/非可靠发送、NV12 视频与 960 字节 PCM 发送、远端关键帧请求）11 项单测；日志 ABI（`install_log_sink`/`disable_logging`）1 项单测并接入控制器诊断；`FitVideoResolution`/`EncoderResolutionSelector` 7 项单测、`SdrColor` 5 项单测 + 40 组随机差分逐字节一致；采集侧发送随单元 8 |
@@ -135,6 +135,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6u | `common/credential_cache.h`、`settings_manager.*`（身份缓存） | `identity_cache.rs` | gated | 单测 7 项（v3 448 字节布局与 FNV 校验、v1/v2/v3 原子写入 0600、v2→v3 迁移、损坏回退、身份格式校验、pending 变更暂存/拒绝覆盖/提升/清除）；Linux 加密读取与 Windows 共享身份发布属平台单元 |
 | 6v | `gui/runtime/unlock_exchange.*`（账户校验、消息类型、transcript、vault 目标、HPKE 封装） | `unlock_exchange.rs`、`hpke.rs` | gated | 单测 5 项（Windows SID、Linux uid/控制字符、transcript、vault 目标）与 HPKE 单测 4 项 + OpenSSL 4.1 交叉向量 2 项（`OSSL_HPKE_seal` → Rust `open`、Rust `seal` → OpenSSL `OSSL_HPKE_open`，X25519/HKDF-SHA256/AES-128-GCM）；凭据库与提示 UI 随 8 |
 | 6w | `gui/runtime/net_traffic_stats_cache.h` | `net_traffic_stats.rs` | gated | 单测 5 项（完整快照、远端编解码分离、3 秒报告过期、RTT 平滑/不可用值/重置、重置清空端点与编码器） |
+| 6x | `common/shared_cursor_state.*` | `shared_cursor_state.rs` | gated | 单测 1 项（发布/隐藏/未知原因/清除后代数递增、位图共享、清除后不可用、重新发布） |
 
 ## 单元 4：`apps/cli` 拆分
 
