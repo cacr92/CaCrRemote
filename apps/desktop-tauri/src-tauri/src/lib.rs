@@ -510,6 +510,11 @@ fn session_set_preview(
 }
 
 #[tauri::command]
+fn session_select_display(state: tauri::State<'_, AppState>, index: i32) -> Result<(), String> {
+    state.session.select_display(index)
+}
+
+#[tauri::command]
 fn session_clipboard(
     state: tauri::State<'_, AppState>,
     write: bool,
@@ -932,6 +937,7 @@ pub fn run() {
             session_key,
             session_text,
             session_set_preview,
+            session_select_display,
             session_clipboard,
             start_host,
             stop_host,

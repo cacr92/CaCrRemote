@@ -118,6 +118,20 @@
     $("#session-stop").disabled = snapshot.signal === "idle";
     $("#remote-screen").classList.toggle("is-live", snapshot.signal === "connected");
     $("#file-send-hint").hidden = snapshot.signal !== "connected";
+    const displays = Array.isArray(snapshot.displays) ? snapshot.displays : [];
+    const displaySelect = $("#session-display");
+    $("#session-display-field").hidden =
+      snapshot.signal !== "connected" || displays.length < 2;
+    if (displaySelect.options.length !== displays.length) {
+      displaySelect.replaceChildren();
+      for (const display of displays) {
+        const option = document.createElement("option");
+        option.value = String(display.index);
+        option.textContent = display.name || "Display " + (display.index + 1);
+        displaySelect.appendChild(option);
+      }
+    }
+    displaySelect.value = String(snapshot.display);
   }
 
   function renderFileSend(progress) {
@@ -844,6 +858,12 @@
         toast(String(error), true)
       );
       if (event.target.checked && audioContext) audioContext.resume();
+    });
+
+    $("#session-display").addEventListener("change", (event) => {
+      invoke("session_select_display", { index: Number(event.target.value) }).catch(
+        (error) => toast(String(error), true)
+      );
     });
 
     $("#copy-id").addEventListener("click", async () => {

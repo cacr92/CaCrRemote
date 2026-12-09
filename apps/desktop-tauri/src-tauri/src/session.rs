@@ -48,6 +48,18 @@ pub struct SessionSnapshot {
     pub outbound_bitrate: u32,
     pub rtt_ms: f64,
     pub srtp: bool,
+    pub displays: Vec<DisplaySnapshot>,
+    pub display: i32,
+}
+
+/// One remote display the controller may switch to.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplaySnapshot {
+    pub index: i32,
+    pub name: String,
+    pub width: i32,
+    pub height: i32,
 }
 
 /// Progress of the file the viewer is sending to the controlled host.
@@ -358,6 +370,17 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// Switches the viewer to another display the host advertised.
+    pub fn select_display(&self, index: i32) -> Result<(), String> {
+        self.with(|session| {
+            if session.select_display(index, false) {
+                Ok(())
+            } else {
+                Err("Display unavailable".into())
+            }
+        })?
+    }
+
     pub fn with<T>(&self, action: impl FnOnce(&mut ControllerSession) -> T) -> Result<T, String> {
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
         Ok(action(&mut session))
@@ -566,6 +589,23 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
             -1.0
         },
         srtp: network["srtp"].as_bool().unwrap_or(false),
+        displays: status["displays"]
+            .as_array()
+            .map(|displays| {
+                displays
+                    .iter()
+                    .map(|display| DisplaySnapshot {
+                        index: display["index"].as_i64().unwrap_or(0) as i32,
+                        name: display["name"].as_str().unwrap_or_default().to_string(),
+                        width: display["right"].as_i64().unwrap_or(0) as i32
+                            - display["left"].as_i64().unwrap_or(0) as i32,
+                        height: display["bottom"].as_i64().unwrap_or(0) as i32
+                            - display["top"].as_i64().unwrap_or(0) as i32,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        display: status["display"].as_i64().unwrap_or(0) as i32,
     }
 }
 
