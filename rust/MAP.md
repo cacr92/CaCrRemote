@@ -111,6 +111,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6k | `gui/runtime/announcement_inbox.*` | `announcement_inbox.rs` | gated | 单测 9 项（scope 分文件、摘要 200/正文 20 分页、12s 截止、pending_catalog、协议校验、已读/忽略持久化）；主机名规范化由单元 9 的 MiniRTC 适配层提供 |
 | 6l | `gui/runtime/preview_subscriptions.h`、`session_lifecycle.*` | `preview_subscriptions.rs`、`session_lifecycle.rs` | gated | 单测 8 项（订阅版本比较、采集帧率、音视频请求、15/8 FPS 节流、回调门禁与关闭等待） |
 | 6m | `gui/runtime/received_video_stats.h`、`privacy_control_state.h`、`privacy_session_policy.h`、`connection_auth_state.h` | `received_video_stats.rs`、`privacy.rs`、`connection_auth.rs` | gated | 单测 7 项（1s/3s 窗口、隐私按钮状态、多控制器支持、自动激活一次、重试窗口与拒绝分类）；`MiniRtcParseJoinFailure` 由单元 9 注入 |
+| 6n | `gui/runtime/legacy_display_input.*` | `legacy_display_input.rs` | gated | 单测 5 项（选择串行化、确认/失败、悬停合并、文本 RPC、2s 超时与 128 上限）；发送由单元 9 注入 |
 
 ## 单元 4：`apps/cli` 拆分
 

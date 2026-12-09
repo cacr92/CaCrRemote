@@ -10,6 +10,7 @@ pub mod connection_auth;
 pub mod gui_state;
 pub mod identity_store;
 pub mod ini;
+pub mod legacy_display_input;
 pub mod preview_subscriptions;
 pub mod privacy;
 pub mod private_file;
