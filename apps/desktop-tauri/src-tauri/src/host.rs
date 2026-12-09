@@ -71,11 +71,16 @@ impl Host {
             .unwrap_or_default()
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the window hands the host every path and setting it needs"
+    )]
     pub fn start(
         &self,
         app: &tauri::AppHandle,
         config: &ConfigCenter,
         log_directory: &str,
+        announcement_cache: &str,
         identity: &str,
         self_hosted: bool,
         fps: u32,
@@ -125,6 +130,7 @@ impl Host {
             Arc::clone(&self.ticket),
             ticket,
             peer_config,
+            announcement_cache.to_string(),
             displays,
             fps,
             slot,
@@ -382,6 +388,7 @@ fn spawn(
     ticket: Arc<AtomicU64>,
     mine: u64,
     peer_config: PeerConfig,
+    announcement_cache: String,
     displays: Vec<DisplaySpec>,
     fps: u32,
     slot: Arc<Mutex<Option<Peer>>>,
@@ -390,7 +397,7 @@ fn spawn(
 ) {
     thread::spawn(move || {
         let (tx, rx) = mpsc::channel();
-        let setup = create_peer(&peer_config, &slot, tx, displays.len());
+        let setup = create_peer(&peer_config, &announcement_cache, &slot, tx, displays.len());
         if let Err(error) = setup {
             finish(&app, &snapshot, &running, error);
             return;
@@ -499,6 +506,7 @@ fn spawn(
 
 fn create_peer(
     config: &PeerConfig,
+    announcement_cache: &str,
     slot: &Arc<Mutex<Option<Peer>>>,
     tx: Sender<Event>,
     displays: usize,
@@ -519,6 +527,9 @@ fn create_peer(
         FILE_FEEDBACK_STREAM,
     ] {
         peer.add_data_stream(stream, true);
+    }
+    if !announcement_cache.is_empty() {
+        peer.set_announcement_cache_directory(announcement_cache);
     }
     peer.init().map_err(|error| error.to_string())?;
     *slot.lock().map_err(|_| "Peer unavailable")? = Some(peer);

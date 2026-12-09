@@ -111,6 +111,10 @@ impl PeerEvents for PeerBridge {
         self.callbacks.signal(status, peer_id);
     }
 
+    fn signal_message(&self, message: &[u8]) {
+        self.callbacks.signal_message(message);
+    }
+
     fn connection_status(&self, status: ConnectionStatus, _remote_id: &str) {
         let status = match status {
             ConnectionStatus::Connecting => SessionConnection::Connecting,
@@ -194,6 +198,13 @@ impl Transport for PeerTransport {
         self.peer
             .lock()
             .map(|peer| peer.send_reliable(stream, payload))
+            .unwrap_or(false)
+    }
+
+    fn signal(&self, message: &[u8]) -> bool {
+        self.peer
+            .lock()
+            .map(|peer| peer.send_signal_message(message))
             .unwrap_or(false)
     }
 

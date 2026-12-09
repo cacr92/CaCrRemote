@@ -470,6 +470,11 @@ fn start_host(
         &app,
         &config,
         &state.paths.log_dir.to_string_lossy(),
+        &state
+            .paths
+            .cache_dir
+            .join("announcement_catalog")
+            .to_string_lossy(),
         &identity,
         self_hosted,
         fps.unwrap_or(60),

@@ -39,6 +39,10 @@ const MAX_REMOTE_RESULTS: usize = 512;
 const MAX_EVENTS: usize = 64;
 /// Bounded native clipboard queue; one 4 MiB text is at most 256 chunks.
 const MAX_NATIVE_CLIPBOARD_PACKETS: usize = 256;
+
+/// Signaling carries small JSON messages; announcements pages are the largest.
+const MAX_SIGNAL_MESSAGE_BYTES: usize = 1024 * 1024;
+const MAX_SIGNAL_MESSAGES: usize = 64;
 /// Bounded audio queue (48 kHz mono s16le).
 const MAX_AUDIO_BYTES: usize = 96_000;
 /// Largest PCM callback payload.
@@ -92,6 +96,8 @@ pub trait Transport: Send {
     fn leave(&self, transmission_id: &str);
     fn send(&self, stream: &str, payload: &[u8]) -> bool;
     fn request_video_keyframe(&self, device: &str, stream: &str);
+    /// Application signaling (announcements, presence), not media.
+    fn signal(&self, message: &[u8]) -> bool;
 }
 
 /// One queued library callback.
@@ -102,6 +108,7 @@ enum Event {
     NativeClipboard(Vec<u8>),
     Control(Vec<u8>),
     File(Vec<u8>, bool),
+    SignalMessage(Vec<u8>),
 }
 
 /// Signaling/login event, mirroring `MiniRtcSignalStatus`.
@@ -229,6 +236,14 @@ impl SessionCallbacks {
         self.shared.enqueue(Event::Connection(status));
     }
 
+    /// One application signaling message; oversized payloads are dropped
+    /// before they enter the bounded queue.
+    pub fn signal_message(&self, message: &[u8]) {
+        if !message.is_empty() && message.len() <= MAX_SIGNAL_MESSAGE_BYTES {
+            self.shared.enqueue(Event::SignalMessage(message.to_vec()));
+        }
+    }
+
     pub fn data(&self, data: &[u8], stream: &str) {
         if data.is_empty() || stream.len() >= 64 {
             return;
@@ -341,6 +356,7 @@ pub struct ControllerSession {
     clipboard_ready: bool,
     clipboard_assembler: web_clipboard::Assembler,
     native_clipboard: VecDeque<Vec<u8>>,
+    signal_messages: VecDeque<Vec<u8>>,
     clipboard_chunked: bool,
     files: Option<ControllerFiles>,
     preview_request: u32,
@@ -412,6 +428,7 @@ impl ControllerSession {
             clipboard_ready: false,
             clipboard_assembler: web_clipboard::Assembler::default(),
             native_clipboard: VecDeque::new(),
+            signal_messages: VecDeque::new(),
             clipboard_chunked: false,
             files: None,
             preview_request: 0,
@@ -485,6 +502,7 @@ impl ControllerSession {
         self.clipboard_ready = false;
         self.clipboard_assembler = web_clipboard::Assembler::default();
         self.native_clipboard.clear();
+        self.signal_messages.clear();
         self.clipboard_chunked = false;
         self.displays.clear();
         self.host_platform = HostPlatform::Unknown;
@@ -560,6 +578,11 @@ impl ControllerSession {
                         && self.native_clipboard.len() < MAX_NATIVE_CLIPBOARD_PACKETS
                     {
                         self.native_clipboard.push_back(data);
+                    }
+                }
+                Event::SignalMessage(message) => {
+                    if self.signal_messages.len() < MAX_SIGNAL_MESSAGES {
+                        self.signal_messages.push_back(message);
                     }
                 }
                 Event::Control(data) => self.handle_control(&data),
@@ -851,6 +874,7 @@ impl ControllerSession {
     fn close_peers(&mut self) {
         self.files = None;
         self.native_clipboard.clear();
+        self.signal_messages.clear();
         self.clipboard_chunked = false;
         if let Ok(mut state) = self.shared.data.lock() {
             state.stopping = true;
@@ -1253,6 +1277,24 @@ impl ControllerSession {
         self.native_clipboard.drain(..).collect()
     }
 
+    /// Drains application signaling messages (announcements, presence).
+    pub fn take_signal_messages(&mut self) -> Vec<Vec<u8>> {
+        self.signal_messages.drain(..).collect()
+    }
+
+    /// Sends one application signaling message through the peer.
+    pub fn send_signal_message(&self, message: &[u8]) -> bool {
+        !message.is_empty()
+            && message.len() <= MAX_SIGNAL_MESSAGE_BYTES
+            && self
+                .shared
+                .transport
+                .lock()
+                .ok()
+                .and_then(|transport| transport.as_ref().map(|t| t.signal(message)))
+                .unwrap_or(false)
+    }
+
     /// Sends one native clipboard packet to the host.
     pub fn send_native_clipboard(&self, packet: &[u8]) -> bool {
         !packet.is_empty()
@@ -1489,6 +1531,7 @@ mod tests {
         sent: Mutex<Vec<(String, String)>>,
         joined: Mutex<Vec<String>>,
         keyframes: Mutex<Vec<(String, String)>>,
+        signals: Mutex<Vec<String>>,
     }
 
     impl Transport for Recorder {
@@ -1512,6 +1555,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((device.into(), stream.into()));
+        }
+
+        fn signal(&self, message: &[u8]) -> bool {
+            self.signals
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(message).into());
+            true
         }
     }
 
@@ -1582,6 +1633,9 @@ mod tests {
         }
         fn request_video_keyframe(&self, device: &str, stream: &str) {
             self.0.request_video_keyframe(device, stream);
+        }
+        fn signal(&self, message: &[u8]) -> bool {
+            self.0.signal(message)
         }
     }
 
@@ -1918,6 +1972,32 @@ mod tests {
             .send_native_clipboard(&vec![b'x'; MAX_CLIPBOARD_BYTES + 1]));
         harness.session.disconnect();
         assert!(!harness.session.send_native_clipboard(b"after"));
+    }
+
+    #[test]
+    fn signal_messages_are_bounded_and_use_the_transport() {
+        let mut harness = harness();
+        harness.connect();
+        harness
+            .callbacks
+            .signal_message(br#"{"type":"announcements"}"#);
+        harness
+            .callbacks
+            .signal_message(&vec![b'x'; MAX_SIGNAL_MESSAGE_BYTES + 1]);
+        harness.session.tick(Instant::now());
+        let messages = harness.session.take_signal_messages();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0], br#"{"type":"announcements"}"#);
+        assert!(harness.session.take_signal_messages().is_empty());
+
+        assert!(harness
+            .session
+            .send_signal_message(br#"{"type":"client_info"}"#));
+        assert!(!harness.session.send_signal_message(b""));
+        assert_eq!(
+            harness.recorder.signals.lock().unwrap().as_slice(),
+            [r#"{"type":"client_info"}"#]
+        );
     }
 
     #[test]

@@ -21,11 +21,11 @@ use crossdesk_minirtc_sys::{
     MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection,
     MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
     MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame, MiniRtcSendDataFrame,
-    MiniRtcSendReliableDataFrame, MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory,
-    MiniRtcSetDiagnosticDirectory, MiniRtcSignalExchangeStage, MiniRtcSignalStatus,
-    MiniRtcTraversalMode, MiniRtcVideoContentType_ScreenContent,
-    MiniRtcVideoDegradationPreference_MaintainResolution, MiniRtcVideoFrame,
-    MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
+    MiniRtcSendReliableDataFrame, MiniRtcSendSignalMessage, MiniRtcSendVideoFrame,
+    MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
+    MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
+    MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
+    MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
 };
 
 /// One 10 ms frame of 48 kHz mono signed 16-bit PCM.
@@ -513,6 +513,15 @@ impl Peer {
             return false;
         };
         unsafe { MiniRtcSetAnnouncementCacheDirectory(self.handle, path.as_ptr()) == 0 }
+    }
+
+    /// Sends one application signaling message (callbacks reply through
+    /// [`PeerEvents::signal_message`]); false when the socket is unavailable.
+    pub fn send_signal_message(&self, message: &[u8]) -> bool {
+        !message.is_empty()
+            && unsafe {
+                MiniRtcSendSignalMessage(self.handle, message.as_ptr().cast(), message.len()) == 0
+            }
     }
 }
 
