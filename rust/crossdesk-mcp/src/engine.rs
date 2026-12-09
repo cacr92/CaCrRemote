@@ -251,6 +251,10 @@ impl Sessions {
         Ok(view)
     }
 
+    pub fn view_exists(&self, id: &str) -> bool {
+        self.views.lock().unwrap().contains_key(id)
+    }
+
     pub fn describe(self: &Arc<Self>, view: &View) -> Map<String, Value> {
         describe(view, now_ms())
     }
@@ -3387,6 +3391,70 @@ for line in sys.stdin:
             .unwrap();
         let session = sessions.session(view.session.as_deref().unwrap()).unwrap();
         assert!(!session.desired_control.load(Ordering::SeqCst));
+        sessions.close();
+        let _ = std::fs::remove_file(agent);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminal_panel_serves_frames_over_a_local_socket() {
+        let agent = agent_path();
+        let (store, directory) = store_with(device("Mac", "123456789"));
+        set_password();
+        let sessions = Sessions::new(
+            store,
+            Panel::Terminal,
+            Some(agent.to_string_lossy().into()),
+            None,
+        );
+        let view = sessions.create(ViewPanel::Terminal, None).unwrap();
+        let panel = crate::terminal::TerminalPanel::new(Arc::clone(&sessions));
+        let opened = panel.open(&sessions.view(&view.id).unwrap()).unwrap();
+        assert_eq!(opened["terminal_command"]["command"], "crossdesk-mcp");
+        assert!(opened["next_step"]
+            .as_str()
+            .unwrap()
+            .contains("crossdesk_get_session"));
+        let client = crate::terminal::TerminalClient::attach(
+            &sessions.store.directory.to_string_lossy(),
+            &view.id,
+        )
+        .unwrap();
+        assert_eq!(
+            client.call("ready", &json!({}), 2000).unwrap()["panel_status"],
+            "ready"
+        );
+        sessions
+            .ui_action(
+                &sessions.view(&view.id).unwrap(),
+                "connect",
+                &json!({
+                    "device_alias": "Mac",
+                    "password": "pässwörd",
+                }),
+            )
+            .unwrap();
+        let frame = client
+            .call(
+                "frame",
+                &json!({"columns": 80, "rows": 24, "colors": 8, "cell_aspect": 0.5}),
+                3000,
+            )
+            .unwrap();
+        assert_eq!(frame["frame"], "ok");
+        assert_eq!(
+            client
+                .call(
+                    "frame",
+                    &json!({"columns": 0, "rows": 24, "colors": 8, "cell_aspect": 0.5}),
+                    3000,
+                )
+                .unwrap_err()
+                .code,
+            "INVALID_ARGUMENT"
+        );
+        panel.close();
         sessions.close();
         let _ = std::fs::remove_file(agent);
         let _ = std::fs::remove_dir_all(directory);
