@@ -155,6 +155,25 @@ impl SettingsDto {
     }
 }
 
+/// Applies the login item on platforms with a ported autostart backend.
+#[cfg(target_os = "macos")]
+fn apply_autostart(enabled: bool) -> bool {
+    use crossdesk_platform::macos_autostart;
+    if enabled {
+        let executable = macos_autostart::autostart_executable_path();
+        !executable.is_empty() && macos_autostart::enable_autostart(APP_NAME, &executable)
+    } else {
+        !macos_autostart::is_autostart_enabled(APP_NAME)
+            || macos_autostart::disable_autostart(APP_NAME)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_autostart(_enabled: bool) -> bool {
+    // The Windows service and Linux login entry land with their platform units.
+    true
+}
+
 fn proxy_mode_value(mode: ProxyMode) -> i32 {
     match mode {
         ProxyMode::Off | ProxyMode::Invalid => 0,
@@ -223,9 +242,18 @@ fn save_settings(
     }
     let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
     let previous_ip_only = config.is_ip_direct_only();
+    let previous_autostart = config.is_autostart_enabled();
     settings.apply(&mut config)?;
     let ip_only = config.is_ip_direct_only();
+    let autostart = config.is_autostart_enabled();
     drop(config);
+    if autostart != previous_autostart && !apply_autostart(autostart) {
+        // Keep the stored preference in step with the login item that exists.
+        if let Ok(mut config) = state.config.lock() {
+            let _ = config.set_autostart(previous_autostart);
+        }
+        return Err("Cannot configure autostart".into());
+    }
     // Turning on IP-only mode stops the ID-signaling host and controller,
     // like `StopIdConnections` in the C++ client.
     if ip_only && !previous_ip_only {
