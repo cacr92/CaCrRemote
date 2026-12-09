@@ -5,6 +5,7 @@
 
 pub mod announcement_inbox;
 pub mod build_identity;
+pub mod clipboard_file_protocol;
 pub mod clipboard_text_channels;
 pub mod config_center;
 pub mod connection_auth;
