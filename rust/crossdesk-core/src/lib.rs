@@ -12,6 +12,7 @@ pub mod cursor_image;
 pub mod cursor_image_decode;
 pub mod device_login;
 pub mod device_presence;
+pub mod display_resolution_state;
 pub mod gui_state;
 pub mod host_session;
 pub mod hpke;
