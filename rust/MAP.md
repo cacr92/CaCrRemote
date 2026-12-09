@@ -155,6 +155,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6af | `network/lan/lan_transport.cpp`（监听地址策略、Socket 地址文本、绑定失败文案） | `lan_transport_policy.rs` | gated | 单测 2 项（v4-mapped 归一、IPv6 scope、通配/本机接口/非法端口校验）；套接字、双栈探测与 TLS 随平台单元 |
 | 6ag | `network/lan/lan_identity.cpp`（EC P-256 自签证书、SHA-256 公钥指纹、有效期/自签/EKU/KU 校验、密钥匹配） | `lan_certificate.rs` | gated | 单测 5 项（生成与 0600、指纹稳定、异密钥拒绝、垃圾/篡改 PEM 拒绝、`LanIdentity::open` 真实证书往返）；TLS 握手与信任绑定随传输单元 |
 | 6ah | `network/lan/lan_session_manager.cpp`（阶段机、序列校验、准备期排队、超时、ready 授权） | `lan_session.rs` | gated | 单测 8 项（出站 auth、入站 auth 提交、auth_result 与拒绝、offer/candidate、准备期 answer/candidate 排队与序列、auth 错误重试、ready 条件、超时文案）；传输/MiniRTC/线程与管理器接线随 LAN 管理器单元 |
+| 6ai | `network/lan/lan_transport.cpp`（错误分级、候选地址交错/去重/上限、错峰延迟、拨号超时文案） | `lan_dial_policy.rs` | gated | 单测 5 项（错误分级、地址族交错与去重、多播优先、v4-mapped 跳过与 16 上限、错峰与超时文案）；套接字/TLS/多播查询随平台传输单元 |
 
 ## 单元 4：`apps/cli` 拆分
 
