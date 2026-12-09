@@ -1,7 +1,6 @@
 //! `crossdesk-cli` entry point, from `apps/cli/main.cpp`.
 //!
-//! `view` and `bridge --stdio` are ported; `agent` and `diagnostics` still run
-//! in the C++ CLI until the remaining units land.
+//! `view`, `bridge --stdio`, `agent --stdio` and `diagnostics` are ported.
 
 #[cfg(unix)]
 fn main() {
@@ -19,6 +18,7 @@ mod platform {
     use std::env;
     use std::path::PathBuf;
 
+    use crossdesk_cli::agent;
     use crossdesk_cli::bridge;
     use crossdesk_cli::terminal_io;
     use crossdesk_cli::view;
@@ -69,6 +69,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
         secret_fd: i32,
         fps_explicit: bool,
         last_failure: bool,
+        video_ws: bool,
     }
 
     pub fn run() -> i32 {
@@ -134,6 +135,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
         match command.as_str() {
             "view" => run_view(&device, settings),
             "bridge" => run_bridge(settings),
+            "agent" => run_agent(settings),
             "diagnostics" => run_diagnostics(settings),
             other => {
                 eprintln!("crossdesk-cli: {other} is not ported yet");
@@ -161,6 +163,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
             secret_fd: 3,
             fps_explicit: false,
             last_failure: false,
+            video_ws: false,
         };
         if command == "agent" {
             settings.options.fps = 30;
@@ -170,7 +173,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
             match argument.as_str() {
                 "--control" if command == "view" => settings.control = true,
                 "--stdio" if command != "view" => settings.stdio = true,
-                "--video-ws" if command == "agent" => {}
+                "--video-ws" if command == "agent" => settings.video_ws = true,
                 "--last-failure" if command == "diagnostics" => settings.last_failure = true,
                 "--proxy" | "--server" | "--port" | "--quality" | "--log-dir" | "--fps"
                 | "--display" | "--renderer" | "--ansi-detail" | "--cell-aspect" | "--zoom"
@@ -361,6 +364,49 @@ No IP direct connection, audio playback, clipboard or file transfer support.
             })
         );
         bridge::run(output, options, settings.secret_fd)
+    }
+
+    fn run_agent(settings: Settings) -> i32 {
+        let Ok(log_directory) = terminal_io::logs() else {
+            eprintln!("crossdesk-cli: cannot create private log directory");
+            return 1;
+        };
+        let mut options = settings.options;
+        if options.log_directory.is_empty() {
+            options.log_directory = log_directory;
+        }
+        let output = terminal_io::duplicate(1);
+        if output < 0 {
+            eprintln!("crossdesk-cli: cannot preserve output channel");
+            return 1;
+        }
+        let log = terminal_io::open_log(&format!("{}/client.log", options.log_directory));
+        if log < 0 || terminal_io::redirect(log, 2) < 0 {
+            eprintln!("crossdesk-cli: cannot open diagnostic log");
+            return 1;
+        }
+        terminal_io::close(log);
+        if terminal_io::redirect(2, 1) < 0 {
+            eprintln!("crossdesk-cli: cannot isolate protocol output");
+            return 1;
+        }
+        eprintln!(
+            "{}",
+            json!({
+                "event": "startup",
+                "executable": env::args().next().unwrap_or_default(),
+                "terminal_program": env::var("TERM_PROGRAM").unwrap_or_default(),
+                "input_shortcuts": "local_commands_v2",
+                "log_directory": options.log_directory,
+            })
+        );
+        match agent::Automation::new(output, options, settings.secret_fd, settings.video_ws) {
+            Some(mut automation) => automation.run(),
+            None => {
+                eprintln!("crossdesk-cli: cannot initialize automation channel");
+                1
+            }
+        }
     }
 
     fn doctor(arguments: &[String]) -> i32 {

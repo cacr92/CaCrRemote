@@ -4,6 +4,8 @@
 //! translation layers land here first and are held to the C++ behavior by the
 //! differential harness under `rust/difftest`.
 
+#[cfg(unix)]
+pub mod agent;
 pub mod automation;
 #[cfg(unix)]
 pub mod bridge;

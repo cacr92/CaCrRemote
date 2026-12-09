@@ -26,7 +26,7 @@
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2j 已 gate；2k 与诊断待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
-| 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a gate；4b 终端 IO、View（自适应预览/Kitty/Sixel/共享图像）、stdio 桥、`doctor`/`diagnostics`、预览 WebSocket 已 gate（21 项单测），agent 待迁移 |
+| 4 | `apps/cli` | `rust/crossdesk-cli` | gated | 4a gate；4b 终端 IO、View（自适应预览/Kitty/Sixel/共享图像）、stdio 桥、`doctor`/`diagnostics`、预览 WebSocket、agent 自动化全部 gate（27 项单测）；Windows 控制台随单元 8 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6t 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `crossdesk-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；屏幕采集/串流发送与设备列表随 8 |
@@ -125,7 +125,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
 | --- | --- | --- | --- | --- |
 | 4a | `automation_protocol.h/.cpp` | `automation.rs` | gated | 单测 4 项 + 54 条差分语料 + 随机 fuzz |
-| 4b | `agent.cpp`、`main.cpp`、`video_server.cpp`、`terminal_io_*.cpp` | `terminal_io.rs`、`view.rs`、`bridge.rs`、`main.rs`、`crossdesk-client` | porting | 终端 IO 4 项 + 桥协议 5 项 + View 辅助逻辑 3 项 + VideoServer 5 项（授权/头格式/端到端预览）单测；View、`bridge --stdio`、`diagnostics`（MiniRTC 诊断报告 FFI）、loopback WebSocket 预览通道可用，agent 待迁移，Windows 控制台随单元 8 |
+| 4b | `agent.cpp`、`main.cpp`、`video_server.cpp`、`terminal_io_*.cpp` | `terminal_io.rs`、`view.rs`、`bridge.rs`、`agent.rs`、`main.rs`、`crossdesk-client` | gated | 终端 IO 4 项 + 桥协议 5 项 + View 辅助逻辑 3 项 + VideoServer 5 项 + agent 协议/校验 6 项 = 27 项单测；View、`bridge --stdio`、`agent --stdio`（握手、状态、截图/终端、动作序列、观察/等待、音频、剪贴板、文件、桌面/系统、viewer 控制、视频票据、退出排空）、`diagnostics`（MiniRTC 诊断报告 FFI）、loopback WebSocket 预览通道可用；Windows 控制台随单元 8 |
 
 ## 单元 3：`libs/terminal` 拆分
 
