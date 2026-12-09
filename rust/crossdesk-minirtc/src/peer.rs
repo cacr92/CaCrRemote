@@ -15,13 +15,14 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use crossdesk_minirtc_sys::{
-    MiniRtcConnectionStatus, MiniRtcCreatePeer, MiniRtcDesktopEncodingMode_LowLoad,
-    MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection, MiniRtcLeaveConnection,
-    MiniRtcNetTrafficStats, MiniRtcParams, MiniRtcPeerPtr, MiniRtcSetAnnouncementCacheDirectory,
-    MiniRtcSetDiagnosticDirectory, MiniRtcSignalExchangeStage, MiniRtcSignalStatus,
-    MiniRtcTraversalMode, MiniRtcVideoContentType_ScreenContent,
-    MiniRtcVideoDegradationPreference_MaintainResolution, MiniRtcVideoFrame,
-    MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
+    MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
+    MiniRtcCreatePeerWithSignalingProxy, MiniRtcCreatePeerWithVideoCodec,
+    MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection,
+    MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
+    MiniRtcPeerPtr, MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
+    MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
+    MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
+    MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
 };
 
 /// Signaling/login event.
@@ -175,6 +176,38 @@ pub trait PeerEvents: Send + Sync + 'static {
     }
 }
 
+/// Preferred native video codec.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VideoCodec {
+    #[default]
+    H264,
+    Av1,
+    H265,
+    H264Only,
+}
+
+impl VideoCodec {
+    fn raw(self) -> crossdesk_minirtc_sys::MiniRtcVideoCodec {
+        use crossdesk_minirtc_sys::*;
+        match self {
+            Self::H264 => MiniRtcVideoCodec_H264,
+            Self::Av1 => MiniRtcVideoCodec_AV1,
+            Self::H265 => MiniRtcVideoCodec_H265,
+            Self::H264Only => MiniRtcVideoCodec_H264Only,
+        }
+    }
+}
+
+/// Proxy applied to every signaling retry and to media when `signaling_only`
+/// is false. The URL must already be normalized.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeerProxy {
+    pub url: String,
+    pub username: String,
+    pub credential: String,
+    pub signaling_only: bool,
+}
+
 /// Connection settings for [`Peer::new`]. Defaults match the desktop host:
 /// screen content, high quality, 60 fps, maintain resolution, low-load encoding.
 #[derive(Debug, Clone)]
@@ -194,6 +227,9 @@ pub struct PeerConfig {
     pub direct_start_bitrate_bps: i32,
     pub relay_start_bitrate_bps: i32,
     pub disable_receiver_padding_probing: bool,
+    pub codec: VideoCodec,
+    /// `None` connects directly; an invalid proxy fails creation.
+    pub proxy: Option<PeerProxy>,
 }
 
 impl Default for PeerConfig {
@@ -209,6 +245,8 @@ impl Default for PeerConfig {
             direct_start_bitrate_bps: 0,
             relay_start_bitrate_bps: 0,
             disable_receiver_padding_probing: false,
+            codec: VideoCodec::H264,
+            proxy: None,
         }
     }
 }
@@ -270,6 +308,7 @@ impl Peer {
         params.hardware_acceleration = config.hardware_acceleration;
         params.native_video_output = config.native_video_output;
         params.enable_srtp = config.enable_srtp;
+        params.av1_encoding = config.codec == VideoCodec::Av1;
         params.direct_start_bitrate_bps = config.direct_start_bitrate_bps;
         params.relay_start_bitrate_bps = config.relay_start_bitrate_bps;
         params.disable_receiver_padding_probing = config.disable_receiver_padding_probing;
@@ -295,7 +334,7 @@ impl Peer {
         context.params.user_id = context._user_id.as_ptr();
         context.params.user_data = (&context.callbacks as *const Callbacks).cast_mut().cast();
 
-        let handle = unsafe { MiniRtcCreatePeer(&context.params) };
+        let handle = unsafe { create_peer(&context, config) };
         if handle.is_null() {
             return Err(PeerError::CreateFailed);
         }
@@ -345,6 +384,40 @@ impl Drop for Peer {
     fn drop(&mut self) {
         // The context outlives the handle: destroy first, then release it.
         unsafe { MiniRtcDestroyPeer(&mut self.handle) };
+    }
+}
+
+/// The proxy strings are copied during creation, so they only need to outlive
+/// this call; `params`, `user_id` and the callback context must outlive the peer.
+unsafe fn create_peer(context: &PeerContext, config: &PeerConfig) -> *mut MiniRtcPeerPtr {
+    let params = &context.params;
+    let log_path = context._user_id.as_ptr();
+    let codec = config.codec.raw();
+    match &config.proxy {
+        None => unsafe { MiniRtcCreatePeerWithVideoCodec(params, log_path, codec) },
+        Some(proxy) if proxy.signaling_only => {
+            let Ok(url) = CString::new(proxy.url.as_str()) else {
+                return std::ptr::null_mut();
+            };
+            unsafe { MiniRtcCreatePeerWithSignalingProxy(params, log_path, codec, url.as_ptr()) }
+        }
+        Some(proxy) => {
+            let (Ok(url), Ok(username), Ok(credential)) = (
+                CString::new(proxy.url.as_str()),
+                CString::new(proxy.username.as_str()),
+                CString::new(proxy.credential.as_str()),
+            ) else {
+                return std::ptr::null_mut();
+            };
+            let settings = MiniRtcNetworkProxy {
+                struct_size: std::mem::size_of::<MiniRtcNetworkProxy>(),
+                version: 1,
+                url: url.as_ptr(),
+                username: username.as_ptr(),
+                password: credential.as_ptr(),
+            };
+            unsafe { MiniRtcCreatePeerWithNetworkProxy(params, log_path, codec, &settings) }
+        }
     }
 }
 
@@ -771,6 +844,44 @@ mod tests {
         assert_eq!(
             Peer::new(&config, events.clone()).err(),
             Some(PeerError::InvalidConfig)
+        );
+    }
+
+    #[test]
+    fn proxies_reach_peer_creation() {
+        let events = Arc::new(Recorder::default());
+        let base = PeerConfig {
+            signal_server: "127.0.0.1".to_string(),
+            user_id: "123456789".to_string(),
+            ..PeerConfig::default()
+        };
+
+        let mut signaling = base.clone();
+        signaling.proxy = Some(PeerProxy {
+            url: "http://127.0.0.1:3128".to_string(),
+            signaling_only: true,
+            ..PeerProxy::default()
+        });
+        let _peer = Peer::new(&signaling, events.clone()).expect("signaling proxy");
+
+        let mut full = base.clone();
+        full.proxy = Some(PeerProxy {
+            url: "http://proxy.example:8080".to_string(),
+            username: "user".to_string(),
+            credential: "c0ffee".to_string(),
+            signaling_only: false,
+        });
+        let _peer = Peer::new(&full, events.clone()).expect("network proxy");
+
+        let mut invalid = base;
+        invalid.proxy = Some(PeerProxy {
+            url: "not a proxy".to_string(),
+            signaling_only: true,
+            ..PeerProxy::default()
+        });
+        assert_eq!(
+            Peer::new(&invalid, events).err(),
+            Some(PeerError::CreateFailed)
         );
     }
 

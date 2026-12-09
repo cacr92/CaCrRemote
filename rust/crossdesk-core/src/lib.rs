@@ -12,6 +12,7 @@ pub mod cursor_image_decode;
 pub mod device_login;
 pub mod device_presence;
 pub mod gui_state;
+pub mod identity_cache;
 pub mod identity_store;
 pub mod ini;
 pub mod legacy_display_input;

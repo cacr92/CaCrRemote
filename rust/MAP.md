@@ -118,6 +118,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6r | `gui/runtime/local_host_status.h` | `local_host_status.rs` | gated | 单测 2 项（按 section 置脏、自托管联动、诊断路径保留、递归合并） |
 | 6s | `gui/runtime/cursor_image.*` | `cursor_image.rs` | gated | 单测 3 项（FNV id 覆盖几何/缩放/像素、Base64 PNG 往返、非法尺寸拒绝）；PNG 编码器与 stb 字节不同但解码一致 |
 | 6t | `gui/runtime/cursor_image_decode.*` | `cursor_image_decode.rs` | gated | 单测 3 项（Base64/PNG 校验、尺寸一致、有界 inflate、热点裁剪、非法输入拒绝） |
+| 6u | `common/credential_cache.h`、`settings_manager.*`（身份缓存） | `identity_cache.rs` | gated | 单测 7 项（v3 448 字节布局与 FNV 校验、v1/v2/v3 原子写入 0600、v2→v3 迁移、损坏回退、身份格式校验、pending 变更暂存/拒绝覆盖/提升/清除）；Linux 加密读取与 Windows 共享身份发布属平台单元 |
 
 ## 单元 4：`apps/cli` 拆分
 

@@ -77,6 +77,15 @@ pub fn ensure_directory(
 /// and files readable by group or others.
 #[cfg(unix)]
 pub fn read(path: &Path) -> Result<String, PrivateFileError> {
+    let bytes = read_bytes(path)?;
+    String::from_utf8(bytes).map_err(|error| {
+        PrivateFileError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    })
+}
+
+/// Byte-for-byte variant of [`read`] with the same privacy checks.
+#[cfg(unix)]
+pub fn read_bytes(path: &Path) -> Result<Vec<u8>, PrivateFileError> {
     use std::os::unix::fs::MetadataExt;
 
     let metadata = std::fs::symlink_metadata(path)?;
@@ -91,10 +100,7 @@ pub fn read(path: &Path) -> Result<String, PrivateFileError> {
     if metadata.len() > MAX_BYTES {
         return Err(PrivateFileError::TooLarge);
     }
-    let bytes = std::fs::read(path)?;
-    String::from_utf8(bytes).map_err(|error| {
-        PrivateFileError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
-    })
+    std::fs::read(path).map_err(PrivateFileError::from)
 }
 
 #[cfg(not(unix))]
@@ -102,8 +108,19 @@ pub fn read(_path: &Path) -> Result<String, PrivateFileError> {
     Err(PrivateFileError::Unsupported)
 }
 
+#[cfg(not(unix))]
+pub fn read_bytes(_path: &Path) -> Result<Vec<u8>, PrivateFileError> {
+    Err(PrivateFileError::Unsupported)
+}
+
 #[cfg(unix)]
 pub fn write(path: &Path, text: &str) -> Result<(), PrivateFileError> {
+    write_bytes(path, text.as_bytes())
+}
+
+/// Byte-for-byte variant of [`write`], for fixed-layout binary caches.
+#[cfg(unix)]
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), PrivateFileError> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -120,7 +137,7 @@ pub fn write(path: &Path, text: &str) -> Result<(), PrivateFileError> {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW);
         let mut file = options.open(&temporary)?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&temporary, path)?;
@@ -136,6 +153,11 @@ pub fn write(path: &Path, text: &str) -> Result<(), PrivateFileError> {
 
 #[cfg(not(unix))]
 pub fn write(_path: &Path, _text: &str) -> Result<(), PrivateFileError> {
+    Err(PrivateFileError::Unsupported)
+}
+
+#[cfg(not(unix))]
+pub fn write_bytes(_path: &Path, _bytes: &[u8]) -> Result<(), PrivateFileError> {
     Err(PrivateFileError::Unsupported)
 }
 
