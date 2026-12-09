@@ -8,6 +8,7 @@ pub mod build_identity;
 pub mod config_center;
 pub mod connection_auth;
 pub mod device_login;
+pub mod device_presence;
 pub mod gui_state;
 pub mod identity_store;
 pub mod ini;
