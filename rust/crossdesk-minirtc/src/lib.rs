@@ -165,6 +165,26 @@ pub fn is_direct_address_pair(local: &str, remote: &str) -> bool {
     }
 }
 
+/// `HistoryServerEndpoint`: history directories are keyed by a canonical
+/// signaling endpoint, so an embedded port and the WebSocket route both count.
+/// Unparseable input keeps `invalid/<port>/<address>`.
+pub fn history_server_endpoint(address: &str, port: i32) -> String {
+    let Some(parsed) = parse_signal_server_address(address) else {
+        return format!("invalid/{port}/{address}");
+    };
+    let mut host = parsed.host.to_ascii_lowercase();
+    if host.ends_with('.') {
+        host.pop();
+    }
+    if host.len() > 2 && host.starts_with('[') && host.ends_with(']') {
+        if let Ok(literal) = host[1..host.len() - 1].parse::<std::net::Ipv6Addr>() {
+            host = format!("[{literal}]");
+        }
+    }
+    let port = parsed.port.map_or(port, i32::from);
+    format!("{host}:{port}{}", parsed.target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -221,6 +241,24 @@ mod tests {
         assert!(is_direct_address_pair("10.0.0.2", "10.0.0.3"));
         assert!(!is_direct_address_pair("10.0.0.2", "::1"));
         assert!(!is_direct_address_pair("not-an-ip", "10.0.0.3"));
+    }
+
+    #[test]
+    fn history_endpoints_are_canonical() {
+        use super::history_server_endpoint;
+        assert_eq!(
+            history_server_endpoint("Signal.Example.COM.", 443),
+            "signal.example.com:443"
+        );
+        assert_eq!(
+            history_server_endpoint("signal.example.com:8443/ws", 443),
+            "signal.example.com:8443/ws"
+        );
+        assert_eq!(
+            history_server_endpoint("[2001:0DB8:0:0:0:0:0:1]", 443),
+            "[2001:db8::1]:443"
+        );
+        assert_eq!(history_server_endpoint("", 443), "invalid/443/");
     }
 
     #[test]
