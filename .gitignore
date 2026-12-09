@@ -16,3 +16,8 @@ xcuserdata/
 
 # CLI npm dependencies
 node_modules/
+
+# Rust build artifacts
+rust/target/
+rust/*/target/
+rust/difftest/.build/

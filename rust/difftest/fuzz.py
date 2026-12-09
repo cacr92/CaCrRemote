@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+"""Randomized differential fuzz for the Rust wire port.
+
+Generates commands in the same op space as corpus/wire.jsonl, feeds them to the
+C++ oracle and the Rust twin, and reports the first line that differs.
+Run ./run.sh once first so both binaries exist.
+
+    ./fuzz.py --seed 7 --count 4000
+"""
+
+import argparse
+import json
+import random
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ORACLE = HERE / ".build" / "oracle"
+TWIN = HERE / "target" / "release" / "difftest"
+
+FRAME_RATES = [30, 60, 120, 144]
+PLATFORMS = ["windows", "macos", "linux", "ios", "android", "harmonyos", "unknown", "", "future-os"]
+TYPES = list(range(22)) + [99, -1]
+
+
+def dumps(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def run(binary, lines):
+    result = subprocess.run(
+        [str(binary)], input="\n".join(lines) + "\n", capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        sys.exit(f"{binary} exited {result.returncode}: {result.stderr[:2000]}")
+    return result.stdout.splitlines()
+
+
+def rnd_float(rng):
+    return rng.choice(
+        [0.0, 0.5, 1.0, -1.0, 0.25, 1e-3, 123.456, 1e10, "nan", "inf", "-inf",
+         f"bits:{rng.randrange(1 << 32):08x}"]
+    )
+
+
+def rnd_unit(rng):
+    return rng.choice([0.0, 0.25, 0.5, 0.75, 1.0, round(rng.random(), 4)])
+
+
+def rnd_text(rng, limit=8):
+    alphabet = "abcXYZ019 _-./字世"
+    return "".join(rng.choice(alphabet) for _ in range(rng.randrange(limit + 1)))
+
+
+def rnd_ascii(rng, limit=8):
+    alphabet = "abcXYZ019 _-./"
+    return "".join(rng.choice(alphabet) for _ in range(rng.randrange(limit + 1)))
+
+
+def rnd_resolution(rng):
+    return {"width": rng.choice([1, 2, 640, 1920, 2560, 32768]), "height": rng.choice([1, 2, 480, 1080, 1600, 32768])}
+
+
+def maybe(rng, probability=0.5):
+    return rng.random() < probability
+
+
+def rnd_resolution_info(rng):
+    info = {
+        "display_id": rng.randrange(32),
+        "display_key": rng.choice(["built-in", "ext", "S1", rnd_text(rng, 4)]),
+        "width": rnd_resolution(rng)["width"],
+        "height": rnd_resolution(rng)["height"],
+    }
+    if maybe(rng):
+        info["pixel_size"] = rnd_resolution(rng)
+    if maybe(rng):
+        info["modes"] = [rnd_resolution(rng) for _ in range(rng.randrange(4))]
+    return info
+
+
+def rnd_preference(rng):
+    preference = {
+        "display_key": rng.choice(["built-in", "ext", "S1"]),
+        "width": rnd_resolution(rng)["width"],
+        "height": rnd_resolution(rng)["height"],
+    }
+    if maybe(rng):
+        preference["pixel_size"] = rnd_resolution(rng)
+    return preference
+
+
+def rnd_contacts(rng):
+    count = rng.randrange(11)
+    ids = rng.sample(range(32), count)
+    contacts = []
+    for index in range(count):
+        contact = {"id": ids[index], "phase": rng.randrange(4), "x": rnd_unit(rng), "y": rnd_unit(rng)}
+        contacts.append(contact)
+    if count == 1 and maybe(rng):
+        contacts[0]["pen"] = {
+            "pressure": rnd_unit(rng),
+            "tilt_x": rng.randrange(-90, 91),
+            "tilt_y": rng.randrange(-90, 91),
+            "flags": rng.randrange(4),
+        }
+    return contacts
+
+
+def rnd_host_info(rng):
+    info = {
+        "host_name": rng.choice(["Host", "Test Mac", rnd_ascii(rng, 60)]),
+        "app_version": rng.choice(["", "1.5.3", "1.5.3-2-20260928", "2.0.0-1"]),
+        "platform": rng.choice(PLATFORMS),
+        "displays": [
+            {"name": rnd_text(rng, 10), "left": rng.randrange(-5000, 5000), "top": rng.randrange(-5000, 5000),
+             "right": rng.randrange(0, 8000), "bottom": rng.randrange(0, 8000)}
+            for _ in range(rng.randrange(3))
+        ],
+    }
+    for flag in [
+        "supports_privacy_screen", "supports_video_settings", "supports_microphone",
+        "supports_high_frame_rate", "supports_video_codec_status", "supports_text_input",
+        "supports_relative_mouse", "supports_precise_wheel", "supports_display_windows",
+        "supports_display_input", "supports_separate_display_cursor", "supports_native_touch",
+        "supports_native_pen", "uses_wayland_pointer", "supports_deskhub_preview",
+        "supports_deskhub_resolution", "supports_deskhub_fps15", "supports_deskhub_bandwidth",
+        "supports_file_browser", "supports_chunked_clipboard_text", "supports_file_clipboard",
+        "supports_cursor_image", "wayland_share_ended",
+    ]:
+        info[flag] = maybe(rng, 0.3)
+    info["file_clipboard_version"] = rng.randrange(4)
+    return info
+
+
+def rnd_cursor_state(rng):
+    state = {"seq": rng.randrange(1 << 32), "visible": maybe(rng), "shape": rng.randrange(29)}
+    if maybe(rng):
+        state["position_valid"] = maybe(rng)
+    state["x"] = rnd_float(rng) if maybe(rng, 0.3) else rnd_unit(rng)
+    state["y"] = rnd_float(rng) if maybe(rng, 0.3) else rnd_unit(rng)
+    if maybe(rng):
+        state["visual_offset_x"] = rnd_float(rng)
+    if maybe(rng):
+        state["visual_offset_y"] = rnd_float(rng)
+    if maybe(rng):
+        state["display_id"] = rng.randrange(-1, 32)
+    if maybe(rng):
+        state["position_update"] = maybe(rng)
+    if maybe(rng):
+        state["render_mode"] = rng.randrange(5)
+    if maybe(rng):
+        state["hidden_reason"] = rng.randrange(6)
+    if maybe(rng):
+        state["image_id"] = rng.choice([0, 1, rng.randrange(1 << 64)])
+    return state
+
+
+def rnd_encode_spec(rng):
+    kind = rng.choice(TYPES)
+    spec = {"type": kind}
+    if maybe(rng, 0.3):
+        spec["pointer_sequence"] = rng.randrange(1 << 32)
+    if maybe(rng, 0.3):
+        spec["mouse_display"] = rng.randrange(-1, 32)
+    if maybe(rng, 0.2):
+        spec["separate_display_cursor"] = maybe(rng)
+    if kind == 0:
+        mouse = {
+            "x": rnd_unit(rng) if maybe(rng, 0.8) else rnd_float(rng),
+            "y": rnd_unit(rng) if maybe(rng, 0.8) else rnd_float(rng),
+            "s": rng.randrange(-2, 3),
+            "flag": rng.randrange(9),
+        }
+        if maybe(rng):
+            mouse["relative"] = maybe(rng)
+        if maybe(rng):
+            mouse["dx"] = rnd_float(rng)
+            mouse["dy"] = rnd_float(rng)
+        if maybe(rng):
+            mouse["wheel_delta"] = rng.randrange(-240, 241)
+        spec["mouse"] = mouse
+    elif kind == 1:
+        spec["keyboard"] = {
+            "key_value": rng.choice([0, 65, 0xA3, rng.randrange(1 << 32), rng.randrange(1 << 64)]),
+            "scan_code": rng.randrange(1 << 16),
+            "extended": maybe(rng),
+            "flag": rng.randrange(2),
+        }
+    elif kind == 7:
+        spec["keyboard_state"] = {
+            "seq": rng.randrange(1 << 32),
+            "pressed_keys": [
+                {"key_value": rng.randrange(1 << 32), "scan_code": rng.randrange(1 << 16), "extended": maybe(rng)}
+                for _ in range(rng.randrange(40))
+            ],
+        }
+    elif kind == 8:
+        spec["cursor_state"] = rnd_cursor_state(rng)
+    elif kind == 20:
+        width = rng.randrange(1, 257)
+        height = rng.randrange(1, 257)
+        spec["cursor_bitmap"] = {
+            "image_id": rng.choice([1, rng.randrange(1 << 32), rng.randrange(1 << 64)]),
+            "width": width,
+            "height": height,
+            "hotspot_x": rng.randrange(0, width + 1),
+            "hotspot_y": rng.randrange(0, height + 1),
+            "scale_factor": rng.choice([1.0, 1.5, 2.0, f"bits:{rng.randrange(1 << 32):08x}"]),
+            "data": rng.choice(["AAAA", "aGVsbG8=", "A" * rng.randrange(1, 64)]),
+        }
+    elif kind == 3:
+        spec["host_info"] = rnd_host_info(rng)
+        if maybe(rng, 0.3):
+            spec["display_resolutions"] = [rnd_resolution_info(rng) for _ in range(rng.randrange(3))]
+        if maybe(rng, 0.3):
+            spec["preferred_display_resolutions"] = [rnd_preference(rng) for _ in range(rng.randrange(3))]
+    elif kind == 2:
+        spec["audio_capture"] = maybe(rng)
+    elif kind == 4:
+        spec["display_id"] = rng.randrange(-1, 64)
+    elif kind == 5:
+        spec["service_status"] = {"available": maybe(rng), "interactive_stage": rnd_ascii(rng, 40)}
+    elif kind == 6:
+        spec["service_command"] = {"flag": rng.randrange(2)}
+    elif kind == 9:
+        spec["privacy_command"] = {"flag": rng.randrange(4), "block_local_input": maybe(rng)}
+    elif kind == 10:
+        spec["privacy_status"] = {
+            "state": rng.randrange(6),
+            "supported": maybe(rng),
+            "input_block_supported": maybe(rng),
+            "overlay_active": maybe(rng),
+            "input_blocked": maybe(rng),
+            "remote_paused": maybe(rng),
+            "revision": rng.randrange(1 << 32),
+            "reason": rnd_ascii(rng, 20),
+            "local_unlock_revision": rng.randrange(1 << 32),
+        }
+    elif kind in (11, 12):
+        spec["video_settings"] = {
+            "quality": rng.randrange(3),
+            "frame_rate": rng.choice(FRAME_RATES),
+            "preference": rng.randrange(3),
+            "request_id": rng.randrange(1, 1 << 32),
+            "accepted": maybe(rng),
+        }
+    elif kind == 13:
+        spec["text"] = rng.choice(["hello", "hello 世界", rnd_text(rng, 20)]) or "x"
+    elif kind == 14:
+        codec = {"encoder": rng.choice(["h264", "hevc", "av1"])}
+        if maybe(rng):
+            codec["hevc_timeout_stream"] = rng.choice(["stream-1", "s"])
+        spec["video_codec"] = codec
+    elif kind in (15, 16):
+        spec["resolution_change"] = {
+            "display_id": rng.randrange(32),
+            "display_key": rng.choice(["built-in", "ext", "S1"]),
+            "width": rnd_resolution(rng)["width"],
+            "height": rnd_resolution(rng)["height"],
+            "request_id": rng.randrange(1, 1 << 32),
+            "accepted": maybe(rng),
+        }
+        if kind == 16 and maybe(rng, 0.7):
+            spec["display_resolutions"] = [rnd_resolution_info(rng) for _ in range(rng.randrange(3))]
+    elif kind == 17:
+        spec["touch_display"] = rng.randrange(4)
+        spec["contacts"] = rnd_contacts(rng)
+    elif kind in (18, 19):
+        spec["microphone"] = {"request_id": rng.randrange(1, 1 << 32), "state": rng.randrange(4)}
+    elif kind == 21:
+        slots = sorted(rng.sample(range(32), rng.randrange(6)))
+        spec["window_displays"] = slots
+    return spec
+
+
+def rnd_version(rng):
+    return rng.choice(
+        ["1.5.3", "v1.5.3", "V2.0.0", "1.5", "1", "0.0.1", "1.5.3-2-20260928",
+         "1.5.3+4", "1.5.3.4", "10.20.30", "1.5.3.2", "abc", "",
+         f"{rng.randrange(5)}.{rng.randrange(10)}.{rng.randrange(10)}"]
+    )
+
+
+def rnd_version_info(rng):
+    info = {}
+    if maybe(rng):
+        info["latest_version"] = rnd_version(rng)
+    if maybe(rng):
+        info["version"] = rnd_version(rng)
+    info["releaseName"] = rnd_text(rng, 10)
+    info["releaseNotes"] = rnd_text(rng, 10)
+    info["releaseDate"] = rng.choice(["", "2026-09-28", "2025-01-01"])
+    if maybe(rng):
+        info["patch"] = rng.choice([-1, 0, 1, 2, 99])
+    return info
+
+
+def rnd_command(rng):
+    op = rng.choice(
+        ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
+         "ver_available", "ver_platform", "ver_numeric", "ver_date", "ver_newer_date",
+         "file_encode_chunk", "file_decode_chunk", "file_cancel", "file_ack_encode",
+         "file_ack_decode", "preview_parse", "preview_to_json", "prefs_parse",
+         "webclip_valid", "webclip_send", "webclip_receive", "stream_resolve",
+         "stream_registered", "cursor_events", "retry_events", "ra_relative_mouse"]
+    )
+    if op == "ra_encode":
+        return {"op": op, "spec": rnd_encode_spec(rng)}
+    if op == "ra_make_host":
+        return {"op": op, "host_name": rng.choice(["Host", "字" * rng.randrange(1, 20), rnd_text(rng, 60)]),
+                "displays": [{"name": rnd_text(rng, 10), "left": 0, "top": 0, "right": 1920, "bottom": 1080}
+                             for _ in range(rng.randrange(3))],
+                "supports_privacy_screen": maybe(rng), "app_version": rng.choice(["", "1.5.3", "1.5.3-2-20260928"]),
+                "platform": rng.choice(PLATFORMS)}
+    if op == "ver_parse":
+        return {"op": op, "json": dumps(rnd_version_info(rng))}
+    if op == "ver_valid":
+        return {"op": op, "version": rnd_version(rng)}
+    if op == "ver_newer":
+        return {"op": op, "current": rnd_version(rng), "latest": rnd_version(rng),
+                "date": rng.choice(["", "2026-09-28"]), "patch": rng.choice([-1, 0, 1, 2])}
+    if op == "ver_available":
+        return {"op": op, "current": rnd_version(rng),
+                "latest": {"version": rnd_version(rng), "release_date": "2026-09-28", "patch": rng.choice([-1, 0, 1])}}
+    if op == "ver_platform":
+        manifest = dumps({"downloads": {p: rnd_version_info(rng) for p in ["ios", "android", "harmonyos"]}})
+        return {"op": op, "current": rnd_version(rng), "manifest": manifest, "platform": rng.choice(["ios", "android", "harmonyos", "windows"])}
+    if op in ("ver_numeric", "ver_date"):
+        return {"op": op, "version": rnd_version(rng)}
+    if op == "ver_newer_date":
+        return {"op": op, "a": rng.choice(["", "2026-09-28", "2025-01-01"]), "b": rng.choice(["", "2026-09-28", "2025-01-01"])}
+    if op == "file_encode_chunk":
+        total = rng.randrange(64)
+        offset = rng.randrange(total + 1)
+        size = rng.randrange(total - offset + 1)
+        return {"op": op, "file_id": rng.randrange(1 << 32), "offset": offset, "total": total,
+                "data": bytes(rng.randrange(256) for _ in range(size)).hex(),
+                "name": rng.choice([None, "a.txt", "文件.txt", rnd_text(rng, 8)]),
+                "first": maybe(rng), "last": maybe(rng)}
+    if op == "file_decode_chunk":
+        total = rng.randrange(64)
+        offset = rng.randrange(total + 1)
+        size = rng.randrange(total - offset + 1)
+        data = bytes(rng.randrange(256) for _ in range(size))
+        name = bytes(rng.randrange(256) for _ in range(rng.randrange(8)))
+        first, last = maybe(rng), maybe(rng)
+        flags = (1 if first else 0) | (2 if last else 0)
+        header = struct.pack("<IIQQIHB", 0x4A4E544D, rng.randrange(1 << 32), offset, total, len(data), len(name), flags)
+        raw = header + name + data
+        if maybe(rng, 0.2):
+            raw = raw[: rng.randrange(len(raw) + 1)]
+        return {"op": op, "hex": raw.hex()}
+    if op == "file_cancel":
+        return {"op": op, "file_id": rng.randrange(1 << 32), "total": rng.randrange(1 << 40)}
+    if op == "file_ack_encode":
+        return {"op": op, "magic": rng.choice([0x4A4E5443, 0, rng.randrange(1 << 32)]),
+                "file_id": rng.randrange(1 << 32), "acked_offset": rng.randrange(1 << 40),
+                "total_size": rng.randrange(1 << 40), "flags": rng.randrange(1 << 32)}
+    if op == "file_ack_decode":
+        raw = struct.pack("<IIQQI", rng.choice([0x4A4E5443, 0, rng.randrange(1 << 32)]),
+                          rng.randrange(1 << 32), rng.randrange(1 << 40), rng.randrange(1 << 40), rng.randrange(1 << 32))
+        if maybe(rng, 0.2):
+            raw = raw[: rng.randrange(len(raw) + 1)]
+        return {"op": op, "hex": raw.hex()}
+    if op == "preview_parse":
+        version = rng.choice([1, 2, 3])
+        sub = {"type": rng.choice(["deskhub_preview", "other"]), "version": version,
+               "request_id": rng.choice([0, 1, rng.randrange(1 << 32)]),
+               "fps": rng.choice([0, 1, 8, 15, 60, 7]),
+               "quality": rng.choice([0, 1, 2, 3]),
+               "frame_rate": rng.choice(FRAME_RATES + [45]),
+               "preference": rng.choice([0, 1, 2, 3])}
+        if version == 2:
+            sub["width"] = rng.choice([0, 1, 2, 2560, 16384, 20000])
+            sub["height"] = rng.choice([0, 1, 2, 1600, 16384, 20000])
+        if maybe(rng):
+            sub["audio"] = maybe(rng)
+        if maybe(rng):
+            sub["max_bitrate_bps"] = rng.choice([0, 8_000_000, 100_000_001])
+        return {"op": op, "json": dumps(sub)}
+    if op == "preview_to_json":
+        sub = {"request_id": rng.randrange(1 << 32), "fps": rng.choice([0, 1, 8, 15, 60]),
+               "quality": rng.randrange(3), "frame_rate": rng.choice(FRAME_RATES),
+               "preference": rng.randrange(3), "audio": maybe(rng), "version": rng.choice([1, 2])}
+        if sub["version"] == 2:
+            sub["width"] = rng.choice([0, 2, 2560])
+            sub["height"] = rng.choice([0, 2, 1600])
+        if maybe(rng):
+            sub["max_bitrate_bps"] = rng.choice([0, 8_000_000, None])
+        return {"op": op, "sub": sub}
+    if op == "prefs_parse":
+        values = [rnd_preference(rng) for _ in range(rng.randrange(4))]
+        if maybe(rng, 0.1):
+            values.append(dict(values[0]) if values else rnd_preference(rng))
+        return {"op": op, "text": dumps(values) if maybe(rng, 0.9) else "{}"}
+    if op == "webclip_valid":
+        raw = bytes(rng.randrange(256) for _ in range(rng.randrange(12)))
+        if maybe(rng, 0.5):
+            raw = rng.choice(["hello", "世界", "a" * 40]).encode()
+        command = {"op": op, "hex": raw.hex()}
+        if maybe(rng):
+            command["limit"] = rng.choice([0, 1, 5, 100, 128 * 1024])
+        return command
+    if op == "webclip_send":
+        text = rng.choice(["hello", "世界", "", "a" * 100, rnd_text(rng, 30)]).encode()
+        return {"op": op, "text": text.hex(), "id": rng.randrange(1 << 32),
+                "message_limit": rng.choice([0, 16, 17, 100, 65536])}
+    if op == "webclip_receive":
+        frames = []
+        for _ in range(rng.randrange(4)):
+            kind = rng.choice([1, 1, 1, 8, 4])
+            payload = bytes(rng.randrange(256) for _ in range(rng.randrange(8)))
+            frames.append((struct.pack("<IIII", kind, rng.randrange(1 << 32),
+                                       rng.randrange(20), rng.randrange(20)) + payload).hex())
+        command = {"op": op, "frames": frames}
+        if maybe(rng):
+            command["limit"] = rng.choice([0, 1, 10, 128 * 1024])
+        return command
+    if op == "stream_resolve":
+        return {"op": op, "reported": rng.choice([None, "", "Display1", "Display2", "invalid"]),
+                "count": rng.randrange(4), "preferred": rng.randrange(-1, 4),
+                "previous": rng.choice(["", "Display1", "Display2", "invalid"])}
+    if op == "stream_registered":
+        return {"op": op, "id": rng.choice(["", "Display1", "Display2", "Display3", "display1"]), "count": rng.randrange(4)}
+    if op == "cursor_events":
+        events = []
+        for _ in range(rng.randrange(8)):
+            kind = rng.choice(["observe", "note_input", "resolve"])
+            event = {"op": kind, "now": rng.randrange(6000)}
+            if kind == "observe":
+                event["state"] = rnd_cursor_state(rng)
+            if kind == "resolve":
+                event["platform"] = rng.choice(PLATFORMS)
+            events.append(event)
+        return {"op": op, "events": events}
+    if op == "retry_events":
+        return {"op": op, "events": [{"now": rng.randrange(40000), "waiting": maybe(rng)}
+                                     for _ in range(rng.randrange(10))]}
+    return {"op": op}
+
+
+OPTIONAL_KEYS = {
+    "seq", "relative", "dx", "dy", "display", "wheel_delta", "position_valid",
+    "render_mode", "hidden_reason", "image_id", "accepted", "audio",
+    "max_bitrate_bps", "hevc_timeout_stream", "pixel_size", "modes",
+    "separate_cursor", "local_unlock_revision", "interactive_stage", "reason",
+    "app_version", "platform", "position_update", "display_id", "visible", "x",
+    "y", "visual_offset_x", "visual_offset_y", "scale_factor", "host_name",
+    "display_num", "displays", "preferred_display_resolutions",
+}
+
+
+def drop_optional(rng, value, probability=0.15):
+    if isinstance(value, dict):
+        return {
+            key: drop_optional(rng, item, probability)
+            for key, item in value.items()
+            if not (key in OPTIONAL_KEYS and maybe(rng, probability))
+        }
+    if isinstance(value, list):
+        return [drop_optional(rng, item, probability) for item in value]
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--count", type=int, default=3000)
+    args = parser.parse_args()
+    if not ORACLE.exists() or not TWIN.exists():
+        sys.exit("build first: ./run.sh")
+
+    rng = random.Random(args.seed)
+    commands = [rnd_command(rng) for _ in range(args.count)]
+    lines = [dumps(command) for command in commands]
+    oracle_lines = run(ORACLE, lines)
+
+    # Feed the oracle's own encodings back as decode inputs, with optional
+    # fields dropped at random to exercise defaults.
+    decode_lines = []
+    for command, out in zip(commands, oracle_lines):
+        if command.get("op") != "ra_encode":
+            continue
+        try:
+            wire = json.loads(out).get("out", "")
+        except json.JSONDecodeError:
+            continue
+        if not wire:
+            continue
+        for _ in range(2):
+            value = drop_optional(rng, json.loads(wire))
+            decode_lines.append(dumps({"op": "ra_decode", "json": dumps(value)}))
+
+    all_lines = lines + decode_lines
+    expected = run(ORACLE, all_lines)
+    actual = run(TWIN, all_lines)
+    if len(expected) != len(all_lines) or len(actual) != len(all_lines):
+        sys.exit(f"line count mismatch: input {len(all_lines)} oracle {len(expected)} rust {len(actual)}")
+    for index, (want, got) in enumerate(zip(expected, actual)):
+        if want != got:
+            print(f"mismatch at line {index + 1}", file=sys.stderr)
+            print(f"  command: {all_lines[index]}", file=sys.stderr)
+            print(f"  oracle:  {want}", file=sys.stderr)
+            print(f"  rust:    {got}", file=sys.stderr)
+            sys.exit(1)
+    print(f"fuzz: seed {args.seed}, {len(all_lines)} commands, all lines identical")
+
+
+if __name__ == "__main__":
+    main()

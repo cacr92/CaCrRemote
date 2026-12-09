@@ -1,0 +1,621 @@
+// Differential-test oracle: runs the C++ wire implementation on commands read
+// from stdin and prints one canonical JSON result per line.
+//
+// Every command is a JSON object with an "op" field. See ../README.md for the
+// list. The Rust twin in ../src/main.rs must produce byte-identical lines.
+
+#include <app_version.h>
+#include <display_resolution_preferences.h>
+#include <display_stream_id.h>
+#include <file_transfer_format.h>
+#include <first_frame_retry.h>
+#include <preview_subscription.h>
+#include <remote_action.h>
+#include <remote_cursor_presentation.h>
+#include <web_clipboard_protocol.h>
+
+#include <nlohmann/json.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
+
+// Defined in app_version.cpp but not declared in app_version.h.
+namespace crossdesk {
+std::string ExtractNumericPart(const std::string& version);
+std::string ExtractDateFromVersion(const std::string& version);
+bool IsNewerDate(const std::string& date1, const std::string& date2);
+}  // namespace crossdesk
+
+using crossdesk::ControlType;
+using crossdesk::DisplayResolution;
+using crossdesk::DisplayResolutionChange;
+using crossdesk::DisplayResolutionInfo;
+using crossdesk::DisplayResolutionPreference;
+using crossdesk::HostDisplay;
+using crossdesk::HostInfo;
+using crossdesk::HostPlatform;
+using crossdesk::RemoteAction;
+using json = nlohmann::json;
+
+namespace {
+
+std::string ToHex(const void* data, std::size_t size) {
+  static const char* digits = "0123456789abcdef";
+  const auto* bytes = static_cast<const unsigned char*>(data);
+  std::string out;
+  out.reserve(size * 2);
+  for (std::size_t i = 0; i < size; ++i) {
+    out.push_back(digits[bytes[i] >> 4]);
+    out.push_back(digits[bytes[i] & 0xf]);
+  }
+  return out;
+}
+
+std::string ToHex(const std::string& value) {
+  return ToHex(value.data(), value.size());
+}
+
+std::string FromHex(const std::string& hex) {
+  auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return 0;
+  };
+  std::string out;
+  out.reserve(hex.size() / 2);
+  for (std::size_t i = 0; i + 1 < hex.size(); i += 2)
+    out.push_back(static_cast<char>((nibble(hex[i]) << 4) | nibble(hex[i + 1])));
+  return out;
+}
+
+float ReadFloat(const json& value, float fallback = 0.0f) {
+  if (value.is_number()) return value.get<float>();
+  if (value.is_string()) {
+    const std::string text = value.get<std::string>();
+    if (text == "nan") return std::numeric_limits<float>::quiet_NaN();
+    if (text == "inf") return std::numeric_limits<float>::infinity();
+    if (text == "-inf") return -std::numeric_limits<float>::infinity();
+    if (text.rfind("bits:", 0) == 0) {
+      const uint32_t bits =
+          static_cast<uint32_t>(std::stoul(text.substr(5), nullptr, 16));
+      float result = 0;
+      std::memcpy(&result, &bits, sizeof(result));
+      return result;
+    }
+  }
+  return fallback;
+}
+
+HostPlatform ReadPlatform(const json& value) {
+  return crossdesk::ParseHostPlatform(value.is_string()
+                                          ? value.get<std::string>()
+                                          : std::string{});
+}
+
+DisplayResolution ReadResolution(const json& value) {
+  return {value.value("width", 0), value.value("height", 0)};
+}
+
+DisplayResolutionChange ReadChange(const json& value) {
+  DisplayResolutionChange change;
+  change.display_id = value.value("display_id", 0);
+  change.display_key = value.value("display_key", std::string{});
+  change.resolution = ReadResolution(value);
+  change.request_id = value.value("request_id", 0u);
+  change.accepted = value.value("accepted", false);
+  return change;
+}
+
+std::vector<DisplayResolutionInfo> ReadResolutionInfos(const json& values) {
+  std::vector<DisplayResolutionInfo> result;
+  for (const auto& value : values) {
+    DisplayResolutionInfo info;
+    info.display_id = value.value("display_id", 0);
+    info.display_key = value.value("display_key", std::string{});
+    info.current = ReadResolution(value);
+    if (value.contains("pixel_size"))
+      info.pixel_size = ReadResolution(value["pixel_size"]);
+    if (value.contains("modes"))
+      for (const auto& mode : value["modes"]) info.modes.push_back(ReadResolution(mode));
+    result.push_back(std::move(info));
+  }
+  return result;
+}
+
+std::vector<DisplayResolutionPreference> ReadPreferences(const json& values) {
+  std::vector<DisplayResolutionPreference> result;
+  for (const auto& value : values) {
+    DisplayResolutionPreference preference;
+    preference.display_key = value.value("display_key", std::string{});
+    preference.resolution = ReadResolution(value);
+    if (value.contains("pixel_size"))
+      preference.pixel_size = ReadResolution(value["pixel_size"]);
+    result.push_back(std::move(preference));
+  }
+  return result;
+}
+
+crossdesk::CursorState ReadCursorState(const json& value) {
+  crossdesk::CursorState state{};
+  state.seq = value.value("seq", 0u);
+  state.visible = value.value("visible", false);
+  state.shape = static_cast<crossdesk::RemoteCursorShape>(value.value("shape", 0));
+  state.position_valid = value.value("position_valid", false);
+  state.x = ReadFloat(value.contains("x") ? value["x"] : json(0.5f));
+  state.y = ReadFloat(value.contains("y") ? value["y"] : json(0.5f));
+  state.visual_offset_x =
+      ReadFloat(value.contains("visual_offset_x") ? value["visual_offset_x"] : json(0.0f));
+  state.visual_offset_y =
+      ReadFloat(value.contains("visual_offset_y") ? value["visual_offset_y"] : json(0.0f));
+  state.display_id = value.value("display_id", -1);
+  state.position_update = value.value("position_update", true);
+  state.render_mode = static_cast<crossdesk::CursorRenderMode>(value.value("render_mode", 0));
+  state.hidden_reason =
+      static_cast<crossdesk::CursorHiddenReason>(value.value("hidden_reason", 0));
+  state.image_id = value.value("image_id", uint64_t{0});
+  return state;
+}
+
+// Builds a RemoteAction from the same spec the Rust harness accepts.
+RemoteAction BuildAction(const json& spec) {
+  RemoteAction action{};
+  const int type = spec.value("type", -1);
+  action.type = static_cast<ControlType>(type);
+  action.pointer_sequence = spec.value("pointer_sequence", uint64_t{0});
+  action.mouse_display = spec.value("mouse_display", -1);
+  action.separate_display_cursor = spec.value("separate_display_cursor", false);
+  if (spec.contains("text")) action.text = spec.value("text", std::string{});
+  if (spec.contains("window_displays"))
+    action.window_displays = spec["window_displays"].get<std::vector<int>>();
+  if (spec.contains("touch_display")) action.touch_display = spec.value("touch_display", 0);
+  if (spec.contains("display_resolutions"))
+    action.display_resolutions = ReadResolutionInfos(spec["display_resolutions"]);
+  if (spec.contains("preferred_display_resolutions"))
+    action.preferred_display_resolutions =
+        ReadPreferences(spec["preferred_display_resolutions"]);
+  if (spec.contains("resolution_change"))
+    action.resolution_change = ReadChange(spec["resolution_change"]);
+  if (spec.contains("cursor_bitmap")) {
+    const auto& value = spec["cursor_bitmap"];
+    action.cursor_bitmap.image_id = value.value("image_id", uint64_t{0});
+    action.cursor_bitmap.width = value.value("width", 0u);
+    action.cursor_bitmap.height = value.value("height", 0u);
+    action.cursor_bitmap.hotspot_x = value.value("hotspot_x", 0);
+    action.cursor_bitmap.hotspot_y = value.value("hotspot_y", 0);
+    action.cursor_bitmap.scale_factor = ReadFloat(
+        value.contains("scale_factor") ? value["scale_factor"] : json(1.0f), 1.0f);
+    action.cursor_bitmap.data = value.value("data", std::string{});
+  }
+  if (spec.contains("contacts")) {
+    for (const auto& point : spec["contacts"]) {
+      crossdesk::TouchContact contact{};
+      contact.id = point.value("id", 0);
+      contact.phase = static_cast<crossdesk::TouchPhase>(point.value("phase", 0));
+      contact.x = ReadFloat(point.contains("x") ? point["x"] : json(0.0f));
+      contact.y = ReadFloat(point.contains("y") ? point["y"] : json(0.0f));
+      if (point.contains("pen")) {
+        const auto& pen = point["pen"];
+        contact.pen = crossdesk::PenSample{
+            ReadFloat(pen.contains("pressure") ? pen["pressure"] : json(0.0f)),
+            pen.value("tilt_x", 0), pen.value("tilt_y", 0), pen.value("flags", 0)};
+      }
+      action.contacts.push_back(contact);
+    }
+  }
+  switch (action.type) {
+    case ControlType::mouse: {
+      const auto& value = spec["mouse"];
+      action.m.x = ReadFloat(value.contains("x") ? value["x"] : json(0.0f));
+      action.m.y = ReadFloat(value.contains("y") ? value["y"] : json(0.0f));
+      action.m.s = value.value("s", 0);
+      action.m.flag = static_cast<crossdesk::MouseFlag>(value.value("flag", 0));
+      action.m.relative = value.value("relative", false);
+      action.m.dx = ReadFloat(value.contains("dx") ? value["dx"] : json(0.0f));
+      action.m.dy = ReadFloat(value.contains("dy") ? value["dy"] : json(0.0f));
+      action.m.wheel_delta = value.value("wheel_delta", 0);
+      break;
+    }
+    case ControlType::keyboard: {
+      const auto& value = spec["keyboard"];
+      action.k.key_value = value.value("key_value", std::size_t{0});
+      action.k.scan_code = value.value("scan_code", 0u);
+      action.k.extended = value.value("extended", false);
+      action.k.flag = static_cast<crossdesk::KeyFlag>(value.value("flag", 0));
+      break;
+    }
+    case ControlType::keyboard_state: {
+      const auto& value = spec["keyboard_state"];
+      action.ks.seq = value.value("seq", 0u);
+      action.ks.pressed_count = 0;
+      if (value.contains("pressed_keys")) {
+        const auto& keys = value["pressed_keys"];
+        for (std::size_t i = 0; i < keys.size() && i < crossdesk::kMaxKeyboardStateKeys; ++i) {
+          action.ks.pressed_keys[i].key_value = keys[i].value("key_value", std::size_t{0});
+          action.ks.pressed_keys[i].scan_code = keys[i].value("scan_code", 0u);
+          action.ks.pressed_keys[i].extended = keys[i].value("extended", false);
+          action.ks.pressed_count = i + 1;
+        }
+      }
+      break;
+    }
+    case ControlType::cursor_state:
+      action.cs = ReadCursorState(spec["cursor_state"]);
+      break;
+    case ControlType::cursor_image:
+      // Built above from cursor_bitmap.
+      break;
+    case ControlType::video_codec_status:
+      std::memset(&action.vcs, 0, sizeof(action.vcs));
+      std::strncpy(action.vcs.encoder, spec["video_codec"].value("encoder", "").c_str(),
+                   sizeof(action.vcs.encoder) - 1);
+      std::strncpy(action.vcs.hevc_timeout_stream,
+                   spec["video_codec"].value("hevc_timeout_stream", "").c_str(),
+                   sizeof(action.vcs.hevc_timeout_stream) - 1);
+      break;
+    case ControlType::audio_capture:
+      action.a = spec.value("audio_capture", false);
+      break;
+    case ControlType::display_id:
+      action.d = spec.value("display_id", 0);
+      break;
+    case ControlType::service_status:
+      action.ss.available = spec["service_status"].value("available", false);
+      std::memset(action.ss.interactive_stage, 0, sizeof(action.ss.interactive_stage));
+      std::strncpy(action.ss.interactive_stage,
+                   spec["service_status"].value("interactive_stage", "").c_str(),
+                   sizeof(action.ss.interactive_stage) - 1);
+      break;
+    case ControlType::service_command:
+      action.c.flag = static_cast<crossdesk::ServiceCommandFlag>(
+          spec["service_command"].value("flag", 0));
+      break;
+    case ControlType::privacy_command:
+      action.pc.flag = static_cast<crossdesk::PrivacyCommandFlag>(
+          spec["privacy_command"].value("flag", 0));
+      action.pc.block_local_input =
+          spec["privacy_command"].value("block_local_input", false);
+      break;
+    case ControlType::privacy_status: {
+      const auto& value = spec["privacy_status"];
+      action.ps.state = static_cast<crossdesk::PrivacyState>(value.value("state", 0));
+      action.ps.supported = value.value("supported", false);
+      action.ps.input_block_supported = value.value("input_block_supported", false);
+      action.ps.overlay_active = value.value("overlay_active", false);
+      action.ps.input_blocked = value.value("input_blocked", false);
+      action.ps.remote_paused = value.value("remote_paused", false);
+      action.ps.revision = value.value("revision", 0u);
+      action.ps.local_unlock_revision = value.value("local_unlock_revision", 0u);
+      std::memset(action.ps.reason, 0, sizeof(action.ps.reason));
+      std::strncpy(action.ps.reason, value.value("reason", "").c_str(),
+                   sizeof(action.ps.reason) - 1);
+      break;
+    }
+    case ControlType::video_settings:
+    case ControlType::video_settings_status: {
+      const auto& value = spec["video_settings"];
+      action.vs.quality = value.value("quality", 0);
+      action.vs.frame_rate = value.value("frame_rate", 30);
+      action.vs.preference = value.value("preference", 0);
+      action.vs.request_id = value.value("request_id", 0u);
+      action.vs.accepted = value.value("accepted", false);
+      break;
+    }
+    case ControlType::microphone_request:
+    case ControlType::microphone_status: {
+      const auto& value = spec["microphone"];
+      action.microphone.request_id = value.value("request_id", 0u);
+      action.microphone.state =
+          static_cast<crossdesk::MicrophoneState>(value.value("state", 0));
+      break;
+    }
+    case ControlType::display_resolution:
+    case ControlType::display_resolution_status:
+      action.resolution_change = ReadChange(spec["resolution_change"]);
+      break;
+    case ControlType::host_infomation: {
+      HostInfo& info = action.i;
+      std::memset(&info, 0, sizeof(info));
+      const auto& value = spec["host_info"];
+      info.platform = ReadPlatform(value.value("platform", json("unknown")));
+      const std::string name = value.value("host_name", std::string{});
+      info.host_name_size =
+          std::min(name.size(), sizeof(info.host_name) - 1);
+      std::memcpy(info.host_name, name.data(), info.host_name_size);
+      info.host_name[info.host_name_size] = '\0';
+      const std::string version = value.value("app_version", std::string{});
+      std::memcpy(info.app_version, version.c_str(), version.size() + 1);
+      info.supports_privacy_screen = value.value("supports_privacy_screen", false);
+      info.supports_video_settings = value.value("supports_video_settings", false);
+      info.supports_microphone = value.value("supports_microphone", false);
+      info.supports_high_frame_rate = value.value("supports_high_frame_rate", false);
+      info.supports_video_codec_status = value.value("supports_video_codec_status", false);
+      info.supports_text_input = value.value("supports_text_input", false);
+      info.supports_relative_mouse = value.value("supports_relative_mouse", false);
+      info.supports_precise_wheel = value.value("supports_precise_wheel", false);
+      info.supports_display_windows = value.value("supports_display_windows", false);
+      info.supports_display_input = value.value("supports_display_input", false);
+      info.supports_separate_display_cursor =
+          value.value("supports_separate_display_cursor", false);
+      info.supports_native_touch = value.value("supports_native_touch", false);
+      info.supports_native_pen = value.value("supports_native_pen", false);
+      info.uses_wayland_pointer = value.value("uses_wayland_pointer", false);
+      info.supports_deskhub_preview = value.value("supports_deskhub_preview", false);
+      info.supports_deskhub_resolution = value.value("supports_deskhub_resolution", false);
+      info.supports_deskhub_fps15 = value.value("supports_deskhub_fps15", false);
+      info.supports_deskhub_bandwidth = value.value("supports_deskhub_bandwidth", false);
+      info.supports_file_browser = value.value("supports_file_browser", false);
+      info.supports_chunked_clipboard_text =
+          value.value("supports_chunked_clipboard_text", false);
+      info.supports_file_clipboard = value.value("supports_file_clipboard", false);
+      info.file_clipboard_version = value.value("file_clipboard_version", 0);
+      info.supports_cursor_image = value.value("supports_cursor_image", false);
+      info.wayland_share_ended = value.value("wayland_share_ended", false);
+      const auto& displays = value["displays"];
+      info.display_num = displays.size();
+      if (info.display_num > 0) {
+        info.display_list = static_cast<char**>(
+            std::calloc(info.display_num, sizeof(char*)));
+        info.left = static_cast<int*>(std::malloc(info.display_num * sizeof(int)));
+        info.top = static_cast<int*>(std::malloc(info.display_num * sizeof(int)));
+        info.right = static_cast<int*>(std::malloc(info.display_num * sizeof(int)));
+        info.bottom = static_cast<int*>(std::malloc(info.display_num * sizeof(int)));
+        for (std::size_t i = 0; i < info.display_num; ++i) {
+          const std::string display_name = displays[i].value("name", std::string{});
+          info.display_list[i] =
+              static_cast<char*>(std::malloc(display_name.size() + 1));
+          std::memcpy(info.display_list[i], display_name.c_str(), display_name.size() + 1);
+          info.left[i] = displays[i].value("left", 0);
+          info.top[i] = displays[i].value("top", 0);
+          info.right[i] = displays[i].value("right", 0);
+          info.bottom[i] = displays[i].value("bottom", 0);
+        }
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return action;
+}
+
+json Handle(const json& command) {
+  const std::string op = command.value("op", std::string{});
+  json out;
+
+  if (op == "ra_decode") {
+    RemoteAction action{};
+    const bool ok = RemoteAction::FromJson(command.value("json", std::string{}), action);
+    out["ok"] = ok;
+    out["out"] = ok ? RemoteAction::ToJson(action) : std::string{};
+    crossdesk::FreeRemoteAction(action);
+  } else if (op == "ra_encode") {
+    RemoteAction action = BuildAction(command["spec"]);
+    out["out"] = RemoteAction::ToJson(action);
+    crossdesk::FreeRemoteAction(action);
+  } else if (op == "ra_make_host") {
+    std::vector<HostDisplay> displays;
+    for (const auto& value : command.value("displays", json::array())) {
+      displays.push_back(HostDisplay{value.value("name", std::string{}),
+                                     value.value("left", 0), value.value("top", 0),
+                                     value.value("right", 0), value.value("bottom", 0)});
+    }
+    RemoteAction action = crossdesk::MakeHostInformation(
+        command.value("host_name", std::string{}), displays,
+        command.value("supports_privacy_screen", false),
+        command.value("app_version", std::string{}),
+        ReadPlatform(command.value("platform", json("unknown"))));
+    out["out"] = RemoteAction::ToJson(action);
+    crossdesk::FreeRemoteAction(action);
+  } else if (op == "ra_relative_mouse") {
+    out["out"] = crossdesk::HostSupportsRelativeMouse();
+  } else if (op == "ver_parse") {
+    const auto info = crossdesk::ParseVersionInfoJSON(command.value("json", std::string{}));
+    out["ok"] = info.has_value();
+    if (info) {
+      out["version"] = info->version;
+      out["release_name"] = info->release_name;
+      out["release_notes"] = info->release_notes;
+      out["release_date"] = info->release_date;
+      out["patch"] = info->patch;
+    }
+  } else if (op == "ver_valid") {
+    out["out"] = crossdesk::IsValidAppVersion(command.value("version", std::string{}));
+  } else if (op == "ver_newer") {
+    out["out"] = crossdesk::IsNewerVersionWithMetadata(
+        command.value("current", std::string{}), command.value("latest", std::string{}),
+        command.value("date", std::string{}), command.value("patch", -1));
+  } else if (op == "ver_available") {
+    const auto& latest = command["latest"];
+    crossdesk::VersionInfo info;
+    info.version = latest.value("version", std::string{});
+    info.release_date = latest.value("release_date", std::string{});
+    info.patch = latest.value("patch", -1);
+    const auto result =
+        crossdesk::AvailableAppUpdate(command.value("current", std::string{}), info);
+    out["ok"] = result.has_value();
+    out["out"] = result.value_or(std::string{});
+  } else if (op == "ver_platform") {
+    const auto result = crossdesk::CheckPlatformAppUpdate(
+        command.value("current", std::string{}), command.value("manifest", std::string{}),
+        command.value("platform", std::string{}));
+    out["ok"] = result.has_value();
+    out["out"] = result.value_or(std::string{});
+  } else if (op == "ver_numeric") {
+    out["out"] = crossdesk::ExtractNumericPart(command.value("version", std::string{}));
+  } else if (op == "ver_date") {
+    out["out"] = crossdesk::ExtractDateFromVersion(command.value("version", std::string{}));
+  } else if (op == "ver_newer_date") {
+    out["out"] = crossdesk::IsNewerDate(command.value("a", std::string{}),
+                                        command.value("b", std::string{}));
+  } else if (op == "file_encode_chunk") {
+    const std::string data = FromHex(command.value("data", std::string{}));
+    const bool has_name = command.contains("name") && !command["name"].is_null();
+    const std::string name = has_name ? command["name"].get<std::string>() : std::string{};
+    const auto encoded = crossdesk::EncodeFileChunk(
+        command.value("file_id", 0u), command.value("offset", uint64_t{0}),
+        command.value("total", uint64_t{0}), data.data(),
+        static_cast<uint32_t>(data.size()), has_name ? &name : nullptr,
+        command.value("first", false), command.value("last", false));
+    out["out"] = ToHex(encoded.data(), encoded.size());
+  } else if (op == "file_decode_chunk") {
+    const std::string bytes = FromHex(command.value("hex", std::string{}));
+    crossdesk::FileChunkView view;
+    const bool ok = crossdesk::DecodeFileChunk(bytes.data(), bytes.size(), &view);
+    out["ok"] = ok;
+    if (ok) {
+      out["file_id"] = view.header.file_id;
+      out["offset"] = view.header.offset;
+      out["total"] = view.header.total_size;
+      out["chunk_size"] = view.header.chunk_size;
+      out["name_len"] = view.header.name_len;
+      out["flags"] = view.header.flags;
+      out["name"] = ToHex(view.file_name);
+      out["payload"] = ToHex(view.payload, view.payload_size);
+    }
+  } else if (op == "file_cancel") {
+    const auto encoded = crossdesk::EncodeFileCancel(
+        command.value("file_id", 0u), command.value("total", uint64_t{0}));
+    out["out"] = ToHex(encoded.data(), encoded.size());
+  } else if (op == "file_ack_encode") {
+    crossdesk::FileTransferAck ack{};
+    ack.magic = command.value("magic", 0u);
+    ack.file_id = command.value("file_id", 0u);
+    ack.acked_offset = command.value("acked_offset", uint64_t{0});
+    ack.total_size = command.value("total_size", uint64_t{0});
+    ack.flags = command.value("flags", 0u);
+    const auto encoded = crossdesk::EncodeFileTransferAck(ack);
+    out["out"] = ToHex(encoded.data(), encoded.size());
+  } else if (op == "file_ack_decode") {
+    const std::string bytes = FromHex(command.value("hex", std::string{}));
+    crossdesk::FileTransferAck ack{};
+    const bool ok = crossdesk::DecodeFileTransferAck(bytes.data(), bytes.size(), &ack);
+    out["ok"] = ok;
+    if (ok) {
+      out["magic"] = ack.magic;
+      out["file_id"] = ack.file_id;
+      out["acked_offset"] = ack.acked_offset;
+      out["total_size"] = ack.total_size;
+      out["flags"] = ack.flags;
+    }
+  } else if (op == "preview_parse") {
+    json value;
+    try {
+      value = json::parse(command.value("json", std::string{}));
+    } catch (...) {
+      out["ok"] = false;
+      return out;
+    }
+    const auto sub = crossdesk::PreviewSubscription::Parse(value);
+    out["ok"] = sub.has_value();
+    out["out"] = sub ? sub->ToJson().dump() : std::string{};
+  } else if (op == "preview_to_json") {
+    const auto& value = command["sub"];
+    crossdesk::PreviewSubscription sub;
+    sub.request_id = value.value("request_id", 0u);
+    sub.fps = value.value("fps", 0);
+    sub.quality = value.value("quality", 0);
+    sub.frame_rate = value.value("frame_rate", 30);
+    sub.preference = value.value("preference", 0);
+    sub.audio = value.value("audio", false);
+    sub.width = value.value("width", 0);
+    sub.height = value.value("height", 0);
+    sub.version = value.value("version", 1);
+    if (value.contains("max_bitrate_bps") && !value["max_bitrate_bps"].is_null())
+      sub.max_bitrate_bps = value["max_bitrate_bps"].get<int>();
+    out["out"] = sub.ToJson().dump();
+  } else if (op == "prefs_parse") {
+    std::vector<DisplayResolutionPreference> result;
+    const bool ok = crossdesk::ParseDisplayResolutionPreferences(
+        command.value("text", std::string{}), result);
+    out["ok"] = ok;
+    out["out"] = ok ? crossdesk::DisplayResolutionPreferencesJson(result).dump()
+                    : std::string{};
+  } else if (op == "webclip_valid") {
+    const std::string bytes = FromHex(command.value("hex", std::string{}));
+    out["out"] = crossdesk::web_clipboard::ValidText(
+        bytes, command.value("limit", crossdesk::web_clipboard::kMaxTextBytes));
+  } else if (op == "webclip_send") {
+    const std::string bytes = FromHex(command.value("text", std::string{}));
+    std::vector<std::string> frames;
+    const bool ok = crossdesk::web_clipboard::SendText(
+        bytes, command.value("id", 0u), command.value("message_limit", std::size_t{0}),
+        [&](std::string_view frame) {
+          frames.emplace_back(frame);
+          return true;
+        });
+    out["ok"] = ok;
+    out["frames"] = json::array();
+    for (const auto& frame : frames) out["frames"].push_back(ToHex(frame));
+  } else if (op == "webclip_receive") {
+    crossdesk::web_clipboard::Assembler assembler;
+    const std::size_t limit =
+        command.value("limit", crossdesk::web_clipboard::kMaxTextBytes);
+    out["out"] = json::array();
+    for (const auto& frame : command.value("frames", json::array())) {
+      const std::string bytes = FromHex(frame.get<std::string>());
+      out["out"].push_back(ToHex(assembler.ReceiveText(bytes, limit)));
+    }
+  } else if (op == "stream_resolve") {
+    const bool has_reported = command.contains("reported") && !command["reported"].is_null();
+    const std::string reported =
+        has_reported ? command["reported"].get<std::string>() : std::string{};
+    out["out"] = crossdesk::ResolveDisplayStreamId(
+        has_reported ? reported.c_str() : nullptr, command.value("count", std::size_t{0}),
+        command.value("preferred", -1), command.value("previous", std::string{}));
+  } else if (op == "stream_registered") {
+    out["out"] = crossdesk::IsRegisteredDisplayStreamId(
+        command.value("id", std::string{}), command.value("count", std::size_t{0}));
+  } else if (op == "cursor_events") {
+    crossdesk::CursorPresentation presentation;
+    out["out"] = json::array();
+    for (const auto& event : command["events"]) {
+      const std::string kind = event.value("op", std::string{});
+      const uint64_t now = event.value("now", uint64_t{0});
+      if (kind == "observe") {
+        presentation.Observe(ReadCursorState(event["state"]), now);
+      } else if (kind == "note_input") {
+        presentation.NoteInput(now);
+      } else if (kind == "resolve") {
+        out["out"].push_back(static_cast<int>(presentation.Resolve(
+            now, ReadPlatform(event.value("platform", json("unknown"))))));
+      }
+    }
+  } else if (op == "retry_events") {
+    crossdesk::FirstFrameRetry retry;
+    out["out"] = json::array();
+    for (const auto& event : command["events"]) {
+      const auto now = crossdesk::FirstFrameRetry::Clock::time_point{} +
+                       std::chrono::milliseconds(event.value("now", uint64_t{0}));
+      out["out"].push_back(retry.Due(event.value("waiting", false), now));
+    }
+  } else {
+    out["error"] = "unknown op";
+  }
+  return out;
+}
+
+}  // namespace
+
+int main() {
+  std::ios::sync_with_stdio(false);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    if (line.empty()) continue;
+    json result;
+    try {
+      result = Handle(json::parse(line));
+    } catch (const std::exception& exception) {
+      result = json{{"error", exception.what()}};
+    }
+    std::cout << result.dump() << '\n';
+  }
+  return 0;
+}

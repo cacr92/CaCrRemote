@@ -1,0 +1,927 @@
+//! Rust twin of `cpp/main.cpp`.
+//!
+//! Reads one JSON command per line and prints one canonical JSON result per
+//! line. Every line must be byte-identical to the C++ oracle's output; the
+//! `run.sh` script runs both over the corpus and diffs them.
+
+use std::io::{self, BufRead, Write};
+use std::time::{Duration, Instant};
+
+use crossdesk_wire::app_version::{
+    available_app_update, check_platform_app_update, extract_date_from_version,
+    extract_numeric_part, is_newer_date, is_newer_version_with_metadata, is_valid_app_version,
+    parse_version_info_json, VersionInfo,
+};
+use crossdesk_wire::cursor::{
+    CursorHiddenReason, CursorPresentation, CursorRenderMode, CursorState, HostPlatform,
+    RemoteCursorShape,
+};
+use crossdesk_wire::display_resolution::{
+    DisplayResolution, DisplayResolutionChange, DisplayResolutionInfo, DisplayResolutionPreference,
+};
+use crossdesk_wire::display_stream_id::{
+    is_registered_display_stream_id, resolve_display_stream_id,
+};
+use crossdesk_wire::file_transfer::{
+    decode_file_chunk, decode_file_transfer_ack, encode_file_cancel, encode_file_chunk,
+    encode_file_transfer_ack, FileTransferAck,
+};
+use crossdesk_wire::first_frame_retry::FirstFrameRetry;
+use crossdesk_wire::nlohmann_float::to_json_string;
+use crossdesk_wire::preview_subscription::PreviewSubscription;
+use crossdesk_wire::remote_action::{
+    host_supports_relative_mouse, make_host_information, ControlType, CursorImage, HostDisplay,
+    HostInfo, Key, KeyFlag, KeyboardState, KeyboardStateKey, MicrophoneControl, MicrophoneState,
+    Mouse, MouseFlag, Payload, PenSample, PrivacyCommand, PrivacyCommandFlag, PrivacyState,
+    PrivacyStatus, RemoteAction, ServiceCommand, ServiceCommandFlag, ServiceStatus, TouchContact,
+    TouchPhase, VideoCodecStatus, VideoSettings, MAX_KEYBOARD_STATE_KEYS,
+};
+use crossdesk_wire::resolution_prefs::{
+    display_resolution_preferences_json, parse_display_resolution_preferences,
+};
+use crossdesk_wire::web_clipboard::{self, Assembler};
+use serde_json::{json, Value};
+
+fn to_hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        out.push(DIGITS[(byte >> 4) as usize] as char);
+        out.push(DIGITS[(byte & 0xf) as usize] as char);
+    }
+    out
+}
+
+fn nibble(c: u8) -> u8 {
+    match c {
+        b'0'..=b'9' => c - b'0',
+        b'a'..=b'f' => c - b'a' + 10,
+        b'A'..=b'F' => c - b'A' + 10,
+        _ => 0,
+    }
+}
+
+/// C++ `FromHex`: an odd trailing character is dropped, unknown nibbles are 0.
+fn from_hex(hex: &str) -> Vec<u8> {
+    let bytes = hex.as_bytes();
+    (0..bytes.len() / 2)
+        .map(|i| (nibble(bytes[2 * i]) << 4) | nibble(bytes[2 * i + 1]))
+        .collect()
+}
+
+/// C++ `std::stoul(text, nullptr, 16)` for well-formed input.
+fn parse_stoul_hex(text: &str) -> u64 {
+    let text = text.trim_start();
+    let (negative, text) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let text = text
+        .strip_prefix("0x")
+        .or_else(|| text.strip_prefix("0X"))
+        .unwrap_or(text);
+    let mut value: u64 = 0;
+    for c in text.bytes() {
+        let digit = (c as char).to_digit(16);
+        match digit {
+            Some(digit) => value = value.wrapping_mul(16).wrapping_add(u64::from(digit)),
+            None => break,
+        }
+    }
+    if negative {
+        value.wrapping_neg()
+    } else {
+        value
+    }
+}
+
+/// C++ `ReadFloat`: numbers, plus "nan"/"inf"/"-inf"/"bits:<hex>" strings.
+fn read_float(value: &Value, fallback: f32) -> f32 {
+    if let Some(number) = value.as_f64() {
+        return number as f32;
+    }
+    if let Some(text) = value.as_str() {
+        match text {
+            "nan" => return f32::NAN,
+            "inf" => return f32::INFINITY,
+            "-inf" => return f32::NEG_INFINITY,
+            _ => {}
+        }
+        if let Some(bits) = text.strip_prefix("bits:") {
+            return f32::from_bits(parse_stoul_hex(bits) as u32);
+        }
+    }
+    fallback
+}
+
+fn value_i64(value: &Value, key: &str, default: i64) -> i64 {
+    value.get(key).and_then(Value::as_i64).unwrap_or(default)
+}
+
+fn value_u64(value: &Value, key: &str, default: u64) -> u64 {
+    value.get(key).and_then(Value::as_u64).unwrap_or(default)
+}
+
+fn value_bool(value: &Value, key: &str, default: bool) -> bool {
+    value.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn value_string(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn read_float_field(value: &Value, key: &str, default: f32) -> f32 {
+    match value.get(key) {
+        Some(field) => read_float(field, default),
+        None => default,
+    }
+}
+
+fn platform_value(value: Option<&Value>) -> HostPlatform {
+    match value {
+        Some(value) => HostPlatform::parse(value.as_str().unwrap_or("")),
+        None => HostPlatform::Unknown,
+    }
+}
+
+/// Copies into a fixed C buffer: stops at NUL, keeps at most `max_bytes`, and
+/// never splits a UTF-8 character.
+fn copy_c_string(text: &str, max_bytes: usize) -> String {
+    let bytes = text.as_bytes();
+    let mut size = bytes.len().min(max_bytes);
+    if let Some(nul) = bytes.iter().position(|&c| c == 0) {
+        size = size.min(nul);
+    }
+    while size > 0 && size < bytes.len() && (bytes[size] & 0xC0) == 0x80 {
+        size -= 1;
+    }
+    String::from_utf8_lossy(&bytes[..size]).into_owned()
+}
+
+fn control_type(value: i32) -> Option<ControlType> {
+    use ControlType::*;
+    Some(match value {
+        -1 => Invalid,
+        0 => Mouse,
+        1 => Keyboard,
+        2 => AudioCapture,
+        3 => HostInformation,
+        4 => DisplayId,
+        5 => ServiceStatus,
+        6 => ServiceCommand,
+        7 => KeyboardState,
+        8 => CursorState,
+        9 => PrivacyCommand,
+        10 => PrivacyStatus,
+        11 => VideoSettings,
+        12 => VideoSettingsStatus,
+        13 => TextInput,
+        14 => VideoCodecStatus,
+        15 => DisplayResolution,
+        16 => DisplayResolutionStatus,
+        17 => TouchFrame,
+        18 => MicrophoneRequest,
+        19 => MicrophoneStatus,
+        20 => CursorImage,
+        21 => DisplayWindows,
+        _ => return None,
+    })
+}
+
+fn mouse_flag(value: i32) -> MouseFlag {
+    use MouseFlag::*;
+    match value {
+        1 => LeftDown,
+        2 => LeftUp,
+        3 => RightDown,
+        4 => RightUp,
+        5 => MiddleDown,
+        6 => MiddleUp,
+        7 => WheelVertical,
+        8 => WheelHorizontal,
+        _ => Move,
+    }
+}
+
+fn key_flag(value: i32) -> KeyFlag {
+    if value == 1 {
+        KeyFlag::KeyUp
+    } else {
+        KeyFlag::KeyDown
+    }
+}
+
+fn service_command_flag(value: i32) -> ServiceCommandFlag {
+    if value == 0 {
+        ServiceCommandFlag::SendSas
+    } else {
+        ServiceCommandFlag::LockWorkstation
+    }
+}
+
+fn privacy_command_flag(value: i32) -> PrivacyCommandFlag {
+    use PrivacyCommandFlag::*;
+    match value {
+        1 => Enable,
+        2 => Disable,
+        3 => Lock,
+        _ => Query,
+    }
+}
+
+fn privacy_state(value: i32) -> PrivacyState {
+    use PrivacyState::*;
+    match value {
+        1 => Off,
+        2 => Starting,
+        3 => On,
+        4 => Stopping,
+        5 => Failed,
+        _ => Unsupported,
+    }
+}
+
+fn microphone_state(value: i32) -> MicrophoneState {
+    use MicrophoneState::*;
+    match value {
+        1 => Ready,
+        2 => Busy,
+        3 => Unavailable,
+        _ => Off,
+    }
+}
+
+fn touch_phase(value: i32) -> TouchPhase {
+    use TouchPhase::*;
+    match value {
+        1 => Move,
+        2 => Up,
+        3 => Cancel,
+        4 => Stationary,
+        _ => Down,
+    }
+}
+
+fn read_resolution(value: &Value) -> DisplayResolution {
+    DisplayResolution {
+        width: value_i64(value, "width", 0) as i32,
+        height: value_i64(value, "height", 0) as i32,
+    }
+}
+
+fn read_change(value: &Value) -> DisplayResolutionChange {
+    DisplayResolutionChange {
+        display_id: value_i64(value, "display_id", 0) as i32,
+        display_key: value_string(value, "display_key"),
+        resolution: read_resolution(value),
+        request_id: value_u64(value, "request_id", 0) as u32,
+        accepted: value_bool(value, "accepted", false),
+    }
+}
+
+fn read_resolution_infos(values: &Value) -> Vec<DisplayResolutionInfo> {
+    let mut result = Vec::new();
+    if let Some(array) = values.as_array() {
+        for value in array {
+            let mut info = DisplayResolutionInfo {
+                display_id: value_i64(value, "display_id", 0) as i32,
+                display_key: value_string(value, "display_key"),
+                current: read_resolution(value),
+                ..DisplayResolutionInfo::default()
+            };
+            if let Some(pixels) = value.get("pixel_size") {
+                info.pixel_size = Some(read_resolution(pixels));
+            }
+            if let Some(modes) = value.get("modes").and_then(Value::as_array) {
+                for mode in modes {
+                    info.modes.push(read_resolution(mode));
+                }
+            }
+            result.push(info);
+        }
+    }
+    result
+}
+
+fn read_preferences(values: &Value) -> Vec<DisplayResolutionPreference> {
+    let mut result = Vec::new();
+    if let Some(array) = values.as_array() {
+        for value in array {
+            let mut preference = DisplayResolutionPreference {
+                display_key: value_string(value, "display_key"),
+                resolution: read_resolution(value),
+                ..DisplayResolutionPreference::default()
+            };
+            if let Some(pixels) = value.get("pixel_size") {
+                preference.pixel_size = Some(read_resolution(pixels));
+            }
+            result.push(preference);
+        }
+    }
+    result
+}
+
+/// C++ `ReadCursorState`: same defaults, raw enum values clamped by the port's
+/// enum domains.
+fn read_cursor_state(value: &Value) -> CursorState {
+    CursorState {
+        seq: value_u64(value, "seq", 0) as u32,
+        visible: value_bool(value, "visible", false),
+        shape: RemoteCursorShape::from_wire(value_i64(value, "shape", 0) as i32)
+            .unwrap_or_default(),
+        position_valid: value_bool(value, "position_valid", false),
+        x: match value.get("x") {
+            Some(x) => read_float(x, 0.0),
+            None => 0.5,
+        },
+        y: match value.get("y") {
+            Some(y) => read_float(y, 0.0),
+            None => 0.5,
+        },
+        visual_offset_x: match value.get("visual_offset_x") {
+            Some(x) => read_float(x, 0.0),
+            None => 0.0,
+        },
+        visual_offset_y: match value.get("visual_offset_y") {
+            Some(y) => read_float(y, 0.0),
+            None => 0.0,
+        },
+        display_id: value_i64(value, "display_id", -1) as i32,
+        position_update: value_bool(value, "position_update", true),
+        render_mode: CursorRenderMode::from_wire(value_i64(value, "render_mode", 0) as i32),
+        hidden_reason: CursorHiddenReason::from_wire(value_i64(value, "hidden_reason", 0) as i32),
+        image_id: value_u64(value, "image_id", 0),
+    }
+}
+
+fn read_host_info(value: &Value) -> HostInfo {
+    let mut info = HostInfo {
+        platform: platform_value(value.get("platform")),
+        host_name: copy_c_string(&value_string(value, "host_name"), 63),
+        app_version: value_string(value, "app_version"),
+        ..HostInfo::default()
+    };
+    info.supports_privacy_screen = value_bool(value, "supports_privacy_screen", false);
+    info.supports_video_settings = value_bool(value, "supports_video_settings", false);
+    info.supports_microphone = value_bool(value, "supports_microphone", false);
+    info.supports_high_frame_rate = value_bool(value, "supports_high_frame_rate", false);
+    info.supports_video_codec_status = value_bool(value, "supports_video_codec_status", false);
+    info.supports_text_input = value_bool(value, "supports_text_input", false);
+    info.supports_relative_mouse = value_bool(value, "supports_relative_mouse", false);
+    info.supports_precise_wheel = value_bool(value, "supports_precise_wheel", false);
+    info.supports_display_windows = value_bool(value, "supports_display_windows", false);
+    info.supports_display_input = value_bool(value, "supports_display_input", false);
+    info.supports_separate_display_cursor =
+        value_bool(value, "supports_separate_display_cursor", false);
+    info.supports_native_touch = value_bool(value, "supports_native_touch", false);
+    info.supports_native_pen = value_bool(value, "supports_native_pen", false);
+    info.uses_wayland_pointer = value_bool(value, "uses_wayland_pointer", false);
+    info.supports_deskhub_preview = value_bool(value, "supports_deskhub_preview", false);
+    info.supports_deskhub_resolution = value_bool(value, "supports_deskhub_resolution", false);
+    info.supports_deskhub_fps15 = value_bool(value, "supports_deskhub_fps15", false);
+    info.supports_deskhub_bandwidth = value_bool(value, "supports_deskhub_bandwidth", false);
+    info.supports_file_browser = value_bool(value, "supports_file_browser", false);
+    info.supports_chunked_clipboard_text =
+        value_bool(value, "supports_chunked_clipboard_text", false);
+    info.supports_file_clipboard = value_bool(value, "supports_file_clipboard", false);
+    info.file_clipboard_version = value_i64(value, "file_clipboard_version", 0) as i32;
+    info.supports_cursor_image = value_bool(value, "supports_cursor_image", false);
+    info.wayland_share_ended = value_bool(value, "wayland_share_ended", false);
+    if let Some(displays) = value.get("displays").and_then(Value::as_array) {
+        for display in displays {
+            info.displays.push(HostDisplay {
+                name: value_string(display, "name"),
+                left: value_i64(display, "left", 0) as i32,
+                top: value_i64(display, "top", 0) as i32,
+                right: value_i64(display, "right", 0) as i32,
+                bottom: value_i64(display, "bottom", 0) as i32,
+            });
+        }
+    }
+    info
+}
+
+/// C++ `BuildAction`.
+fn build_action(spec: &Value) -> RemoteAction {
+    let null = Value::Null;
+    let mut action = RemoteAction::default();
+    let control = control_type(value_i64(spec, "type", -1) as i32);
+    action.pointer_sequence = value_u64(spec, "pointer_sequence", 0);
+    action.mouse_display = value_i64(spec, "mouse_display", -1) as i32;
+    action.separate_display_cursor = value_bool(spec, "separate_display_cursor", false);
+    let text = spec.get("text").map(|_| value_string(spec, "text"));
+    if let Some(values) = spec.get("window_displays").and_then(Value::as_array) {
+        action.window_displays = values
+            .iter()
+            .map(|value| value.as_i64().unwrap_or(0) as i32)
+            .collect();
+    }
+    if spec.get("touch_display").is_some() {
+        action.touch_display = value_i64(spec, "touch_display", 0) as i32;
+    }
+    if let Some(values) = spec.get("display_resolutions") {
+        action.display_resolutions = read_resolution_infos(values);
+    }
+    if let Some(values) = spec.get("preferred_display_resolutions") {
+        action.preferred_display_resolutions = read_preferences(values);
+    }
+    if let Some(value) = spec.get("resolution_change") {
+        action.resolution_change = read_change(value);
+    }
+    if let Some(value) = spec.get("cursor_bitmap") {
+        action.cursor_bitmap = CursorImage {
+            image_id: value_u64(value, "image_id", 0),
+            width: value_u64(value, "width", 0) as u32,
+            height: value_u64(value, "height", 0) as u32,
+            hotspot_x: value_i64(value, "hotspot_x", 0) as i32,
+            hotspot_y: value_i64(value, "hotspot_y", 0) as i32,
+            scale_factor: read_float_field(value, "scale_factor", 1.0),
+            data: value_string(value, "data"),
+        };
+    }
+    if let Some(points) = spec.get("contacts").and_then(Value::as_array) {
+        for point in points {
+            let mut contact = TouchContact {
+                id: value_i64(point, "id", 0) as i32,
+                phase: touch_phase(value_i64(point, "phase", 0) as i32),
+                x: read_float_field(point, "x", 0.0),
+                y: read_float_field(point, "y", 0.0),
+                pen: None,
+            };
+            if let Some(pen) = point.get("pen") {
+                contact.pen = Some(PenSample {
+                    pressure: read_float_field(pen, "pressure", 0.0),
+                    tilt_x: value_i64(pen, "tilt_x", 0) as i32,
+                    tilt_y: value_i64(pen, "tilt_y", 0) as i32,
+                    flags: value_i64(pen, "flags", 0) as i32,
+                });
+            }
+            action.contacts.push(contact);
+        }
+    }
+
+    action.payload = match control {
+        None | Some(ControlType::Invalid) => Payload::Invalid,
+        Some(ControlType::Mouse) => {
+            let value = spec.get("mouse").unwrap_or(&null);
+            Payload::Mouse(Mouse {
+                x: read_float_field(value, "x", 0.0),
+                y: read_float_field(value, "y", 0.0),
+                s: value_i64(value, "s", 0) as i32,
+                flag: mouse_flag(value_i64(value, "flag", 0) as i32),
+                relative: value_bool(value, "relative", false),
+                dx: read_float_field(value, "dx", 0.0),
+                dy: read_float_field(value, "dy", 0.0),
+                wheel_delta: value_i64(value, "wheel_delta", 0) as i32,
+            })
+        }
+        Some(ControlType::Keyboard) => {
+            let value = spec.get("keyboard").unwrap_or(&null);
+            Payload::Keyboard(Key {
+                key_value: value_u64(value, "key_value", 0),
+                scan_code: value_u64(value, "scan_code", 0) as u32,
+                extended: value_bool(value, "extended", false),
+                flag: key_flag(value_i64(value, "flag", 0) as i32),
+            })
+        }
+        Some(ControlType::KeyboardState) => {
+            let value = spec.get("keyboard_state").unwrap_or(&null);
+            let mut pressed_keys = Vec::new();
+            if let Some(keys) = value.get("pressed_keys").and_then(Value::as_array) {
+                for key in keys.iter().take(MAX_KEYBOARD_STATE_KEYS) {
+                    pressed_keys.push(KeyboardStateKey {
+                        key_value: value_u64(key, "key_value", 0),
+                        scan_code: value_u64(key, "scan_code", 0) as u32,
+                        extended: value_bool(key, "extended", false),
+                    });
+                }
+            }
+            Payload::KeyboardState(KeyboardState {
+                seq: value_u64(value, "seq", 0) as u32,
+                pressed_keys,
+            })
+        }
+        Some(ControlType::CursorState) => {
+            Payload::CursorState(read_cursor_state(spec.get("cursor_state").unwrap_or(&null)))
+        }
+        Some(ControlType::CursorImage) => Payload::CursorImage(action.cursor_bitmap.clone()),
+        Some(ControlType::VideoCodecStatus) => {
+            let value = spec.get("video_codec").unwrap_or(&null);
+            Payload::VideoCodecStatus(VideoCodecStatus {
+                encoder: copy_c_string(&value_string(value, "encoder"), 127),
+                hevc_timeout_stream: copy_c_string(
+                    &value_string(value, "hevc_timeout_stream"),
+                    127,
+                ),
+            })
+        }
+        Some(ControlType::AudioCapture) => {
+            Payload::AudioCapture(value_bool(spec, "audio_capture", false))
+        }
+        Some(ControlType::DisplayId) => Payload::DisplayId(value_i64(spec, "display_id", 0) as i32),
+        Some(ControlType::ServiceStatus) => {
+            let value = spec.get("service_status").unwrap_or(&null);
+            Payload::ServiceStatus(ServiceStatus {
+                available: value_bool(value, "available", false),
+                interactive_stage: copy_c_string(&value_string(value, "interactive_stage"), 31),
+            })
+        }
+        Some(ControlType::ServiceCommand) => {
+            let value = spec.get("service_command").unwrap_or(&null);
+            Payload::ServiceCommand(ServiceCommand {
+                flag: service_command_flag(value_i64(value, "flag", 0) as i32),
+            })
+        }
+        Some(ControlType::PrivacyCommand) => {
+            let value = spec.get("privacy_command").unwrap_or(&null);
+            Payload::PrivacyCommand(PrivacyCommand {
+                flag: privacy_command_flag(value_i64(value, "flag", 0) as i32),
+                block_local_input: value_bool(value, "block_local_input", false),
+            })
+        }
+        Some(ControlType::PrivacyStatus) => {
+            let value = spec.get("privacy_status").unwrap_or(&null);
+            Payload::PrivacyStatus(PrivacyStatus {
+                state: privacy_state(value_i64(value, "state", 0) as i32),
+                supported: value_bool(value, "supported", false),
+                input_block_supported: value_bool(value, "input_block_supported", false),
+                overlay_active: value_bool(value, "overlay_active", false),
+                input_blocked: value_bool(value, "input_blocked", false),
+                remote_paused: value_bool(value, "remote_paused", false),
+                revision: value_u64(value, "revision", 0) as u32,
+                reason: copy_c_string(&value_string(value, "reason"), 255),
+                local_unlock_revision: value_u64(value, "local_unlock_revision", 0) as u32,
+            })
+        }
+        Some(ControlType::VideoSettings) | Some(ControlType::VideoSettingsStatus) => {
+            let value = spec.get("video_settings").unwrap_or(&null);
+            let settings = VideoSettings {
+                quality: value_i64(value, "quality", 0) as i32,
+                frame_rate: value_i64(value, "frame_rate", 30) as i32,
+                preference: value_i64(value, "preference", 0) as i32,
+                request_id: value_u64(value, "request_id", 0) as u32,
+                accepted: value_bool(value, "accepted", false),
+            };
+            if control == Some(ControlType::VideoSettingsStatus) {
+                Payload::VideoSettingsStatus(settings)
+            } else {
+                Payload::VideoSettings(settings)
+            }
+        }
+        Some(ControlType::MicrophoneRequest) | Some(ControlType::MicrophoneStatus) => {
+            let value = spec.get("microphone").unwrap_or(&null);
+            let microphone = MicrophoneControl {
+                request_id: value_u64(value, "request_id", 0) as u32,
+                state: microphone_state(value_i64(value, "state", 0) as i32),
+            };
+            if control == Some(ControlType::MicrophoneRequest) {
+                Payload::MicrophoneRequest(microphone)
+            } else {
+                Payload::MicrophoneStatus(microphone)
+            }
+        }
+        Some(ControlType::DisplayResolution) => {
+            Payload::DisplayResolution(action.resolution_change.clone())
+        }
+        Some(ControlType::DisplayResolutionStatus) => {
+            Payload::DisplayResolutionStatus(action.resolution_change.clone())
+        }
+        Some(ControlType::HostInformation) => {
+            Payload::HostInformation(read_host_info(spec.get("host_info").unwrap_or(&null)))
+        }
+        Some(ControlType::TextInput) => Payload::TextInput(text.unwrap_or_default()),
+        Some(ControlType::TouchFrame) => Payload::TouchFrame,
+        Some(ControlType::DisplayWindows) => Payload::DisplayWindows,
+    };
+    action
+}
+
+fn handle(command: &Value) -> Value {
+    let null = Value::Null;
+    let op = command.get("op").and_then(Value::as_str).unwrap_or("");
+    match op {
+        "ra_decode" => {
+            let action = RemoteAction::from_json(&value_string(command, "json"));
+            let ok = action.is_some();
+            let out = action.map(|action| action.to_json()).unwrap_or_default();
+            json!({ "ok": ok, "out": out })
+        }
+        "ra_encode" => {
+            let action = build_action(command.get("spec").unwrap_or(&null));
+            json!({ "out": action.to_json() })
+        }
+        "ra_make_host" => {
+            let mut displays = Vec::new();
+            if let Some(values) = command.get("displays").and_then(Value::as_array) {
+                for value in values {
+                    displays.push(HostDisplay {
+                        name: value_string(value, "name"),
+                        left: value_i64(value, "left", 0) as i32,
+                        top: value_i64(value, "top", 0) as i32,
+                        right: value_i64(value, "right", 0) as i32,
+                        bottom: value_i64(value, "bottom", 0) as i32,
+                    });
+                }
+            }
+            let action = make_host_information(
+                &value_string(command, "host_name"),
+                &displays,
+                value_bool(command, "supports_privacy_screen", false),
+                &value_string(command, "app_version"),
+                platform_value(command.get("platform")),
+            );
+            json!({ "out": action.to_json() })
+        }
+        "ra_relative_mouse" => json!({ "out": host_supports_relative_mouse() }),
+        "ver_parse" => match parse_version_info_json(&value_string(command, "json")) {
+            Some(info) => json!({
+                "ok": true,
+                "version": info.version,
+                "release_name": info.release_name,
+                "release_notes": info.release_notes,
+                "release_date": info.release_date,
+                "patch": info.patch,
+            }),
+            None => json!({ "ok": false }),
+        },
+        "ver_valid" => json!({ "out": is_valid_app_version(&value_string(command, "version")) }),
+        "ver_newer" => json!({
+            "out": is_newer_version_with_metadata(
+                &value_string(command, "current"),
+                &value_string(command, "latest"),
+                &value_string(command, "date"),
+                value_i64(command, "patch", -1) as i32,
+            ),
+        }),
+        "ver_available" => {
+            let latest = command.get("latest").unwrap_or(&null);
+            let info = VersionInfo {
+                version: value_string(latest, "version"),
+                release_date: value_string(latest, "release_date"),
+                patch: value_i64(latest, "patch", -1) as i32,
+                ..VersionInfo::default()
+            };
+            let result = available_app_update(&value_string(command, "current"), &info);
+            json!({ "ok": result.is_some(), "out": result.unwrap_or_default() })
+        }
+        "ver_platform" => {
+            let result = check_platform_app_update(
+                &value_string(command, "current"),
+                &value_string(command, "manifest"),
+                &value_string(command, "platform"),
+            );
+            json!({ "ok": result.is_some(), "out": result.unwrap_or_default() })
+        }
+        "ver_numeric" => json!({ "out": extract_numeric_part(&value_string(command, "version")) }),
+        "ver_date" => {
+            json!({ "out": extract_date_from_version(&value_string(command, "version")) })
+        }
+        "ver_newer_date" => json!({
+            "out": is_newer_date(&value_string(command, "a"), &value_string(command, "b")),
+        }),
+        "file_encode_chunk" => {
+            let data = from_hex(&value_string(command, "data"));
+            let name = match command.get("name") {
+                Some(value) if !value.is_null() => value.as_str().map(str::to_string),
+                _ => None,
+            };
+            let encoded = encode_file_chunk(
+                value_u64(command, "file_id", 0) as u32,
+                value_u64(command, "offset", 0),
+                value_u64(command, "total", 0),
+                &data,
+                name.as_deref(),
+                value_bool(command, "first", false),
+                value_bool(command, "last", false),
+            );
+            json!({ "out": to_hex(&encoded) })
+        }
+        "file_decode_chunk" => {
+            let bytes = from_hex(&value_string(command, "hex"));
+            match decode_file_chunk(&bytes) {
+                Some(view) => json!({
+                    "ok": true,
+                    "file_id": view.header.file_id,
+                    "offset": view.header.offset,
+                    "total": view.header.total_size,
+                    "chunk_size": view.header.chunk_size,
+                    "name_len": view.header.name_len,
+                    "flags": view.header.flags,
+                    "name": to_hex(view.file_name),
+                    "payload": to_hex(view.payload),
+                }),
+                None => json!({ "ok": false }),
+            }
+        }
+        "file_cancel" => json!({
+            "out": to_hex(&encode_file_cancel(
+                value_u64(command, "file_id", 0) as u32,
+                value_u64(command, "total", 0),
+            ))
+        }),
+        "file_ack_encode" => {
+            let ack = FileTransferAck {
+                magic: value_u64(command, "magic", 0) as u32,
+                file_id: value_u64(command, "file_id", 0) as u32,
+                acked_offset: value_u64(command, "acked_offset", 0),
+                total_size: value_u64(command, "total_size", 0),
+                flags: value_u64(command, "flags", 0) as u32,
+            };
+            json!({ "out": to_hex(&encode_file_transfer_ack(&ack)) })
+        }
+        "file_ack_decode" => {
+            let bytes = from_hex(&value_string(command, "hex"));
+            match decode_file_transfer_ack(&bytes) {
+                Some(ack) => json!({
+                    "ok": true,
+                    "magic": ack.magic,
+                    "file_id": ack.file_id,
+                    "acked_offset": ack.acked_offset,
+                    "total_size": ack.total_size,
+                    "flags": ack.flags,
+                }),
+                None => json!({ "ok": false }),
+            }
+        }
+        "preview_parse" => match serde_json::from_str::<Value>(&value_string(command, "json")) {
+            Err(_) => json!({ "ok": false }),
+            Ok(value) => match PreviewSubscription::parse(&value) {
+                Some(sub) => json!({ "ok": true, "out": to_json_string(&sub.to_json()) }),
+                None => json!({ "ok": false, "out": "" }),
+            },
+        },
+        "preview_to_json" => {
+            let value = command.get("sub").unwrap_or(&null);
+            let mut sub = PreviewSubscription {
+                request_id: value_u64(value, "request_id", 0) as u32,
+                fps: value_i64(value, "fps", 0) as i32,
+                quality: value_i64(value, "quality", 0) as i32,
+                frame_rate: value_i64(value, "frame_rate", 30) as i32,
+                preference: value_i64(value, "preference", 0) as i32,
+                audio: value_bool(value, "audio", false),
+                width: value_i64(value, "width", 0) as i32,
+                height: value_i64(value, "height", 0) as i32,
+                version: value_i64(value, "version", 1) as i32,
+                ..PreviewSubscription::default()
+            };
+            if let Some(bitrate) = value.get("max_bitrate_bps") {
+                if !bitrate.is_null() {
+                    sub.max_bitrate_bps = Some(bitrate.as_i64().unwrap_or(0) as i32);
+                }
+            }
+            json!({ "out": to_json_string(&sub.to_json()) })
+        }
+        "prefs_parse" => {
+            match parse_display_resolution_preferences(&value_string(command, "text")) {
+                Some(preferences) => json!({
+                    "ok": true,
+                    "out": to_json_string(&display_resolution_preferences_json(&preferences)),
+                }),
+                None => json!({ "ok": false, "out": "" }),
+            }
+        }
+        "webclip_valid" => {
+            let bytes = from_hex(&value_string(command, "hex"));
+            let limit = value_u64(command, "limit", web_clipboard::MAX_TEXT_BYTES as u64) as usize;
+            json!({ "out": web_clipboard::valid_text(&bytes, limit) })
+        }
+        "webclip_send" => {
+            let bytes = from_hex(&value_string(command, "text"));
+            let mut frames: Vec<String> = Vec::new();
+            let ok = match std::str::from_utf8(&bytes) {
+                Ok(text) => web_clipboard::send_text(
+                    text,
+                    value_u64(command, "id", 0) as u32,
+                    value_u64(command, "message_limit", 0) as usize,
+                    |frame| {
+                        frames.push(to_hex(frame));
+                        true
+                    },
+                ),
+                Err(_) => false,
+            };
+            json!({ "ok": ok, "frames": frames })
+        }
+        "webclip_receive" => {
+            let limit = value_u64(command, "limit", web_clipboard::MAX_TEXT_BYTES as u64) as usize;
+            let mut assembler = Assembler::default();
+            let mut out = Vec::new();
+            if let Some(frames) = command.get("frames").and_then(Value::as_array) {
+                for frame in frames {
+                    let bytes = from_hex(frame.as_str().unwrap_or(""));
+                    out.push(to_hex(&assembler.receive_text(&bytes, limit)));
+                }
+            }
+            json!({ "out": out })
+        }
+        "stream_resolve" => {
+            let reported = match command.get("reported") {
+                Some(value) if !value.is_null() => value.as_str(),
+                _ => None,
+            };
+            let out = resolve_display_stream_id(
+                reported,
+                value_u64(command, "count", 0) as usize,
+                value_i64(command, "preferred", -1) as i32,
+                &value_string(command, "previous"),
+            );
+            json!({ "out": out })
+        }
+        "stream_registered" => json!({
+            "out": is_registered_display_stream_id(
+                &value_string(command, "id"),
+                value_u64(command, "count", 0) as usize,
+            ),
+        }),
+        "cursor_events" => {
+            let mut presentation = CursorPresentation::new();
+            let mut out = Vec::new();
+            if let Some(events) = command.get("events").and_then(Value::as_array) {
+                for event in events {
+                    let kind = event.get("op").and_then(Value::as_str).unwrap_or("");
+                    let now = value_u64(event, "now", 0);
+                    match kind {
+                        "observe" => presentation
+                            .observe(&read_cursor_state(event.get("state").unwrap_or(&null)), now),
+                        "note_input" => presentation.note_input(now),
+                        "resolve" => out.push(json!(presentation
+                            .resolve(now, platform_value(event.get("platform")))
+                            .wire())),
+                        _ => {}
+                    }
+                }
+            }
+            json!({ "out": out })
+        }
+        "retry_events" => {
+            let mut retry = FirstFrameRetry::new();
+            let base = Instant::now();
+            let mut out = Vec::new();
+            if let Some(events) = command.get("events").and_then(Value::as_array) {
+                for event in events {
+                    let now = base
+                        .checked_add(Duration::from_millis(value_u64(event, "now", 0)))
+                        .unwrap_or(base);
+                    out.push(json!(retry.due(value_bool(event, "waiting", false), now)));
+                }
+            }
+            json!({ "out": out })
+        }
+        _ => json!({ "error": "unknown op" }),
+    }
+}
+
+fn main() {
+    let stdin = io::stdin();
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.is_empty() {
+            continue;
+        }
+        let result = match serde_json::from_str::<Value>(&line) {
+            Ok(command) => handle(&command),
+            Err(error) => json!({ "error": error.to_string() }),
+        };
+        let _ = writeln!(stdout, "{}", to_json_string(&result));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_matches_cpp_from_hex() {
+        assert_eq!(from_hex("00ff10"), vec![0x00, 0xff, 0x10]);
+        // Odd trailing character dropped, unknown nibble reads as zero.
+        assert_eq!(from_hex("0f0"), vec![0x0f]);
+        assert_eq!(from_hex("zz"), vec![0x00]);
+        assert_eq!(to_hex(&[0x00, 0xab, 0xff]), "00abff");
+    }
+
+    #[test]
+    fn floats_accept_cpp_spellings() {
+        assert_eq!(read_float(&json!(0.5), 0.0), 0.5);
+        assert!(read_float(&json!("nan"), 0.0).is_nan());
+        assert_eq!(read_float(&json!("inf"), 0.0), f32::INFINITY);
+        assert_eq!(read_float(&json!("bits:3f800000"), 0.0), 1.0);
+        assert_eq!(read_float(&json!("nope"), 7.0), 7.0);
+    }
+
+    #[test]
+    fn c_string_copy_stops_at_nul_and_boundary() {
+        assert_eq!(copy_c_string("abc", 31), "abc");
+        assert_eq!(copy_c_string("a\0b", 31), "a");
+        // 10 x 3-byte characters: 31 bytes would split the 11th byte.
+        let text = "字".repeat(10);
+        assert_eq!(copy_c_string(&text, 31), "字".repeat(10));
+        assert_eq!(copy_c_string(&text, 32), "字".repeat(10));
+        assert_eq!(copy_c_string(&text, 30), "字".repeat(10));
+        assert_eq!(copy_c_string(&text, 29), "字".repeat(9));
+    }
+}

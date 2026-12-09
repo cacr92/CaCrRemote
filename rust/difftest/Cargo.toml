@@ -1,0 +1,12 @@
+[package]
+name = "difftest"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+license = "GPL-3.0-only"
+description = "Differential harness: the C++ wire oracle against the Rust port"
+
+[dependencies]
+crossdesk-wire = { path = "../crossdesk-wire" }
+serde_json = "1.0"

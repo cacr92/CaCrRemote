@@ -1,0 +1,52 @@
+#!/bin/sh
+# Builds the C++ oracle and the Rust twin, runs both over the corpus, and
+# fails on any byte difference.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+build="$here/.build"
+mkdir -p "$build"
+
+cxx=${CXX:-clang++}
+deps=${DIFFTEST_DEPS:-}
+if [ -z "$deps" ]; then
+  if [ -f /tmp/difftest_deps/nlohmann/json.hpp ]; then
+    deps=/tmp/difftest_deps
+  else
+    deps="$build/deps"
+    if [ ! -f "$deps/nlohmann/json.hpp" ]; then
+      mkdir -p "$deps/nlohmann"
+      curl -fsSL -o "$deps/nlohmann/json.hpp" \
+        https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp
+    fi
+  fi
+fi
+
+oracle="$build/oracle"
+if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/wire/src/remote_action.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/wire/src/app_version.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/wire/src/file_transfer.cpp" -nt "$oracle" ]; then
+  "$cxx" -std=c++17 -O1 -I "$repo/libs/wire/include" -I "$deps" \
+    "$here/cpp/main.cpp" \
+    "$repo/libs/wire/src/remote_action.cpp" \
+    "$repo/libs/wire/src/app_version.cpp" \
+    "$repo/libs/wire/src/file_transfer.cpp" \
+    -o "$oracle"
+fi
+
+cargo build --release --quiet --manifest-path "$here/Cargo.toml"
+twin="$here/target/release/difftest"
+corpus="$here/corpus/wire.jsonl"
+
+"$oracle" <"$corpus" >"$build/oracle.out"
+"$twin" <"$corpus" >"$build/rust.out"
+
+if cmp -s "$build/oracle.out" "$build/rust.out"; then
+  echo "difftest: $(wc -l <"$corpus" | tr -d ' ') commands, all lines identical"
+else
+  echo "difftest: MISMATCH (oracle vs rust)" >&2
+  diff -u "$build/oracle.out" "$build/rust.out" | head -80 >&2
+  exit 1
+fi

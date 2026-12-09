@@ -1,0 +1,73 @@
+# 迁移地图
+
+目标：把 CrossDesk 的桌面端、CLI、MCP 与共享库迁移到 Rust + Tauri，
+**功能不变、功能完整**，逐单元验证，全部通过后才合并到 `main`。
+
+工作分支：`rust-migration`（隔离工作树 `../CaCrRemote-rust`），`main` 不受影响。
+
+## 规模（实测）
+
+| 目录 | 文件 | 行数 | 语言 | 说明 |
+| --- | ---: | ---: | --- | --- |
+| `libs/wire` | 19 | 3,151 | C++ | 协议契约，复用最广 |
+| `libs/controller` | 31 | 4,477 | C++ | 控制端会话/文件/诊断 |
+| `libs/terminal` | 6 | 1,689 | C++ | 终端渲染 |
+| `apps/desktop` | 578 | 176,188 | C++ / Slint | 桌面端（最大） |
+| `apps/cli` | 11 | 4,618 | C++ | 终端控制端 |
+| `apps/mcp` | 21 | 5,567 | TypeScript | MCP server |
+| `deps/submodules/minirtc` | 428 | ~75,000 | C++ | WebRTC，保留 FFI |
+
+## 单元索引
+
+状态：`todo` / `porting` / `gated`（单元测试+差分+clippy 全绿）/ `done`（已合并）
+
+| # | 单元 | 目标 | 状态 | 验证 |
+| ---: | --- | --- | --- | --- |
+| 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
+| 2 | `libs/controller` | `rust/crossdesk-controller` | todo | 待 1 完成 |
+| 3 | `libs/terminal` | `rust/crossdesk-terminal` | todo | 待 1 完成 |
+| 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
+| 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
+| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
+| 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | todo | 待 6 完成 |
+| 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
+| 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` | todo | 待 6 完成 |
+| 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |
+
+## 单元 1：`libs/wire` 拆分
+
+`libs/wire` 不是一个整体，按可独立验证的子单元推进：
+
+| 子单元 | 源文件 | Rust 模块 | 验证方式 |
+| --- | --- | --- | --- |
+| 1a | `display_stream_id.h` | `display_stream_id.rs` | 纯函数，单测 |
+| 1b | `display_resolution.h` | `display_resolution.rs` | 纯函数，单测 |
+| 1c | `video_frame_rates.h`、`stream_names.h` | `constants.rs` | 常量断言 |
+| 1d | `first_frame_retry.h` | `first_frame_retry.rs` | 时序状态机，单测 |
+| 1e | `file_transfer_format.h` + `.cpp` | `file_transfer.rs` | 31/28 字节布局 + 差分 |
+| 1f | `web_clipboard_protocol.h` | `web_clipboard.rs` | UTF-8 校验 + 分片重组差分 |
+| 1g | `remote_cursor_shape.h`、`remote_cursor_presentation.h`、`remote_cursor_bitmap.h` | `cursor.rs` | 策略状态机单测 |
+| 1h | `preview_subscription.h` | `preview_subscription.rs` | JSON 差分 |
+| 1i | `display_resolution_preferences.h` | `resolution_prefs.rs` | JSON 差分 |
+| 1j | `app_version.h` + `.cpp` | `app_version.rs` | 版本比较差分（用例最多） |
+| 1k | `remote_action.h` + `.cpp` | `remote_action.rs` | JSON 往返差分（最大） |
+
+## 开放问题
+
+1. **构建系统并存**：Cargo 与 xmake 需要共存一段时间。桌面端最终用 Tauri CLI，
+   但 MiniRTC 仍需 xmake 或预编译静态库。
+2. **Slint → Tauri**：UI 需从 Slint 声明式重写为 Web 前端。视觉与交互必须保持一致，
+   需逐窗口对照（main_window / stream_window / gallery_view / file_browser / server_window）。
+3. **移动端互通**：Rust 桌面端必须与现有 C++/Kotlin/Swift/ArkTS 移动端线格式兼容。
+   单元 1 的差分测试是这条保证的基础。
+4. **桌面端 17.6 万行**：这是最大的风险。必须按 `runtime/` 和 `features/` 逐模块推进，
+   每个模块单独 gate，不能一次性重写。
+
+## 不在范围
+
+- `apps/android`、`apps/ios`、`apps/harmony`（见 ADR-001）。
+- 用纯 Rust 重写 MiniRTC（见 ADR-003）。
+
+## 规则
+
+见 `rust/RULES.md`。用户每次纠正行为后立即追加，后续单元必须遵守。
