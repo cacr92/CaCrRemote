@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 42 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 44 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -35,7 +35,7 @@ clang++ -std=c++17 -O1 -ffp-contract=off \
   libs/controller/src/mobile_game_layout.cpp \
   libs/controller/src/mobile_device_trust.cpp \
   libs/terminal/src/terminal_metrics.cpp libs/terminal/src/terminal_status.cpp \
-  libs/terminal/src/terminal_renderer.cpp -lz \
+  libs/terminal/src/terminal_renderer.cpp libs/terminal/src/sixel_renderer.cpp -lz \
   $(pkg-config --cflags --libs openssl) -o oracle
 ```
 
@@ -90,6 +90,8 @@ clang++ -std=c++17 -O1 -ffp-contract=off \
 | `term_status` | `progress`、`compact_progress`、`error`、`view`、`network`、`fps`（hex）、`control`、`command_mode`、`columns` | `lines[]`（hex） |
 | `term_metrics` | `events[]{do:begin/report,hex}`、`columns`、`rows` | `known`、`cell_aspect`、`pixel_width`、`pixel_height` |
 | `term_render` | `width`、`height`、`seed`、`viewport{...}`、`points[]`、`previous_seed`?、`previous_viewport`?、`image`? | `layout{content,source,samples_x,samples_y}`、`cells`(hex)、`lines[]`(hex)、`difference`(hex)、`map[]`（float 位模式或 null）、`pixels{width,height,rgb}`（可选） |
+| `term_sixel` | `width`、`height`、`seed`、`viewport{...}` | `out`（hex）或 `error` |
+| `sixel_reply` | `hex`（终端回复） | `reply`（bool） |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。

@@ -2,6 +2,7 @@
 
 pub mod metrics;
 pub mod render;
+pub mod sixel;
 pub mod status;
 
 pub use metrics::TerminalMetrics;
@@ -9,6 +10,7 @@ pub use render::{
     convert, difference, fit, image_pixels, layout, layout_frame, lines, map_pointer, Cell,
     DecodedFrame, Grid, PixelFrame, Rect,
 };
+pub use sixel::{sixel, sixel_reply, sixel_viewport};
 pub use status::{status_lines, StatusBar};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

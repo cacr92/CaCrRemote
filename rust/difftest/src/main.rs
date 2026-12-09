@@ -25,6 +25,7 @@ use crossdesk_terminal::render::{
     lines as term_lines, map_pointer as term_map_pointer, DecodedFrame,
 };
 use crossdesk_terminal::Viewport as TermViewport;
+use crossdesk_terminal::{sixel as term_sixel, sixel_reply};
 use crossdesk_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
 use crossdesk_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
@@ -204,6 +205,43 @@ fn ft_collect(dir: &std::path::Path, root: &std::path::Path, files: &mut Vec<(St
                 files.push((ft_normalize(&ft_relative(root, &path)), content));
             }
         }
+    }
+}
+
+fn read_terminal_viewport(source: &Value) -> TermViewport {
+    TermViewport {
+        columns: value_i64(source, "columns", 80) as i32,
+        rows: value_i64(source, "rows", 23) as i32,
+        cell_aspect: value_f64(source, "cell_aspect", 0.5),
+        utf8: value_bool(source, "utf8", true),
+        colors: value_i64(source, "colors", 24) as i32,
+        detail: if value_i64(source, "detail", 0) != 0 {
+            crossdesk_terminal::AnsiDetail::Quadrant
+        } else {
+            crossdesk_terminal::AnsiDetail::Half
+        },
+        zoom: value_f64(source, "zoom", 1.0),
+        center_x: value_f64(source, "center_x", 0.5),
+        center_y: value_f64(source, "center_y", 0.5),
+        pixel_width: value_i64(source, "pixel_width", 0) as i32,
+        pixel_height: value_i64(source, "pixel_height", 0) as i32,
+        native: value_bool(source, "native", false),
+        pixel_mode: value_bool(source, "pixel_mode", false),
+        row_offset: value_i64(source, "row_offset", 0) as i32,
+    }
+}
+
+fn make_render_frame(width: u32, height: u32, seed: u64) -> DecodedFrame {
+    let size = width as usize * height as usize * 3 / 2;
+    DecodedFrame {
+        width,
+        height,
+        nv12: (0..size)
+            .map(|i| {
+                (i.wrapping_mul(37)
+                    .wrapping_add(seed.wrapping_mul(11) as usize)) as u8
+            })
+            .collect(),
     }
 }
 
@@ -1370,46 +1408,12 @@ fn handle(command: &Value) -> Value {
             })
         }
         "term_render" => {
-            let read_viewport = |source: &Value| TermViewport {
-                columns: value_i64(source, "columns", 80) as i32,
-                rows: value_i64(source, "rows", 23) as i32,
-                cell_aspect: value_f64(source, "cell_aspect", 0.5),
-                utf8: value_bool(source, "utf8", true),
-                colors: value_i64(source, "colors", 24) as i32,
-                detail: if value_i64(source, "detail", 0) != 0 {
-                    crossdesk_terminal::AnsiDetail::Quadrant
-                } else {
-                    crossdesk_terminal::AnsiDetail::Half
-                },
-                zoom: value_f64(source, "zoom", 1.0),
-                center_x: value_f64(source, "center_x", 0.5),
-                center_y: value_f64(source, "center_y", 0.5),
-                pixel_width: value_i64(source, "pixel_width", 0) as i32,
-                pixel_height: value_i64(source, "pixel_height", 0) as i32,
-                native: value_bool(source, "native", false),
-                pixel_mode: value_bool(source, "pixel_mode", false),
-                row_offset: value_i64(source, "row_offset", 0) as i32,
-            };
-            let make_frame = |width: u32, height: u32, seed: u64| {
-                let size = width as usize * height as usize * 3 / 2;
-                DecodedFrame {
-                    width,
-                    height,
-                    nv12: (0..size)
-                        .map(|i| {
-                            (i.wrapping_mul(37)
-                                .wrapping_add(seed.wrapping_mul(11) as usize))
-                                as u8
-                        })
-                        .collect(),
-                }
-            };
             let width = value_i64(command, "width", 64) as u32;
             let height = value_i64(command, "height", 48) as u32;
             let seed = value_u64(command, "seed", 0);
             let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
-            let viewport = read_viewport(&viewport_json);
-            let grid = match term_convert(&make_frame(width, height, seed), viewport) {
+            let viewport = read_terminal_viewport(&viewport_json);
+            let grid = match term_convert(&make_render_frame(width, height, seed), viewport) {
                 Ok(grid) => grid,
                 Err(message) => return json!({ "error": message }),
             };
@@ -1424,21 +1428,24 @@ fn handle(command: &Value) -> Value {
                 .iter()
                 .map(|line| json!(to_hex(line)))
                 .collect();
-            let previous = command.get("previous_seed").map(|p| {
-                let previous_json = command
-                    .get("previous_viewport")
-                    .cloned()
-                    .unwrap_or_else(|| viewport_json.clone());
-                let previous_seed = p.as_u64().unwrap_or(0);
-                term_convert(
-                    &make_frame(width, height, previous_seed),
-                    read_viewport(&previous_json),
-                )
-            });
-            let difference = previous.as_ref().and_then(|p| p.as_ref().ok()).map_or_else(
-                || term_difference(&grid, None),
-                |p| term_difference(&grid, Some(p)),
-            );
+            let previous = match command.get("previous_seed") {
+                Some(p) => {
+                    let previous_json = command
+                        .get("previous_viewport")
+                        .cloned()
+                        .unwrap_or_else(|| viewport_json.clone());
+                    let previous_seed = p.as_u64().unwrap_or(0);
+                    match term_convert(
+                        &make_render_frame(width, height, previous_seed),
+                        read_terminal_viewport(&previous_json),
+                    ) {
+                        Ok(previous) => Some(previous),
+                        Err(message) => return json!({ "error": message }),
+                    }
+                }
+                None => None,
+            };
+            let difference = term_difference(&grid, previous.as_ref());
             let points: Vec<Value> = command
                 .get("points")
                 .and_then(Value::as_array)
@@ -1473,7 +1480,7 @@ fn handle(command: &Value) -> Value {
                 "map": points,
             });
             if value_bool(command, "image", false) {
-                match term_image_pixels(&make_frame(width, height, seed), &viewport) {
+                match term_image_pixels(&make_render_frame(width, height, seed), &viewport) {
                     Ok(pixels) => {
                         result["pixels"] = json!({
                             "width": pixels.width,
@@ -1485,6 +1492,21 @@ fn handle(command: &Value) -> Value {
                 }
             }
             result
+        }
+        "term_sixel" => {
+            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
+            let frame = make_render_frame(
+                value_i64(command, "width", 64) as u32,
+                value_i64(command, "height", 48) as u32,
+                value_u64(command, "seed", 0),
+            );
+            match term_sixel(&frame, &read_terminal_viewport(&viewport_json)) {
+                Ok(bytes) => json!({ "out": to_hex(&bytes) }),
+                Err(message) => json!({ "error": message }),
+            }
+        }
+        "sixel_reply" => {
+            json!({ "reply": sixel_reply(&from_hex(&value_string(command, "hex"))) })
         }
         _ => json!({ "error": "unknown op" }),
     }

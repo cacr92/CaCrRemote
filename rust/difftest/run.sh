@@ -40,7 +40,8 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/controller/src/mobile_device_trust.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/terminal_metrics.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/terminal/src/terminal_status.cpp" -nt "$oracle" ] ||
-  [ "$repo/libs/terminal/src/terminal_renderer.cpp" -nt "$oracle" ]; then
+  [ "$repo/libs/terminal/src/terminal_renderer.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/terminal/src/sixel_renderer.cpp" -nt "$oracle" ]; then
   "$cxx" -std=c++17 -O1 -ffp-contract=off -I "$repo/libs/wire/include" \
     -I "$repo/libs/controller/include" -I "$repo/libs/terminal/include" \
     -I "$repo/deps/submodules/minirtc/src/api" \
@@ -53,7 +54,8 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
     "$repo/libs/controller/src/mobile_device_trust.cpp" \
     "$repo/libs/terminal/src/terminal_metrics.cpp" \
     "$repo/libs/terminal/src/terminal_status.cpp" \
-    "$repo/libs/terminal/src/terminal_renderer.cpp" -lz \
+    "$repo/libs/terminal/src/terminal_renderer.cpp" \
+    "$repo/libs/terminal/src/sixel_renderer.cpp" -lz \
     $openssl_flags \
     -o "$oracle"
 fi

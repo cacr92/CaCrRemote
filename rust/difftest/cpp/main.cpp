@@ -76,6 +76,39 @@ std::string ToHex(const std::string& value) {
   return ToHex(value.data(), value.size());
 }
 
+
+crossdesk::terminal::Viewport ReadTerminalViewport(const json& source) {
+  crossdesk::terminal::Viewport v;
+  v.columns = source.value("columns", 80);
+  v.rows = source.value("rows", 23);
+  v.cell_aspect = source.value("cell_aspect", .5);
+  v.utf8 = source.value("utf8", true);
+  v.colors = source.value("colors", 24);
+  v.detail = source.value("detail", 0)
+                 ? crossdesk::terminal::AnsiDetail::Quadrant
+                 : crossdesk::terminal::AnsiDetail::Half;
+  v.zoom = source.value("zoom", 1.0);
+  v.center_x = source.value("center_x", .5);
+  v.center_y = source.value("center_y", .5);
+  v.pixel_width = source.value("pixel_width", 0);
+  v.pixel_height = source.value("pixel_height", 0);
+  v.native = source.value("native", false);
+  v.pixel_mode = source.value("pixel_mode", false);
+  v.row_offset = source.value("row_offset", 0);
+  return v;
+}
+
+crossdesk::DecodedFrame MakeRenderFrame(unsigned width, unsigned height,
+                                        uint64_t seed) {
+  crossdesk::DecodedFrame f;
+  f.width = width;
+  f.height = height;
+  f.nv12.resize(size_t(width) * height * 3 / 2);
+  for (size_t i = 0; i < f.nv12.size(); ++i)
+    f.nv12[i] = uint8_t(i * 37 + seed * 11);
+  return f;
+}
+
 std::string FromHex(const std::string& hex) {
   auto nibble = [](char c) -> int {
     if (c >= '0' && c <= '9') return c - '0';
@@ -933,43 +966,14 @@ json Handle(const json& command) {
     out["pixel_width"] = viewport.pixel_width;
     out["pixel_height"] = viewport.pixel_height;
   } else if (op == "term_render") {
-    auto read_viewport = [](const json& source) {
-      crossdesk::terminal::Viewport v;
-      v.columns = source.value("columns", 80);
-      v.rows = source.value("rows", 23);
-      v.cell_aspect = source.value("cell_aspect", .5);
-      v.utf8 = source.value("utf8", true);
-      v.colors = source.value("colors", 24);
-      v.detail = source.value("detail", 0)
-                     ? crossdesk::terminal::AnsiDetail::Quadrant
-                     : crossdesk::terminal::AnsiDetail::Half;
-      v.zoom = source.value("zoom", 1.0);
-      v.center_x = source.value("center_x", .5);
-      v.center_y = source.value("center_y", .5);
-      v.pixel_width = source.value("pixel_width", 0);
-      v.pixel_height = source.value("pixel_height", 0);
-      v.native = source.value("native", false);
-      v.pixel_mode = source.value("pixel_mode", false);
-      v.row_offset = source.value("row_offset", 0);
-      return v;
-    };
-    auto make_frame = [](unsigned width, unsigned height, uint64_t seed) {
-      crossdesk::DecodedFrame f;
-      f.width = width;
-      f.height = height;
-      f.nv12.resize(size_t(width) * height * 3 / 2);
-      for (size_t i = 0; i < f.nv12.size(); ++i)
-        f.nv12[i] = uint8_t(i * 37 + seed * 11);
-      return f;
-    };
     const json viewport_json = command.value("viewport", json::object());
     const unsigned width = command.value("width", 64u);
     const unsigned height = command.value("height", 48u);
-    const auto viewport = read_viewport(viewport_json);
+    const auto viewport = ReadTerminalViewport(viewport_json);
     const auto grid =
-        crossdesk::terminal::Convert(make_frame(width, height,
-                                                command.value("seed", uint64_t{0})),
-                                     viewport);
+        crossdesk::terminal::Convert(
+            MakeRenderFrame(width, height, command.value("seed", uint64_t{0})),
+            viewport);
     auto rect_json = [](const crossdesk::terminal::Rect& r) {
       return json{{"x", r.x}, {"y", r.y}, {"width", r.width}, {"height", r.height}};
     };
@@ -996,8 +1000,9 @@ json Handle(const json& command) {
     if (command.contains("previous_seed")) {
       const json previous_json = command.value("previous_viewport", viewport_json);
       previous = crossdesk::terminal::Convert(
-          make_frame(width, height, command.value("previous_seed", uint64_t{0})),
-          read_viewport(previous_json));
+          MakeRenderFrame(width, height,
+                          command.value("previous_seed", uint64_t{0})),
+          ReadTerminalViewport(previous_json));
     }
     const auto difference = crossdesk::terminal::Difference(grid, previous);
     out["difference"] = ToHex(difference.data(), difference.size());
@@ -1020,12 +1025,23 @@ json Handle(const json& command) {
     }
     if (command.value("image", false)) {
       const auto pixels = crossdesk::terminal::ImagePixels(
-          make_frame(width, height, command.value("seed", uint64_t{0})),
+          MakeRenderFrame(width, height, command.value("seed", uint64_t{0})),
           viewport);
       out["pixels"] = json{{"width", pixels.width},
                            {"height", pixels.height},
                            {"rgb", ToHex(pixels.rgb.data(), pixels.rgb.size())}};
     }
+  } else if (op == "term_sixel") {
+    const json viewport_json = command.value("viewport", json::object());
+    const auto bytes = crossdesk::terminal::Sixel(
+        MakeRenderFrame(command.value("width", 64u),
+                        command.value("height", 48u),
+                        command.value("seed", uint64_t{0})),
+        ReadTerminalViewport(viewport_json));
+    out["out"] = ToHex(bytes.data(), bytes.size());
+  } else if (op == "sixel_reply") {
+    out["reply"] = crossdesk::terminal::SixelReply(
+        FromHex(command.value("hex", std::string{})));
   } else {
     out["error"] = "unknown op";
   }

@@ -594,6 +594,35 @@ def rnd_term_render(rng):
     return command
 
 
+def rnd_term_sixel(rng):
+    return {
+        "op": "term_sixel",
+        "width": rng.choice([0, 1, 2, 16, 32, 64, 128, 8194]),
+        "height": rng.choice([0, 1, 2, 16, 24, 48, 96, 8194]),
+        "seed": rng.randrange(1 << 32),
+        "viewport": {
+            "columns": rng.choice([0, 1, 2, 4, 10, 20, 241, rng.randrange(-2, 30)]),
+            "rows": rng.choice([0, 1, 2, 3, 5, 101, rng.randrange(-2, 12)]),
+            "cell_aspect": rng.choice([0.2, 0.5, 1.0, 2.0, 2.5]),
+            "pixel_width": rng.choice([0, 1, 40, 120, 5000, -1]),
+            "pixel_height": rng.choice([0, 1, 40, 90, 5000, -1]),
+            "native": maybe(rng),
+            "pixel_mode": maybe(rng),
+            "row_offset": rng.choice([0, 2, 100, 101, -1]),
+        },
+    }
+
+
+def rnd_sixel_reply(rng):
+    if maybe(rng, 0.5):
+        params = [rng.randrange(0, 8) for _ in range(rng.randrange(4))]
+        body = ";".join(str(v) for v in params)
+        data = ("\x1b[?" + body + "c").encode()
+    else:
+        data = bytes(rng.randrange(256) for _ in range(rng.randrange(24)))
+    return {"op": "sixel_reply", "hex": data.hex()}
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -610,7 +639,8 @@ def rnd_command(rng):
          "device_trust", "device_trust",
          "ft_session", "ft_session", "ft_session",
          "term_status", "term_status", "term_metrics", "term_metrics",
-         "term_render", "term_render", "term_render"]
+         "term_render", "term_render", "term_render",
+         "term_sixel", "term_sixel", "sixel_reply"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -650,6 +680,10 @@ def rnd_command(rng):
         return rnd_term_metrics(rng)
     if op == "term_render":
         return rnd_term_render(rng)
+    if op == "term_sixel":
+        return rnd_term_sixel(rng)
+    if op == "sixel_reply":
+        return rnd_sixel_reply(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

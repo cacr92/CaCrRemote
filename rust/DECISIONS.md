@@ -132,5 +132,5 @@ FFI 边界必须：
 指针映射的 float 位模式与 RGB 像素缓冲。语料 73 条覆盖采样模式、色深、
 native/pixel 模式、缩放裁剪、无效参数；随机 fuzz 三个 seed。
 
-**后果**：渲染逻辑（`convert`/`lines`/`difference`/`image_pixels`）已 gate；
-Sixel 与 Kitty 输出在后续单元单独 gate（Kitty 的 zlib 字节需与系统 zlib 对齐）。
+**后果**：渲染逻辑（`convert`/`lines`/`difference`/`image_pixels`）与 Sixel 编码已
+gate；Kitty 输出在后续单元单独 gate（其 zlib 字节需与系统 zlib 对齐）。

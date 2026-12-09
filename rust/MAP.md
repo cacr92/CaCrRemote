@@ -25,7 +25,7 @@
 | ---: | --- | --- | --- | --- |
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2g、2i 已 gate；2h、2j、2k 待迁移 |
-| 3 | `libs/terminal` | `rust/crossdesk-terminal` | porting | 3a–3c 已 gate；3d–3f 待迁移 |
+| 3 | `libs/terminal` | `rust/crossdesk-terminal` | porting | 3a–3d 已 gate；3e–3f 待迁移 |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
@@ -81,7 +81,7 @@
 | 3a | `terminal_status.cpp` | `status.rs` | gated | 差分：柱状状态栏 3 行 × 25 种宽度 |
 | 3b | `terminal_metrics.cpp` | `metrics.rs` | gated | 差分：查询周期与非法回复 |
 | 3c | `terminal_renderer.cpp`（Fit/Layout/Convert/Lines/Difference/MapPointer/ImagePixels） | `render.rs` | gated | 差分：单元格、ANSI、增量、像素缓冲 |
-| 3d | `sixel_renderer.cpp` | 待定 | todo | 六像素编码差分 |
+| 3d | `sixel_renderer.cpp` | `sixel.rs` | gated | 差分：六像素编码与能力回复 |
 | 3e | `terminal_renderer.cpp`（Kitty、zlib） | 待定 | todo | zlib 输出需链接系统 zlib 才逐字节一致 |
 | 3f | `input.cpp` | 待定 | todo | 依赖 `ControllerSession`（单元 2j） |
 
