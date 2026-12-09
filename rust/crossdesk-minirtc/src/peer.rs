@@ -18,11 +18,12 @@ use crossdesk_minirtc_sys::{
     MiniRtcAddAudioStream, MiniRtcAddDataStream, MiniRtcAddVideoStream, MiniRtcAudioFrame,
     MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
     MiniRtcCreatePeerWithSignalingProxy, MiniRtcCreatePeerWithVideoCodec,
-    MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection,
-    MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
-    MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame, MiniRtcSendDataFrame,
-    MiniRtcSendReliableDataFrame, MiniRtcSendReliableDataFrameToPeer, MiniRtcSendSignalMessage,
-    MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
+    MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcDisconnectPeerConnection,
+    MiniRtcInit, MiniRtcJoinConnection, MiniRtcLeaveConnection, MiniRtcNetTrafficStats,
+    MiniRtcNetworkProxy, MiniRtcParams, MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame,
+    MiniRtcSendAudioFrame, MiniRtcSendDataFrame, MiniRtcSendReliableDataFrame,
+    MiniRtcSendReliableDataFrameToPeer, MiniRtcSendSignalMessage, MiniRtcSendVideoFrame,
+    MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
     MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
     MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
     MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
@@ -446,6 +447,25 @@ impl Peer {
                 data.as_ptr().cast(),
                 data.len(),
                 stream.as_ptr(),
+            ) == 0
+        }
+    }
+
+    /// Ask the signaling service to close one controller's connection. The
+    /// transmission id is this peer's own user id.
+    pub fn disconnect_peer(&self, transmission_id: &str, remote_id: &str) -> bool {
+        let (Ok(transmission_id), Ok(remote_id), false) = (
+            CString::new(transmission_id),
+            CString::new(remote_id),
+            transmission_id.is_empty() || remote_id.is_empty(),
+        ) else {
+            return false;
+        };
+        unsafe {
+            MiniRtcDisconnectPeerConnection(
+                self.handle,
+                transmission_id.as_ptr(),
+                remote_id.as_ptr(),
             ) == 0
         }
     }

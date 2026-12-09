@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crossdesk_controller::controller_session::{
     ControllerSession, FilePushProgress, SessionOptions,
 };
+use crossdesk_controller::device_trust::DeviceTrustIdentity;
 use crossdesk_controller::frame_image::nv12_to_rgba;
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
@@ -113,6 +114,13 @@ impl Default for Session {
     }
 }
 
+/// The pairing key a controller proves to a trusted-only host.
+pub struct DeviceTrust {
+    pub device_id: String,
+    pub name: String,
+    pub seed: String,
+}
+
 impl Session {
     pub fn new() -> Self {
         let inner = Arc::new(Mutex::new(ControllerSession::new()));
@@ -139,6 +147,7 @@ impl Session {
         log_directory: &str,
         history_directory: &Path,
         remote: &str,
+        trust: Option<DeviceTrust>,
     ) -> Result<SessionSnapshot, String> {
         let (device, credential) = match remote.split_once('@') {
             Some((device, credential)) => (device.trim(), credential),
@@ -156,6 +165,17 @@ impl Session {
         }
 
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
+        let (device_id, device_name) = trust
+            .as_ref()
+            .map(|trust| (trust.device_id.as_str(), trust.name.as_str()))
+            .unwrap_or_default();
+        session.set_device_trust(
+            trust
+                .as_ref()
+                .and_then(|trust| DeviceTrustIdentity::from_seed(&trust.seed)),
+            device_id,
+            device_name,
+        );
         let peer_config = crossdesk_client::controller_peer_config(&options);
         crossdesk_client::connect(&mut session, options, device, credential, &peer_config)?;
         let snapshot = snapshot_of(&session);

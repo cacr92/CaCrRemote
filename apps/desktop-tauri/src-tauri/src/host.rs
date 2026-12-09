@@ -16,13 +16,16 @@ use crossdesk_controller::file_transfer_core::SendFn;
 use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use crossdesk_core::controller_trust::{Action, ControllerTrust};
 use crossdesk_core::device_presence::build_device_presence_request;
 use crossdesk_core::gui_state::DevicePresenceCache;
 use crossdesk_core::host_session::{
     DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
+use crossdesk_core::log_warn;
 use crossdesk_core::recent_connections_store;
 use crossdesk_core::remote_input::{InputBackend, InputOutcome};
+use crossdesk_core::trusted_devices::TrustedDevices;
 use crossdesk_minirtc::{
     ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
 };
@@ -123,6 +126,7 @@ impl Host {
         config: &ConfigCenter,
         log_directory: &str,
         cache_directory: &Path,
+        trusted_directory: &Path,
         recent_directory: &Path,
         identity: &str,
         self_hosted: bool,
@@ -140,6 +144,11 @@ impl Host {
         }
         let fps = fps.clamp(1, 120);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
+        let required = config.is_trusted_devices_only();
+        let trust = ControllerTrust::new(
+            required,
+            TrustedDevices::open(trusted_directory, cache_directory, required).ok(),
+        );
         let announcement_cache = cache_directory.join("announcement_catalog");
         {
             let mut inbox = self.inbox.lock().map_err(|_| "Announcements unavailable")?;
@@ -187,6 +196,7 @@ impl Host {
             Arc::clone(&self.inbox),
             Arc::clone(&self.presence),
             Arc::clone(&self.transfers),
+            trust,
             recent_directory.to_path_buf(),
         );
         Ok(self.snapshot())
@@ -574,9 +584,11 @@ fn spawn(
     inbox: Arc<Mutex<AnnouncementInbox>>,
     presence: Arc<Mutex<DevicePresenceCache>>,
     transfers: Arc<Transfers>,
+    mut trust: ControllerTrust,
     recent_directory: PathBuf,
 ) {
     thread::spawn(move || {
+        let transmission_id = peer_config.user_id.clone();
         let (tx, rx) = mpsc::channel();
         let setup = create_peer(&peer_config, &announcement_cache, &slot, tx, displays.len());
         if let Err(error) = setup {
@@ -660,11 +672,15 @@ fn spawn(
                     Ok(Event::Connection(status, controller)) => match status {
                         ConnectionStatus::Connected => {
                             clipboard_state.connected(&controller);
-                            host.controller_connected(&controller)
+                            // A trusted-only host admits on the proof, in tick.
+                            if trust.begin(&controller, now) {
+                                host.controller_connected(&controller);
+                            }
                         }
                         ConnectionStatus::Disconnected
                         | ConnectionStatus::Failed
                         | ConnectionStatus::Closed => {
+                            trust.forget(&controller);
                             clipboard_state.disconnected(&controller);
                             clipboard.forget_web(&controller);
                             transfers.cancel(&controller);
@@ -673,31 +689,37 @@ fn spawn(
                         _ => {}
                     },
                     Ok(Event::Data(data, controller, stream)) => {
-                        let token = clipboard_state.token(&controller);
-                        if stream == web_clipboard::STREAM {
-                            if let Some(token) = token {
-                                clipboard.receive_web(&data, &controller, token);
-                            }
-                        } else if stream == CLIPBOARD_FILES_STREAM {
-                            if let Some(token) = token {
-                                clipboard.receive_files(&data, &controller, token);
-                            }
-                        } else if stream == CLIPBOARD_STREAM {
-                            if let Some(token) = token {
-                                clipboard.receive_native_text(&data, &controller, token, None);
-                            }
-                        } else if stream == FILE_STREAM {
-                            let receiver =
-                                transfers.receiver(&controller, file_feedback(&slot, &controller));
-                            receiver.on_data(&data, now);
-                        } else if stream == FILE_FEEDBACK_STREAM {
-                            // Host-initiated sends (browser downloads) read this
-                            // stream once the file browser is wired.
-                        } else {
-                            let outcome = host.data(&controller, &stream, &data, now);
-                            if let DataOutcome::HostInformation(info) = outcome {
-                                clipboard_state
-                                    .set_support(&controller, info.supports_chunked_clipboard_text);
+                        if !trust.handle(&controller, &stream, &data, now)
+                            && trust.allows(&controller)
+                        {
+                            let token = clipboard_state.token(&controller);
+                            if stream == web_clipboard::STREAM {
+                                if let Some(token) = token {
+                                    clipboard.receive_web(&data, &controller, token);
+                                }
+                            } else if stream == CLIPBOARD_FILES_STREAM {
+                                if let Some(token) = token {
+                                    clipboard.receive_files(&data, &controller, token);
+                                }
+                            } else if stream == CLIPBOARD_STREAM {
+                                if let Some(token) = token {
+                                    clipboard.receive_native_text(&data, &controller, token, None);
+                                }
+                            } else if stream == FILE_STREAM {
+                                let receiver = transfers
+                                    .receiver(&controller, file_feedback(&slot, &controller));
+                                receiver.on_data(&data, now);
+                            } else if stream == FILE_FEEDBACK_STREAM {
+                                // Host-initiated sends (browser downloads) read this
+                                // stream once the file browser is wired.
+                            } else {
+                                let outcome = host.data(&controller, &stream, &data, now);
+                                if let DataOutcome::HostInformation(info) = outcome {
+                                    clipboard_state.set_support(
+                                        &controller,
+                                        info.supports_chunked_clipboard_text,
+                                    );
+                                }
                             }
                         }
                     }
@@ -705,6 +727,50 @@ fn spawn(
                     Err(TryRecvError::Disconnected) => {
                         running.store(false, Ordering::Relaxed);
                         break;
+                    }
+                }
+            }
+            for action in trust.tick(now) {
+                match action {
+                    Action::Challenge { controller, nonce } => {
+                        let message = ControllerTrust::challenge_message(&nonce);
+                        send_reliable(&slot, &controller, CONTROL_STREAM, message.as_bytes());
+                    }
+                    Action::Admit {
+                        controller,
+                        early_host_information,
+                    } => {
+                        host.controller_connected(&controller);
+                        // The controller sent host information while the proof
+                        // was in flight; process it now that the session exists.
+                        if let Some((stream, data)) = early_host_information {
+                            if let DataOutcome::HostInformation(info) =
+                                host.data(&controller, &stream, &data, now)
+                            {
+                                clipboard_state
+                                    .set_support(&controller, info.supports_chunked_clipboard_text);
+                            }
+                        }
+                    }
+                    Action::Reject {
+                        controller,
+                        reason,
+                        notify,
+                    } => {
+                        log_warn!(
+                            "Reject controller: trusted device verification required; reason={reason}"
+                        );
+                        transfers.cancel(&controller);
+                        host.controller_disconnected(&controller, now);
+                        if notify {
+                            let message = ControllerTrust::rejection_message(reason);
+                            send_reliable(&slot, &controller, CONTROL_STREAM, message.as_bytes());
+                        } else {
+                            disconnect_controller(&slot, &transmission_id, &controller);
+                        }
+                    }
+                    Action::Close { controller } => {
+                        disconnect_controller(&slot, &transmission_id, &controller);
                     }
                 }
             }
@@ -825,6 +891,35 @@ fn file_feedback(slot: &Arc<Mutex<Option<Peer>>>, controller: &str) -> SendFn {
     })
 }
 
+fn send_reliable(
+    slot: &Arc<Mutex<Option<Peer>>>,
+    controller: &str,
+    stream: &str,
+    data: &[u8],
+) -> bool {
+    slot.lock()
+        .ok()
+        .and_then(|peer| {
+            peer.as_ref()
+                .map(|peer| peer.send_reliable_to(controller, stream, data))
+        })
+        .unwrap_or(false)
+}
+
+fn disconnect_controller(
+    slot: &Arc<Mutex<Option<Peer>>>,
+    transmission_id: &str,
+    controller: &str,
+) -> bool {
+    slot.lock()
+        .ok()
+        .and_then(|peer| {
+            peer.as_ref()
+                .map(|peer| peer.disconnect_peer(transmission_id, controller))
+        })
+        .unwrap_or(false)
+}
+
 fn create_peer(
     config: &PeerConfig,
     announcement_cache: &str,
@@ -897,12 +992,12 @@ fn signal_name(status: SignalStatus) -> &'static str {
 }
 
 #[cfg(target_os = "macos")]
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     crossdesk_platform::macos_system_info::host_name()
 }
 
 #[cfg(not(target_os = "macos"))]
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
 }
 

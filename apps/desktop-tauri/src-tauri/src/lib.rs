@@ -320,12 +320,39 @@ fn start_session(
     }
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
     let history_directory = state.paths.cache_dir.join("thumbnails");
+    let self_hosted = config.is_self_hosted();
+    let active = state
+        .identity
+        .lock()
+        .map_err(|_| "Identity unavailable")?
+        .active_identity(self_hosted)
+        .to_string();
+    let device_id = active.split('@').next().unwrap_or_default().to_string();
+    // Opening also creates or migrates the signing key the host uses, so the
+    // controller can answer a trusted-only host's challenge.
+    let trusted_directory = state.paths.config_dir.join("trusted-devices");
+    let _ = TrustedDevices::open(&trusted_directory, &state.paths.cache_dir, false);
+    let trust_seed = identity_store::read(&trusted_directory)
+        .ok()
+        .flatten()
+        .and_then(|identity| {
+            identity
+                .get("trust_private_key")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    let trust = trust_seed.map(|seed| session::DeviceTrust {
+        device_id,
+        name: host::host_name(),
+        seed,
+    });
     state.session.start(
         &app,
         &config,
         &state.paths.log_dir.to_string_lossy(),
         &history_directory,
         remote_id,
+        trust,
     )
 }
 
@@ -498,6 +525,7 @@ fn start_hosting(
         &config,
         &state.paths.log_dir.to_string_lossy(),
         &state.paths.cache_dir,
+        &state.paths.config_dir.join("trusted-devices"),
         &state.paths.cache_dir.join("thumbnails"),
         &identity,
         self_hosted,

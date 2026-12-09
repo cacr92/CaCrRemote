@@ -31,6 +31,7 @@ use crossdesk_wire::web_clipboard;
 use serde_json::{json, Value};
 
 use crate::controller_files::ControllerFiles;
+use crate::device_trust::DeviceTrustIdentity;
 use crate::encoded_video::{EncodedVideoFrame, EncodedVideoTap};
 use crate::file_transfer_core::{Options as TransferOptions, Session as TransferSession};
 use crate::latest_frame::{DecodedFrame, FrameInput, LatestFrame};
@@ -375,6 +376,10 @@ pub struct ControllerSession {
     push: Mutex<Option<Arc<TransferSession>>>,
     push_queue: VecDeque<PathBuf>,
     push_progress: Arc<Mutex<FilePushProgress>>,
+    /// Signs the host's device-trust challenge; `None` leaves it unanswered.
+    device_trust: Option<DeviceTrustIdentity>,
+    local_id: String,
+    local_name: String,
     preview_request: u32,
     preview_ack: u32,
     control: bool,
@@ -450,6 +455,9 @@ impl ControllerSession {
             push: Mutex::new(None),
             push_queue: VecDeque::new(),
             push_progress: Arc::new(Mutex::new(FilePushProgress::default())),
+            device_trust: None,
+            local_id: String::new(),
+            local_name: String::new(),
             preview_request: 0,
             preview_ack: 0,
             control: false,
@@ -775,8 +783,57 @@ impl ControllerSession {
         }
     }
 
+    /// Signs the host's device-trust challenge with this device's pairing key.
+    /// `None` leaves challenges unanswered, as a peer without the key does.
+    pub fn set_device_trust(
+        &mut self,
+        identity: Option<DeviceTrustIdentity>,
+        device_id: &str,
+        name: &str,
+    ) {
+        self.device_trust = identity;
+        self.local_id = device_id.to_string();
+        self.local_name = name.to_string();
+    }
+
+    fn handle_device_trust(&mut self, data: &[u8]) -> bool {
+        let Ok(text) = std::str::from_utf8(data) else {
+            return false;
+        };
+        if DeviceTrustIdentity::is_challenge(text) {
+            if let Some(identity) = &self.device_trust {
+                if let Some(proof) =
+                    identity.challenge_response(text, &self.local_id, &self.local_name)
+                {
+                    if proof.is_empty() {
+                        return true;
+                    }
+                    let proof = match serde_json::from_str::<Value>(&proof) {
+                        Ok(mut value) => {
+                            value["supports_rejection_notice"] = Value::Bool(true);
+                            value.to_string()
+                        }
+                        Err(_) => proof,
+                    };
+                    self.send(CONTROL_STREAM, proof.as_bytes());
+                }
+            }
+            return true;
+        }
+        if let Ok(value) = serde_json::from_str::<Value>(text) {
+            if value.get("type").and_then(Value::as_str) == Some("device_trust_rejected") {
+                self.fail("public_key_not_trusted");
+                return true;
+            }
+        }
+        false
+    }
+
     fn handle_control(&mut self, data: &[u8]) {
         if !self.connected() {
+            return;
+        }
+        if self.handle_device_trust(data) {
             return;
         }
         let Some(message) = crate::latest_frame::parse_bounded_json(&String::from_utf8_lossy(data))
@@ -1795,6 +1852,48 @@ mod tests {
         );
         assert!(harness.session.connected());
         assert!(harness.session.credential.is_empty());
+    }
+
+    #[test]
+    fn a_device_trust_challenge_is_answered_with_a_proof() {
+        let mut harness = harness();
+        harness.connect();
+        let seed = DeviceTrustIdentity::generate_private_key();
+        let identity = DeviceTrustIdentity::from_seed(&seed).expect("identity");
+        harness
+            .session
+            .set_device_trust(Some(identity), "123456789", "Controller");
+        let nonce = "00".repeat(32);
+        let challenge =
+            format!(r#"{{"type":"device_trust_challenge","version":1,"nonce":"{nonce}"}}"#);
+        harness.callbacks.data(challenge.as_bytes(), CONTROL_STREAM);
+        harness.session.tick(Instant::now());
+        let (stream, payload) = harness
+            .packets()
+            .into_iter()
+            .rev()
+            .find(|(stream, _)| stream == CONTROL_STREAM)
+            .expect("proof packet");
+        assert_eq!(stream, CONTROL_STREAM);
+        let proof: Value = serde_json::from_slice(&payload).expect("proof json");
+        assert_eq!(proof["type"], "device_trust_proof");
+        assert_eq!(proof["nonce"], nonce);
+        assert_eq!(proof["device_id"], "123456789");
+        assert_eq!(proof["supports_rejection_notice"], true);
+        assert_eq!(proof["signature"].as_str().unwrap_or_default().len(), 128);
+    }
+
+    #[test]
+    fn a_rejection_notice_fails_the_session() {
+        let mut harness = harness();
+        harness.connect();
+        harness.callbacks.data(
+            br#"{"type":"device_trust_rejected","reason":"public_key_not_trusted"}"#,
+            CONTROL_STREAM,
+        );
+        harness.session.tick(Instant::now());
+        assert!(!harness.session.connected());
+        assert_eq!(harness.session.error, "public_key_not_trusted");
     }
 
     #[test]
