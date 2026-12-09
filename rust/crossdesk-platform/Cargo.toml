@@ -8,3 +8,4 @@ description = "CrossDesk platform capture and input backends, ported from apps/d
 
 [dependencies]
 crossdesk-minirtc-sys = { path = "../crossdesk-minirtc-sys" }
+crossdesk-wire = { path = "../crossdesk-wire" }

@@ -104,6 +104,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 8e | `common/nv12_scaler.cpp`（I420 分离色度后缩放） | `crossdesk-platform::nv12_scaler` | gated | 单测 3 项（同尺寸恒等、双向缩放、非法几何/短缓冲拒绝）；与 C++ 参考实现 25 组随机输入 × 4 种滤波逐字节一致 |
 | 8c-1 | `capture_backend_policy.h`、`screen_capture_method.h`、`display_info.h`、`display_presence.h`、`display_label.h`、`hdr_tone_map_math.h`、`dxgi_capture_schedule.h`、`dxgi_cursor_state.h`、`secure_desktop_cursor_state.h`、`headless_recovery.h` | `crossdesk-platform::{windows_capture,hdr_tone_map}` | gated | 单测 17 项（后端顺序、显示存在性矩阵、合盖 GDI、目标身份、无头去抖/重试、光标修订、安全桌面 28 字节快照与 1.5s 失效、DXGI 节奏与超时、HDR 半精度解码/色调映射/短缓冲）
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |
+| 8d-1 | `platform/linux/common/linux_cursor_shape.*`、`common/captured_cursor_image.h`（光标名归一化/别名、预乘像素还原） | `crossdesk-platform::linux_cursor` | gated | 单测 2 项（约 110 条别名精确/`-` 后缀匹配、下划线与空白归一化；ARGB 预乘→直通 RGBA、全透明/半透明舍入） |
 | 8d | Linux X11/Wayland/PipeWire / 输入 / 解锁 | 待定 | todo | 需 Linux 平台环境 |
 
 ## 单元 6：`apps/desktop` 业务层拆分

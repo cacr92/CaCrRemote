@@ -5,6 +5,7 @@
 
 pub mod captured_nv12_frame;
 pub mod hdr_tone_map;
+pub mod linux_cursor;
 pub mod macos_resolution;
 pub mod nv12_scaler;
 pub mod windows_capture;
