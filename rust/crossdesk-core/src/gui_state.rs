@@ -4,13 +4,13 @@
 //! host IP policy, disconnect locking, latency smoothing, device presence,
 //! preview frame-rate acknowledgement, cursor feedback and resolution changes.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crossdesk_wire::cursor::CursorState;
 use crossdesk_wire::display_resolution::{
     supports_display_resolution, DisplayResolutionChange, DisplayResolutionInfo,
-    DisplayResolutionPreference,
+    DisplayResolutionPreference, MAX_RESOLUTION_DISPLAYS,
 };
 use crossdesk_wire::preview_subscription::PreviewSubscription;
 
@@ -468,6 +468,54 @@ impl DisplayResolutionState {
     }
 }
 
+/// Application-thread restoration state. Each callback owns the original
+/// native display mode, so restoration does not depend on capture still running
+/// or on slot order.
+#[derive(Default)]
+pub struct DisplayResolutionRestoration {
+    originals: BTreeMap<String, Box<dyn FnMut() -> bool>>,
+}
+
+impl DisplayResolutionRestoration {
+    /// Capture the original mode before changing anything; a failed change
+    /// rolls back. Subsequent requests for the same key never replace the
+    /// baseline.
+    pub fn apply(
+        &mut self,
+        key: &str,
+        capture: impl FnOnce() -> Option<Box<dyn FnMut() -> bool>>,
+        change: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.originals.contains_key(key) {
+            return change();
+        }
+        if self.originals.len() >= MAX_RESOLUTION_DISPLAYS {
+            return false;
+        }
+        let Some(restore) = capture() else {
+            return false;
+        };
+        self.originals.insert(key.to_string(), restore);
+        let accepted = change();
+        if !accepted {
+            let restored = self.originals.get_mut(key).is_some_and(|restore| restore());
+            if restored {
+                self.originals.remove(key);
+            }
+        }
+        accepted
+    }
+
+    pub fn restore_all(&mut self) -> bool {
+        self.originals.retain(|_, restore| !restore());
+        self.originals.is_empty()
+    }
+
+    pub fn empty(&self) -> bool {
+        self.originals.is_empty()
+    }
+}
+
 /// Initial host information can arrive before Connected. Consume it only once
 /// per connection, and let legacy controllers without metadata start after a
 /// bounded wait. Late metadata can still apply the remembered selection.
@@ -867,5 +915,91 @@ mod tests {
         startup.applied = true;
         assert!(!startup.needs_apply());
         assert!(startup.ready(0));
+    }
+
+    #[test]
+    fn restoration_captures_once_and_restores_every_display() {
+        use super::DisplayResolutionRestoration;
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let captures = Rc::new(Cell::new(0));
+        let restores = Rc::new(Cell::new(0));
+        let mut restoration = DisplayResolutionRestoration::default();
+        for key in ["a", "b"] {
+            let captures = Rc::clone(&captures);
+            let restores = Rc::clone(&restores);
+            assert!(restoration.apply(
+                key,
+                || {
+                    captures.set(captures.get() + 1);
+                    Some(Box::new(move || {
+                        restores.set(restores.get() + 1);
+                        true
+                    }) as Box<dyn FnMut() -> bool>)
+                },
+                || true,
+            ));
+        }
+        assert_eq!(captures.get(), 2);
+        // A second change for a live key reuses the saved baseline.
+        assert!(restoration.apply("a", || unreachable!(), || true));
+        assert_eq!(captures.get(), 2);
+        assert!(!restoration.empty());
+        assert!(restoration.restore_all());
+        assert_eq!(restores.get(), 2);
+        assert!(restoration.empty());
+    }
+
+    #[test]
+    fn restoration_rolls_back_a_failed_change() {
+        use super::DisplayResolutionRestoration;
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let restores = Rc::new(Cell::new(0));
+        let mut restoration = DisplayResolutionRestoration::default();
+        let restores_for_restore = Rc::clone(&restores);
+        assert!(!restoration.apply(
+            "a",
+            || Some(Box::new(move || {
+                restores_for_restore.set(restores_for_restore.get() + 1);
+                true
+            }) as Box<dyn FnMut() -> bool>),
+            || false,
+        ));
+        assert_eq!(restores.get(), 1);
+        assert!(restoration.empty());
+
+        // When the native rollback itself fails, keep the baseline for retry.
+        let mut restoration = DisplayResolutionRestoration::default();
+        assert!(!restoration.apply(
+            "a",
+            || Some(Box::new(|| false) as Box<dyn FnMut() -> bool>),
+            || false,
+        ));
+        assert!(!restoration.empty());
+        // A restore that keeps failing stays queued for the next attempt.
+        assert!(!restoration.restore_all());
+        assert!(!restoration.empty());
+    }
+
+    #[test]
+    fn restoration_respects_the_display_limit() {
+        use super::DisplayResolutionRestoration;
+        let mut restoration = DisplayResolutionRestoration::default();
+        for index in 0..super::MAX_RESOLUTION_DISPLAYS {
+            assert!(restoration.apply(
+                &index.to_string(),
+                || Some(Box::new(|| true) as Box<dyn FnMut() -> bool>),
+                || true,
+            ));
+        }
+        assert!(!restoration.apply(
+            "overflow",
+            || Some(Box::new(|| true) as Box<dyn FnMut() -> bool>),
+            || true,
+        ));
+        assert!(restoration.restore_all());
     }
 }
