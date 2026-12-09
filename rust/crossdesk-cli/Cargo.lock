@@ -200,6 +200,7 @@ name = "crossdesk-controller"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "crossdesk-minirtc",
  "crossdesk-wire",
  "ed25519-dalek",
  "png",
