@@ -17,6 +17,7 @@ pub mod cursor_image_decode;
 pub mod desktop_automation;
 pub mod device_login;
 pub mod device_presence;
+pub mod diagnostic_export;
 pub mod file_receiver;
 pub mod gui_state;
 pub mod history_record;

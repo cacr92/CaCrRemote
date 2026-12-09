@@ -10,7 +10,7 @@ mod session;
 mod transfers;
 mod viewer_clipboard;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -19,6 +19,7 @@ use crossdesk_core::config_center::{
     ConfigCenter, ConnectionMode, Language, LoadMode, ProxyMode, ProxySettings,
     VIDEO_ENCODE_FORMATS,
 };
+use crossdesk_core::diagnostic_export::{self, DiagnosticLogDirectories, ExportError};
 use crossdesk_core::identity_cache::IdentityCache;
 use crossdesk_core::identity_store;
 use crossdesk_core::rd_log;
@@ -841,6 +842,42 @@ fn build_info() -> BuildInfo {
     }
 }
 
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn diagnostic_file_name() -> String {
+    diagnostic_export::diagnostic_file_name(now_seconds())
+}
+
+/// Error codes let the window choose its localized feedback message.
+#[tauri::command]
+fn export_diagnostics(
+    state: tauri::State<'_, AppState>,
+    destination: String,
+) -> Result<(), String> {
+    let directories = DiagnosticLogDirectories {
+        application: state.paths.log_dir.clone(),
+        transport: state.paths.log_dir.clone(),
+        ..DiagnosticLogDirectories::default()
+    };
+    match diagnostic_export::export_diagnostics(
+        &directories,
+        Path::new(&destination),
+        env!("CARGO_PKG_VERSION"),
+        now_seconds(),
+    ) {
+        ExportError::None => Ok(()),
+        ExportError::NoLogs => Err("no_logs".into()),
+        ExportError::ReadFailed => Err("read_failed".into()),
+        ExportError::WriteFailed => Err("write_failed".into()),
+    }
+}
+
 fn environment_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
@@ -991,7 +1028,9 @@ pub fn run() {
             announcement_read_all,
             announcement_dismiss,
             open_url,
-            build_info
+            build_info,
+            diagnostic_file_name,
+            export_diagnostics
         ])
         .build(tauri::generate_context!())
         .expect("error while running the CrossDesk desktop app");

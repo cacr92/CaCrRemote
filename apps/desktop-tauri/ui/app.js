@@ -989,6 +989,33 @@
     $("#about-minirtc").textContent = info.minirtcRevision + " (" + info.minirtcState + ")";
   }
 
+  async function exportDiagnostics() {
+    try {
+      const defaultPath = await invoke("diagnostic_file_name");
+      const destination = await invoke("plugin:dialog|save", {
+        options: { defaultPath },
+      });
+      if (!destination) return;
+      try {
+        await invoke("export_diagnostics", { destination });
+        toast(i18n.t("诊断日志已导出，请将 ZIP 附到 GitHub Issue。"));
+      } catch (error) {
+        toast(
+          i18n.t(
+            String(error) === "no_logs"
+              ? "没有找到可导出的日志。"
+              : String(error) === "read_failed"
+                ? "无法读取日志，请稍后重试。"
+                : "无法保存诊断包，请选择其他位置重试。"
+          ),
+          true
+        );
+      }
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
   function toast(message, isError) {
     const element = $("#toast");
     element.textContent = message;
@@ -1058,6 +1085,7 @@
       $("#file-browser-status").hidden = true;
     });
     $("#host-start").addEventListener("click", startHost);
+    $("#export-diagnostics").addEventListener("click", exportDiagnostics);
     $("#host-stop").addEventListener("click", async () => {
       await invoke("stop_host");
       renderHost(await invoke("host_snapshot"));
