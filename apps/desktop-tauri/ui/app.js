@@ -381,6 +381,12 @@
         : "";
       detail.textContent = [connection.platform, connectedAt].filter(Boolean).join(" · ");
       meta.append(name, id, detail);
+      if (connection.online === true || connection.online === false) {
+        const presence = document.createElement("span");
+        presence.className = "presence" + (connection.online ? " is-online" : "");
+        presence.textContent = i18n.t(connection.online ? "在线" : "离线");
+        meta.append(presence);
+      }
 
       const actions = document.createElement("div");
       actions.className = "trusted-actions";
@@ -821,6 +827,7 @@
         await listen("session", (event) => renderSession(event.payload));
         await listen("host", (event) => renderHost(event.payload));
         await listen("announcements", (event) => renderAnnouncements(event.payload));
+        await listen("presence", () => loadRecentConnections());
       }
       showBuild(info);
       await loadTrustedDevices();

@@ -340,6 +340,7 @@ struct RecentConnectionDto {
     platform: String,
     connected_at: i64,
     preview: Option<String>,
+    online: Option<bool>,
 }
 
 #[tauri::command]
@@ -355,12 +356,15 @@ fn recent_connections(state: tauri::State<'_, AppState>) -> Vec<RecentConnection
             ))
             .ok()
             .map(|bytes| crossdesk_controller::frame_image::image_base64(&bytes));
+            let online = crossdesk_core::recent_connection_ids::is_remote_id(&record.remote_id)
+                .then(|| state.host.is_online(&record.remote_id));
             RecentConnectionDto {
                 remote_id: record.remote_id,
                 host_name: record.host_name,
                 platform: record.platform.name().to_string(),
                 connected_at: record.connected_at,
                 preview,
+                online,
             }
         })
         .collect()
@@ -471,6 +475,7 @@ fn start_host(
         &config,
         &state.paths.log_dir.to_string_lossy(),
         &state.paths.cache_dir,
+        &state.paths.cache_dir.join("thumbnails"),
         &identity,
         self_hosted,
         fps.unwrap_or(60),

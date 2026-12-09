@@ -5,7 +5,7 @@
 //! onto the registered display streams; control messages inject input through
 //! the platform backend.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -15,9 +15,12 @@ use std::time::{Duration, Instant};
 use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use crossdesk_core::device_presence::build_device_presence_request;
+use crossdesk_core::gui_state::DevicePresenceCache;
 use crossdesk_core::host_session::{
     DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
+use crossdesk_core::recent_connections_store;
 use crossdesk_core::remote_input::{InputBackend, InputOutcome};
 use crossdesk_minirtc::{
     ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
@@ -40,6 +43,8 @@ use crate::clipboard::{ClipboardState, HostClipboard, PlatformClipboard};
 const AUDIO_STREAM: &str = "control_audio";
 const TICK: Duration = Duration::from_millis(10);
 const STATUS_INTERVAL: Duration = Duration::from_millis(200);
+const PRESENCE_REFRESH: Duration = Duration::from_secs(30);
+const PRESENCE_RETRY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +95,7 @@ pub struct Host {
     ticket: Arc<AtomicU64>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
     inbox: Arc<Mutex<AnnouncementInbox>>,
+    presence: Arc<Mutex<DevicePresenceCache>>,
 }
 
 impl Host {
@@ -114,6 +120,7 @@ impl Host {
         config: &ConfigCenter,
         log_directory: &str,
         cache_directory: &Path,
+        recent_directory: &Path,
         identity: &str,
         self_hosted: bool,
         fps: u32,
@@ -175,6 +182,8 @@ impl Host {
             clipboard_state,
             clipboard,
             Arc::clone(&self.inbox),
+            Arc::clone(&self.presence),
+            recent_directory.to_path_buf(),
         );
         Ok(self.snapshot())
     }
@@ -221,6 +230,14 @@ impl Host {
         let mut inbox = self.inbox.lock().map_err(|_| "Announcements unavailable")?;
         update(&mut inbox);
         Ok(inbox.get().into())
+    }
+
+    /// Whether the signal service last reported `device_id` online.
+    pub fn is_online(&self, device_id: &str) -> bool {
+        self.presence
+            .lock()
+            .map(|presence| presence.is_online(device_id, Instant::now()))
+            .unwrap_or(false)
     }
 }
 
@@ -440,21 +457,77 @@ impl PeerEvents for Events {
     }
 }
 
-/// Dispatches the application-level signaling messages the inbox understands.
-fn receive_signal_message(inbox: &mut AnnouncementInbox, message: &[u8]) {
+/// Dispatches the application-level signaling messages the inbox and the
+/// presence cache understand. Returns true when presence changed.
+fn receive_signal_message(
+    inbox: &mut AnnouncementInbox,
+    presence: &mut DevicePresenceCache,
+    message: &[u8],
+    now: Instant,
+) -> bool {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(message) else {
-        return;
+        return false;
     };
     match value.get("type").and_then(serde_json::Value::as_str) {
-        Some("announcements") => inbox.receive(&value),
-        Some("announcements_changed") => inbox.refresh(
-            value
-                .get("reset_pages")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false),
-        ),
-        _ => {}
+        Some("announcements") => {
+            inbox.receive(&value);
+            false
+        }
+        Some("announcements_changed") => {
+            inbox.refresh(
+                value
+                    .get("reset_pages")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+            );
+            false
+        }
+        Some("presence") => {
+            let mut changed = false;
+            let devices = value
+                .get("devices")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten();
+            for device in devices {
+                let Some(id) = device.get("id").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                let Some(online) = device.get("online").and_then(serde_json::Value::as_bool) else {
+                    continue;
+                };
+                presence.set_online(id, online, now);
+                changed = true;
+            }
+            changed
+        }
+        Some("presence_update") => {
+            let id = value
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let Some(online) = value.get("online").and_then(serde_json::Value::as_bool) else {
+                return false;
+            };
+            if id.is_empty() {
+                return false;
+            }
+            presence.set_online(id, online, now);
+            true
+        }
+        _ => false,
     }
+}
+
+/// Devices the presence subscription covers: cloud recent connections only.
+fn recent_connection_ids(directory: &Path) -> Vec<String> {
+    recent_connections_store::list(directory)
+        .into_iter()
+        .filter(|stored| {
+            stored.record.controller_id.is_empty() && stored.record.lan.address.is_empty()
+        })
+        .map(|stored| stored.record.remote_id)
+        .collect()
 }
 
 /// The inbox scope is `[normalized server, port, device id]`, as the C++
@@ -491,6 +564,8 @@ fn spawn(
     clipboard_state: Arc<ClipboardState>,
     clipboard: ClipboardController,
     inbox: Arc<Mutex<AnnouncementInbox>>,
+    presence: Arc<Mutex<DevicePresenceCache>>,
+    recent_directory: PathBuf,
 ) {
     thread::spawn(move || {
         let (tx, rx) = mpsc::channel();
@@ -525,6 +600,10 @@ fn spawn(
             .lock()
             .map(|inbox| inbox.version())
             .unwrap_or_default();
+        let mut signal_connected = false;
+        let mut presence_requested = true;
+        let mut last_presence_attempt: Option<Instant> = None;
+        let mut next_presence_at = Instant::now();
 
         let mut last_status = Instant::now();
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
@@ -532,8 +611,9 @@ fn spawn(
             loop {
                 match rx.try_recv() {
                     Ok(Event::Signal(status, peer_id)) => {
+                        let connected = status == SignalStatus::Connected;
                         if let Ok(mut inbox) = inbox.lock() {
-                            if status == SignalStatus::Connected {
+                            if connected {
                                 if let Some((host, port, device_id)) = announcement_scope(
                                     &peer_config.signal_server,
                                     peer_config.signal_server_port,
@@ -542,7 +622,14 @@ fn spawn(
                                     inbox.configure(&host, port, &device_id);
                                 }
                             }
-                            inbox.set_connected(status == SignalStatus::Connected);
+                            inbox.set_connected(connected);
+                        }
+                        if let Ok(mut presence) = presence.lock() {
+                            presence.set_signal_connected(connected);
+                        }
+                        signal_connected = connected;
+                        if connected {
+                            presence_requested = true;
                         }
                         if let Ok(mut current) = snapshot.lock() {
                             current.signal = signal_name(status).to_string();
@@ -550,8 +637,14 @@ fn spawn(
                         }
                     }
                     Ok(Event::SignalMessage(message)) => {
-                        if let Ok(mut inbox) = inbox.lock() {
-                            receive_signal_message(&mut inbox, &message);
+                        let changed = match (inbox.lock(), presence.lock()) {
+                            (Ok(mut inbox), Ok(mut presence)) => {
+                                receive_signal_message(&mut inbox, &mut presence, &message, now)
+                            }
+                            _ => false,
+                        };
+                        if changed {
+                            let _ = app.emit("presence", ());
                         }
                     }
                     Ok(Event::Connection(status, controller)) => match status {
@@ -638,6 +731,34 @@ fn spawn(
                 announced = version;
                 if let Ok(inbox) = inbox.lock() {
                     let _ = app.emit("announcements", AnnouncementSnapshot::from(inbox.get()));
+                }
+            }
+
+            // Subscription refreshes keep recent-device online state fresh;
+            // a failed send retries after one second rather than every tick.
+            if signal_connected
+                && (presence_requested || now >= next_presence_at)
+                && last_presence_attempt
+                    .is_none_or(|last| now.duration_since(last) >= PRESENCE_RETRY)
+            {
+                last_presence_attempt = Some(now);
+                let device_id = peer_config.user_id.split('@').next().unwrap_or_default();
+                let ids = recent_connection_ids(&recent_directory);
+                let message =
+                    build_device_presence_request(device_id, &ids, true, "", &[]).to_string();
+                let sent = slot
+                    .lock()
+                    .ok()
+                    .and_then(|peer| {
+                        peer.as_ref()
+                            .map(|peer| peer.send_signal_message(message.as_bytes()))
+                    })
+                    .unwrap_or(false);
+                if sent {
+                    presence_requested = false;
+                    next_presence_at = now + PRESENCE_REFRESH;
+                } else {
+                    presence_requested = true;
                 }
             }
 
@@ -931,20 +1052,66 @@ mod tests {
         inbox.set_storage_directory(&directory);
         inbox.configure("signal.example", 9500, "123456789");
         inbox.set_connected(true);
+        let mut presence = DevicePresenceCache::default();
+        presence.set_signal_connected(true);
         let now = Instant::now();
         assert!(inbox.take_pending_request(now).is_some());
         assert!(inbox.take_pending_request(now).is_none());
 
         receive_signal_message(
             &mut inbox,
+            &mut presence,
             br#"{"type":"announcements_changed","reset_pages":true}"#,
+            now,
         );
         assert!(inbox.take_pending_request(now).is_some());
 
-        receive_signal_message(&mut inbox, b"not json");
-        receive_signal_message(&mut inbox, br#"{"type":"presence","devices":[]}"#);
+        receive_signal_message(&mut inbox, &mut presence, b"not json", now);
+        receive_signal_message(
+            &mut inbox,
+            &mut presence,
+            br#"{"type":"presence","devices":[]}"#,
+            now,
+        );
         assert!(inbox.take_pending_request(now).is_none());
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn presence_messages_update_the_cache() {
+        let mut inbox = AnnouncementInbox::new();
+        let mut presence = DevicePresenceCache::default();
+        presence.set_signal_connected(true);
+        let now = Instant::now();
+        assert!(receive_signal_message(
+            &mut inbox,
+            &mut presence,
+            br#"{"type":"presence","devices":[{"id":"111111111","online":true},{"id":"222222222","online":false},{"id":3}]}"#,
+            now,
+        ));
+        assert!(presence.is_online("111111111", now));
+        assert!(!presence.is_online("222222222", now));
+        assert_eq!(presence.get_online("333333333", now), None);
+
+        assert!(receive_signal_message(
+            &mut inbox,
+            &mut presence,
+            br#"{"type":"presence_update","id":"111111111","online":false}"#,
+            now,
+        ));
+        assert!(!presence.is_online("111111111", now));
+        assert!(!receive_signal_message(
+            &mut inbox,
+            &mut presence,
+            br#"{"type":"presence_update","id":"","online":true}"#,
+            now,
+        ));
+        assert!(!receive_signal_message(
+            &mut inbox,
+            &mut presence,
+            br#"{"type":"announcements","request_id":"unknown"}"#,
+            now,
+        ));
     }
 
     #[test]

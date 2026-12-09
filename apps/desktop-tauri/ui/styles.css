@@ -398,6 +398,30 @@ input[type="radio"] {
   flex-shrink: 0;
 }
 
+.presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.presence::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.presence.is-online {
+  color: var(--accent);
+}
+
+.presence.is-online::before {
+  background: var(--accent);
+}
+
 .fingerprint {
   overflow-wrap: anywhere;
   font-size: 12px;
