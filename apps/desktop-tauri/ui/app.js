@@ -4,9 +4,11 @@
 
   const i18n = window.CrossDeskI18n;
   const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+  const listen = window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen;
   const $ = (selector) => document.querySelector(selector);
 
   let settings = null;
+  let lastSnapshot = null;
 
   function languageValue(index) {
     return index < 10 ? index : index + 1;
@@ -90,6 +92,74 @@
     $("#local-endpoint").textContent = idMode
       ? i18n.t("未连接服务器")
       : i18n.t("IP 连接未就绪");
+  }
+
+  function sessionLabel(snapshot) {
+    if (snapshot.signal === "connected") return "已连接";
+    if (snapshot.signal === "failed" || snapshot.signal === "closed" || snapshot.signal === "tls-cert-error")
+      return "连接失败";
+    return "未连接";
+  }
+
+  function renderSession(snapshot) {
+    if (!snapshot) return;
+    lastSnapshot = snapshot;
+    $("#session-status").textContent = i18n.t(sessionLabel(snapshot));
+    $("#session-local").textContent =
+      [snapshot.localEndpoint, snapshot.remoteEndpoint].filter(Boolean).join(" → ") || "—";
+    $("#session-rtt").textContent =
+      snapshot.rttMs >= 0 ? Math.round(snapshot.rttMs) + " ms" : "—";
+    $("#session-bitrate").textContent = snapshot.inboundBitrate
+      ? Math.round(snapshot.inboundBitrate / 1000) + " kbps"
+      : "—";
+    $("#session-connect").disabled =
+      snapshot.signal === "connected" || snapshot.signal === "connecting";
+    $("#session-stop").disabled = snapshot.signal === "idle";
+  }
+
+  async function waitForSignal(timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const snapshot = await invoke("session_snapshot");
+      if (snapshot.signal === "connected" || snapshot.signal === "failed" || snapshot.signal === "tls-cert-error") {
+        return snapshot;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+    }
+    return invoke("session_snapshot");
+  }
+
+  async function connectSession() {
+    const remoteId = $("#remote-id").value.trim();
+    if (!remoteId) {
+      toast(i18n.t("设备 ID"), true);
+      return;
+    }
+    $("#session-connect").disabled = true;
+    try {
+      const current = await invoke("session_snapshot");
+      if (current.signal !== "connected") {
+        renderSession(await invoke("start_session"));
+        const ready = await waitForSignal(10000);
+        if (ready.signal !== "connected") {
+          throw new Error(i18n.t("连接失败"));
+        }
+      }
+      await invoke("join_session", { transmissionId: remoteId });
+    } catch (error) {
+      toast(String(error), true);
+      $("#session-connect").disabled = false;
+    }
+  }
+
+  async function stopSession() {
+    try {
+      const remoteId = $("#remote-id").value.trim();
+      if (remoteId) await invoke("leave_session", { transmissionId: remoteId });
+      await invoke("stop_session");
+    } catch (error) {
+      toast(String(error), true);
+    }
   }
 
   function showIdentity(identity) {
@@ -227,6 +297,9 @@
       await saveSettings(next);
     });
 
+    $("#session-connect").addEventListener("click", connectSession);
+    $("#session-stop").addEventListener("click", stopSession);
+
     $("#copy-id").addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText($("#device-id").textContent);
@@ -241,6 +314,7 @@
       const index = value === 10 ? -1 : value > 10 ? value - 1 : value;
       if (index < 0) i18n.followSystem();
       else i18n.setLanguage(index);
+      renderSession(lastSnapshot);
       if (!settings) return;
       const next = { ...settings, languageSetting: value };
       if (await saveSettings(next)) buildLanguageOptions(value);
@@ -254,10 +328,12 @@
     try {
       i18n.load(await invoke("localization_catalog"));
       i18n.followSystem();
-      const [loadedSettings, identity, info] = await Promise.all([
+      const [loadedSettings, identity, localIdentity, info, snapshot] = await Promise.all([
         invoke("settings"),
         invoke("identity"),
+        invoke("local_identity"),
         invoke("build_info"),
+        invoke("session_snapshot"),
       ]);
       settings = loadedSettings;
       const languageIndex =
@@ -271,7 +347,13 @@
       populateForm();
       if (settings.languageSetting === 10) $("#language").value = "10";
       showConnectionState();
-      showIdentity(identity);
+      showIdentity(
+        localIdentity && localIdentity.registered
+          ? { device_id: localIdentity.deviceId }
+          : identity
+      );
+      renderSession(snapshot);
+      if (listen) await listen("session", (event) => renderSession(event.payload));
       showBuild(info);
       await loadTrustedDevices();
       i18n.apply();

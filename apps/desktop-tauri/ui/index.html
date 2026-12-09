@@ -40,6 +40,23 @@
           </dl>
         </article>
 
+        <article class="panel session">
+          <div class="panel-heading">
+            <h2 data-i18n="连接">连接</h2>
+            <span id="session-status" class="badge">未连接</span>
+          </div>
+          <div class="device-id-row">
+            <input id="remote-id" type="text" inputmode="numeric" maxlength="9" placeholder="设备 ID" data-i18n-placeholder="设备 ID" />
+            <button id="session-connect" class="primary" type="button" data-i18n="连接">连接</button>
+            <button id="session-stop" class="ghost" type="button" data-i18n="断开">断开</button>
+          </div>
+          <dl class="facts">
+            <div><dt data-i18n="本机 IP / 端口">本机 IP / 端口</dt><dd id="session-local">—</dd></div>
+            <div><dt>RTT</dt><dd id="session-rtt">—</dd></div>
+            <div><dt data-i18n="码率">码率</dt><dd id="session-bitrate">—</dd></div>
+          </dl>
+        </article>
+
         <article class="panel devices">
           <div class="panel-heading">
             <h2 data-i18n="设备">设备</h2>

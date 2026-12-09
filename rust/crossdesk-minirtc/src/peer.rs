@@ -176,6 +176,30 @@ pub trait PeerEvents: Send + Sync + 'static {
     }
 }
 
+/// ICE candidate policy; relay modes still need server-issued TURN access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TurnMode {
+    #[default]
+    Disabled,
+    AutoUdpTcp,
+    ForceUdp,
+    ForceTcp,
+    ForceUdpTcp,
+}
+
+impl TurnMode {
+    fn raw(self) -> crossdesk_minirtc_sys::MiniRtcTurnMode {
+        use crossdesk_minirtc_sys::*;
+        match self {
+            Self::Disabled => MiniRtcTurnMode_MiniRtcTurnDisabled,
+            Self::AutoUdpTcp => MiniRtcTurnMode_MiniRtcTurnAutoUdpTcp,
+            Self::ForceUdp => MiniRtcTurnMode_MiniRtcTurnForceUdp,
+            Self::ForceTcp => MiniRtcTurnMode_MiniRtcTurnForceTcp,
+            Self::ForceUdpTcp => MiniRtcTurnMode_MiniRtcTurnForceUdpTcp,
+        }
+    }
+}
+
 /// Preferred native video codec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VideoCodec {
@@ -228,6 +252,7 @@ pub struct PeerConfig {
     pub relay_start_bitrate_bps: i32,
     pub disable_receiver_padding_probing: bool,
     pub codec: VideoCodec,
+    pub turn_mode: TurnMode,
     /// `None` connects directly; an invalid proxy fails creation.
     pub proxy: Option<PeerProxy>,
 }
@@ -246,6 +271,7 @@ impl Default for PeerConfig {
             relay_start_bitrate_bps: 0,
             disable_receiver_padding_probing: false,
             codec: VideoCodec::H264,
+            turn_mode: TurnMode::Disabled,
             proxy: None,
         }
     }
@@ -308,6 +334,7 @@ impl Peer {
         params.hardware_acceleration = config.hardware_acceleration;
         params.native_video_output = config.native_video_output;
         params.enable_srtp = config.enable_srtp;
+        params.turn_mode = config.turn_mode.raw();
         params.av1_encoding = config.codec == VideoCodec::Av1;
         params.direct_start_bitrate_bps = config.direct_start_bitrate_bps;
         params.relay_start_bitrate_bps = config.relay_start_bitrate_bps;

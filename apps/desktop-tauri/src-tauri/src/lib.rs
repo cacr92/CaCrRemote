@@ -4,19 +4,24 @@
 //! capture/input and the MiniRTC session land in their own units and are not
 //! wired into this shell yet.
 
+mod session;
+
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crossdesk_core::build_identity::build_identity;
 use crossdesk_core::config_center::{
     ConfigCenter, ConnectionMode, Language, LoadMode, ProxyMode, ProxySettings,
     VIDEO_ENCODE_FORMATS,
 };
+use crossdesk_core::identity_cache::IdentityCache;
 use crossdesk_core::identity_store;
 use crossdesk_core::rd_log;
-use crossdesk_minirtc::{normalize_network_proxy, normalize_signaling_proxy, valid_proxy_settings, ProxyKind};
 use crossdesk_core::trusted_devices::TrustedDevices;
 use crossdesk_core::{log_info, log_warn};
+use crossdesk_minirtc::{
+    normalize_network_proxy, normalize_signaling_proxy, valid_proxy_settings, ProxyKind,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -32,6 +37,8 @@ struct Paths {
 struct AppState {
     config: Mutex<ConfigCenter>,
     paths: Paths,
+    identity: Arc<Mutex<IdentityCache>>,
+    session: session::Session,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -186,8 +193,7 @@ fn save_settings(
             ProxyKind::Full => normalize_network_proxy,
             ProxyKind::SignalingOnly => normalize_signaling_proxy,
         };
-        settings.proxy_url =
-            normalize(&settings.proxy_url).ok_or("Invalid proxy address")?;
+        settings.proxy_url = normalize(&settings.proxy_url).ok_or("Invalid proxy address")?;
         if !valid_proxy_settings(
             kind.into(),
             &settings.proxy_url,
@@ -258,6 +264,93 @@ fn remove_trusted_device(
     public_key: String,
 ) -> Result<(), String> {
     open_trusted_devices(&state)?.remove(&public_key)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalIdentityDto {
+    device_id: String,
+    self_hosted_id: String,
+    registered: bool,
+}
+
+/// The device ID the signaling service knows, never the credential half.
+#[tauri::command]
+fn local_identity(state: tauri::State<'_, AppState>) -> Result<LocalIdentityDto, String> {
+    let self_hosted = state
+        .config
+        .lock()
+        .map_err(|_| "Settings unavailable")?
+        .is_self_hosted();
+    let identity = state.identity.lock().map_err(|_| "Identity unavailable")?;
+    let active = identity.active_identity(self_hosted);
+    let device_id = active.split('@').next().unwrap_or_default().to_string();
+    Ok(LocalIdentityDto {
+        registered: !device_id.is_empty(),
+        device_id,
+        self_hosted_id: identity.self_hosted_id.clone(),
+    })
+}
+
+#[tauri::command]
+fn start_session(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<session::SessionSnapshot, String> {
+    let self_hosted = state
+        .config
+        .lock()
+        .map_err(|_| "Settings unavailable")?
+        .is_self_hosted();
+    let login_identity = state
+        .identity
+        .lock()
+        .map_err(|_| "Identity unavailable")?
+        .active_identity(self_hosted)
+        .to_string();
+    let peer = {
+        let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+        session::peer_config(
+            &config,
+            &login_identity,
+            &state.paths.log_dir.to_string_lossy(),
+        )
+    };
+    state.session.start(
+        &app,
+        &peer,
+        state.identity.clone(),
+        state.paths.cache_dir.clone(),
+        self_hosted,
+    )?;
+    Ok(state.session.snapshot())
+}
+
+#[tauri::command]
+fn stop_session(app: tauri::AppHandle, state: tauri::State<'_, AppState>) {
+    state.session.stop(&app);
+}
+
+#[tauri::command]
+fn join_session(
+    state: tauri::State<'_, AppState>,
+    transmission_id: String,
+) -> Result<bool, String> {
+    let transmission_id = transmission_id.trim();
+    if transmission_id.is_empty() {
+        return Err("Enter a remote device ID".into());
+    }
+    state.session.join(transmission_id)
+}
+
+#[tauri::command]
+fn leave_session(state: tauri::State<'_, AppState>, transmission_id: String) -> bool {
+    state.session.leave(transmission_id.trim())
+}
+
+#[tauri::command]
+fn session_snapshot(state: tauri::State<'_, AppState>) -> session::SessionSnapshot {
+    state.session.snapshot()
 }
 
 #[tauri::command]
@@ -333,9 +426,12 @@ fn initialize() -> AppState {
         log_warn!("Could not load config.ini: {error:?}");
     }
     log_info!("CrossDesk desktop (Tauri) starting");
+    let identity = IdentityCache::load(&paths.cache_dir);
     AppState {
         config: Mutex::new(config),
         paths,
+        identity: Arc::new(Mutex::new(identity)),
+        session: session::Session::new(),
     }
 }
 
@@ -351,6 +447,12 @@ pub fn run() {
             identity,
             trusted_devices,
             remove_trusted_device,
+            local_identity,
+            start_session,
+            stop_session,
+            join_session,
+            leave_session,
+            session_snapshot,
             build_info
         ])
         .run(tauri::generate_context!())

@@ -8,7 +8,7 @@ mod peer;
 
 pub use peer::{
     ConnectionStatus, ExchangeStage, NetTrafficStats, Peer, PeerConfig, PeerError, PeerEvents,
-    SignalStatus, TraversalMode, VideoFrame,
+    PeerProxy, SignalStatus, TraversalMode, TurnMode, VideoCodec, VideoFrame,
 };
 
 use std::ffi::CStr;

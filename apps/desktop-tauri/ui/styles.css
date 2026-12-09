@@ -171,6 +171,10 @@ main {
   gap: 12px;
 }
 
+.session .device-id-row input {
+  flex: 1;
+}
+
 #device-id {
   font-size: 26px;
   letter-spacing: 2px;

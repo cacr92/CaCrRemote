@@ -1,8 +1,8 @@
 # CrossDesk desktop (Tauri)
 
 Tauri 2 shell for the Rust desktop client. The window talks to the ported
-business layer in `rust/crossdesk-core`; capture/input and MiniRTC sessions
-arrive with platform units 8 and 9.
+business layer in `rust/crossdesk-core` and opens one MiniRTC signaling session
+through `rust/crossdesk-minirtc`; platform capture/input arrives with unit 8.
 
 ## Run
 
@@ -32,7 +32,13 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   `config.ini` through `crossdesk-core`.
 - UI strings come from `localization/catalog.json`, embedded at compile time.
 - `config.ini` lives in the same per-OS cache directory as the C++ client;
+  the identity cache (`secure_cache*.enc`) is read and written there, and
   `identity.json` is read from the trusted-devices directory.
+- The connect panel starts the signaling session, joins a remote device ID,
+  and shows signal/connection state, endpoints, RTT and inbound bitrate from
+  MiniRTC callbacks (`session` events).
+- The server-assigned `device@credential` identity is persisted on first login.
 
-Device list, hosting, streaming and announcements need the MiniRTC/unit 9
-transport and are not wired into this shell yet.
+Screen capture, encoded-frame rendering and remote input need unit 8; until
+then a joined session has no video to present. Device list, hosting and
+announcements follow the same units.
