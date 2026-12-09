@@ -28,7 +28,7 @@
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a 已 gate；其余待 2、9 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
-| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
+| 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a 已 gate；其余随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | todo | 待 6 完成 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
 | 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` | todo | 待 6 完成 |
@@ -91,6 +91,17 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 5k | `terminal-view.ts`（交互式终端渲染，`crossdesk-mcp view`） | `terminal_view.rs` | gated | 单元 4 项（帧行/视口校验、按键、颜色深度）；TTY 交互需人工验证 |
 | 5l | `browser.ts`（HTTP 面板、配对、一次性启动器、setup IPC） | `browser.rs` | gated | 单元 4 项 + 集成 1 项（Host/Origin/CSRF 拒绝、配对 Cookie、状态动作）；Windows 命名管道待平台单元 |
 | 5m | `server.ts`（MCP 工具/资源注册、JSON-RPC stdio）、`main.ts`（CLI：serve/setup/view） | `server.rs`、`main.rs`、`tool_text.rs` | gated | 单元 5 项 + CLI 冒烟（initialize/tools-list/call、apps 投影 42 工具） |
+
+## 单元 6：`apps/desktop` 业务层拆分
+
+桌面端 17.6 万行，按不依赖 MiniRTC/平台的模块先落地；UI（Slint → Tauri）在单元 7。
+
+| 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| 6a | `version_checker/update_checker.*`、`log/build_identity.h` | `update_checker.rs`、`build_identity.rs` | gated | 单测 7 项（新版本/相同版本、5/30/60 分钟退避、证书错误、非法版本、首次到期检查）；HTTP 获取随网络单元 |
+| 6b | `config_center/*`（含 SimpleIni 配置） | 待定 | todo | 依赖配置格式核对 |
+| 6c | `log/rd_log.*` | 待定 | todo | 日志轮转需与 spdlog 行为对照 |
+| 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9 |
 
 ## 单元 4：`apps/cli` 拆分
 

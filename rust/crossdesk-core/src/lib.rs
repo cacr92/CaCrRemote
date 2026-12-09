@@ -1,0 +1,7 @@
+//! CrossDesk desktop business layer, ported from `apps/desktop/src`.
+//!
+//! Platform capture/input code, the MiniRTC bridge and the Tauri UI arrive in
+//! their own units; this crate starts with the portable state machines.
+
+pub mod build_identity;
+pub mod update_checker;
