@@ -14,5 +14,8 @@ serde_json = "1"
 ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "fast"] }
 sha2 = "0.10"
 base64 = "0.22"
+aes-gcm = "0.10"
+hkdf = "0.12"
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
 png = "0.17"
 flate2 = "1"

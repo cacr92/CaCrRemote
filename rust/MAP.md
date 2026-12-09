@@ -131,7 +131,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6s | `gui/runtime/cursor_image.*` | `cursor_image.rs` | gated | 单测 3 项（FNV id 覆盖几何/缩放/像素、Base64 PNG 往返、非法尺寸拒绝）；PNG 编码器与 stb 字节不同但解码一致 |
 | 6t | `gui/runtime/cursor_image_decode.*` | `cursor_image_decode.rs` | gated | 单测 3 项（Base64/PNG 校验、尺寸一致、有界 inflate、热点裁剪、非法输入拒绝） |
 | 6u | `common/credential_cache.h`、`settings_manager.*`（身份缓存） | `identity_cache.rs` | gated | 单测 7 项（v3 448 字节布局与 FNV 校验、v1/v2/v3 原子写入 0600、v2→v3 迁移、损坏回退、身份格式校验、pending 变更暂存/拒绝覆盖/提升/清除）；Linux 加密读取与 Windows 共享身份发布属平台单元 |
-| 6v | `gui/runtime/unlock_exchange.*`（账户校验、消息类型、transcript、vault 目标） | `unlock_exchange.rs` | gated | 单测 5 项（Windows SID 前缀、Linux uid/名称与控制字符、transcript 逐字节、作用域 SHA-256 目标）；HPKE `Seal`/`Open` 与凭据库随 8/9 |
+| 6v | `gui/runtime/unlock_exchange.*`（账户校验、消息类型、transcript、vault 目标、HPKE 封装） | `unlock_exchange.rs`、`hpke.rs` | gated | 单测 5 项（Windows SID、Linux uid/控制字符、transcript、vault 目标）与 HPKE 单测 4 项 + OpenSSL 4.1 交叉向量 2 项（`OSSL_HPKE_seal` → Rust `open`、Rust `seal` → OpenSSL `OSSL_HPKE_open`，X25519/HKDF-SHA256/AES-128-GCM）；凭据库与提示 UI 随 8 |
 
 ## 单元 4：`apps/cli` 拆分
 
