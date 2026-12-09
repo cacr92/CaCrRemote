@@ -4,12 +4,19 @@
 //! auth request/result fields and auth error replies. Session phases, the
 //! transport and MiniRTC stay with the LAN session unit.
 
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
 pub const SIGNAL_VERSION: u64 = 2;
 pub const MAX_CAPABILITIES: usize = 16;
 pub const MAX_ERROR_LENGTH: usize = 80;
 pub const MAX_RETRY_AFTER: u64 = 900;
+pub const MAX_SIGNAL_SIZE: usize = 256 * 1024;
+pub const MAX_QUEUED_SIGNALS: usize = 256;
+pub const MAX_QUEUED_BYTES: usize = 1024 * 1024;
+pub const MAX_RETRY_ENDPOINTS: usize = 64;
 pub const INVALID_MESSAGE: &str = "Invalid LAN protocol message";
 pub const REQUIRED_CAPABILITIES: [&str; 2] = ["dtls-srtp-all", "password-auth-v1"];
 
@@ -20,6 +27,103 @@ pub const CAPABILITIES: [&str; 4] = [
     "dtls-srtp-all",
     "password-auth-v1",
 ];
+
+/// Bounded outbound signal queue fed by RTC workers.
+#[derive(Debug, Default)]
+pub struct SignalQueue {
+    items: VecDeque<Vec<u8>>,
+    bytes: usize,
+    closed: bool,
+}
+
+impl SignalQueue {
+    /// Empty payloads and oversized messages are refused, as in the original.
+    pub fn push(&mut self, data: &[u8]) -> bool {
+        if self.closed
+            || data.is_empty()
+            || data.len() > MAX_SIGNAL_SIZE
+            || self.items.len() >= MAX_QUEUED_SIGNALS
+            || self.bytes + data.len() > MAX_QUEUED_BYTES
+        {
+            return false;
+        }
+        self.items.push_back(data.to_vec());
+        self.bytes += data.len();
+        true
+    }
+
+    pub fn pop(&mut self) -> Option<Vec<u8>> {
+        let item = self.items.pop_front()?;
+        self.bytes -= item.len();
+        Some(item)
+    }
+
+    /// Closing drops every queued signal and refuses later pushes.
+    pub fn close(&mut self) {
+        self.closed = true;
+        self.items.clear();
+        self.bytes = 0;
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+}
+
+/// Endpoint cooldowns learned from `AuthenticationRateLimited` / `Busy`
+/// replies. A full table refuses new endpoints instead of evicting live ones.
+#[derive(Debug, Default)]
+pub struct RetryTable {
+    entries: HashMap<String, Instant>,
+}
+
+impl RetryTable {
+    pub fn defer(&mut self, endpoint: &str, seconds: u64, now: Instant) {
+        self.prune(now);
+        if self.entries.len() < MAX_RETRY_ENDPOINTS || self.entries.contains_key(endpoint) {
+            self.entries
+                .insert(endpoint.to_string(), now + Duration::from_secs(seconds));
+        }
+    }
+
+    pub fn retry_after(&self, endpoint: &str, now: Instant) -> u32 {
+        self.entries
+            .get(endpoint)
+            .filter(|expires| **expires > now)
+            .map_or(0, |expires| {
+                ceil_seconds(expires.saturating_duration_since(now))
+            })
+    }
+
+    pub fn prune(&mut self, now: Instant) {
+        self.entries.retain(|_, expires| *expires > now);
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+fn ceil_seconds(duration: Duration) -> u32 {
+    let seconds = duration.as_secs() + u64::from(duration.subsec_nanos() > 0);
+    u32::try_from(seconds).unwrap_or(u32::MAX)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthRequest {
@@ -329,6 +433,61 @@ mod tests {
             "error": "x".repeat(81),
         });
         assert!(parse_auth_error(&long, REQUEST).is_err());
+    }
+
+    #[test]
+    fn signal_queue_is_bounded_and_clears_on_close() {
+        let mut queue = SignalQueue::default();
+        assert!(!queue.push(&[]));
+        assert!(!queue.push(&vec![0u8; MAX_SIGNAL_SIZE + 1]));
+        assert!(queue.push(b"first"));
+        assert!(queue.push(b"second"));
+        assert_eq!(queue.len(), 2);
+        assert_eq!(queue.bytes(), 11);
+        assert_eq!(queue.pop().as_deref(), Some(&b"first"[..]));
+        assert_eq!(queue.bytes(), 6);
+        queue.close();
+        assert_eq!(queue.pop(), None);
+        assert!(!queue.push(b"late"));
+        assert_eq!(queue.len(), 0);
+        assert!(queue.is_closed());
+
+        let mut many = SignalQueue::default();
+        for _ in 0..MAX_QUEUED_SIGNALS {
+            assert!(many.push(&[1]));
+        }
+        assert!(!many.push(&[1]));
+        let mut big = SignalQueue::default();
+        // Four 256 KiB messages fit; the fifth would cross one MiB.
+        for _ in 0..4 {
+            assert!(big.push(&vec![2u8; MAX_SIGNAL_SIZE]));
+        }
+        assert!(!big.push(&[3]));
+    }
+
+    #[test]
+    fn retry_table_counts_down_and_prunes() {
+        let now = Instant::now();
+        let mut table = RetryTable::default();
+        table.defer("198.51.100.7:52888", 30, now);
+        assert_eq!(table.retry_after("198.51.100.7:52888", now), 30);
+        assert_eq!(
+            table.retry_after("198.51.100.7:52888", now + Duration::from_secs(10)),
+            20
+        );
+        assert_eq!(
+            table.retry_after("198.51.100.7:52888", now + Duration::from_secs(30)),
+            0
+        );
+        assert_eq!(table.retry_after("other:1", now), 0);
+        table.prune(now + Duration::from_secs(30));
+        assert!(table.is_empty());
+        for index in 0..MAX_RETRY_ENDPOINTS {
+            table.defer(&format!("host-{index}:1"), 5, now);
+        }
+        table.defer("late:1", 5, now);
+        assert_eq!(table.len(), MAX_RETRY_ENDPOINTS);
+        assert_eq!(table.retry_after("late:1", now), 0);
     }
 
     #[test]
