@@ -27,7 +27,7 @@
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2i 已 gate；2j、2k 待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | porting | 4a 已 gate；其余待 2、9 完成 |
-| 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
+| 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | todo | 待 6 完成 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
@@ -70,6 +70,18 @@
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
 | 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | 待定 | todo | MiniRTC/平台，随单元 6/8/9 |
 | 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | 待定 | todo | MiniRTC/LAN，随单元 9 |
+
+## 单元 5：`apps/mcp` 拆分
+
+Node 侧的 `src/*.ts` 迁到 Rust；`ui/*.ts` 是浏览器面板，作为 Web 资源保留（随单元 7）。
+zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持一致。
+
+| 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| 5a | `common.ts`、`environment.ts`、`browser-host.ts` | `common.rs`、`environment.rs`、`browser_host.rs` | gated | 单测 12 项 |
+| 5b | `store.ts`（配置/凭据/锁） | `store.rs` | gated | 单测 8 项（内存凭据桩 + 真实临时目录） |
+| 5c | `native.ts` | `native.rs` | gated | 单测 5 项（Python 假 agent，覆盖 RPC/超时/协议校验） |
+| 5d | `sessions.ts`、`browser.ts`、`terminal.ts`、`terminal-view.ts`、`server.ts`、`main.ts`、`ui-actions.ts` | 待定 | todo | 随 5c 之后 |
 
 ## 单元 4：`apps/cli` 拆分
 

@@ -1,0 +1,10 @@
+//! CrossDesk MCP server, ported from `apps/mcp`.
+//!
+//! The browser panels under `apps/mcp/ui` stay web assets; this crate is the
+//! Node side of the app: device store, session broker and MCP server.
+
+pub mod browser_host;
+pub mod common;
+pub mod environment;
+pub mod native;
+pub mod store;
