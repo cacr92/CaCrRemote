@@ -157,6 +157,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6ah | `network/lan/lan_session_manager.cpp`（阶段机、序列校验、准备期排队、超时、ready 授权） | `lan_session.rs` | gated | 单测 8 项（出站 auth、入站 auth 提交、auth_result 与拒绝、offer/candidate、准备期 answer/candidate 排队与序列、auth 错误重试、ready 条件、超时文案）；传输/MiniRTC/线程与管理器接线随 LAN 管理器单元 |
 | 6ai | `network/lan/lan_transport.cpp`（错误分级、候选地址交错/去重/上限、错峰延迟、拨号超时文案） | `lan_dial_policy.rs` | gated | 单测 5 项（错误分级、地址族交错与去重、多播优先、v4-mapped 跳过与 16 上限、错峰与超时文案）；套接字/TLS/多播查询随平台传输单元 |
 | 6aj | `network/lan/lan_transport.cpp`（消息计数/字节预算、心跳、打开超时、通道与预认证准入） | `lan_channel_policy.rs` | gated | 单测 4 项（256 条/1MiB 预算、8s 打开与 15s 心跳超时、5s 空闲心跳、24 通道/64 事件/16 预认证准入）；套接字与 TLS 接线随平台传输单元 |
+| 6ak | `network/lan/lan_transport.cpp`（TLS 1.3 上下文、证书校验回调、指纹固定） | `lan_tls.rs` | gated | 单测 4 项（TLS1.3/无压缩/无私钥缓存上下文、坏证书/坏密钥拒绝、自签校验与指纹固定、客户端上下文构建）；WebSocket 握手与真实 TLS 流随传输接线 |
 
 ## 单元 4：`apps/cli` 拆分
 
