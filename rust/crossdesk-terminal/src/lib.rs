@@ -1,10 +1,14 @@
 //! CrossDesk terminal renderer, ported from `libs/terminal`.
 
+pub mod kitty;
 pub mod metrics;
 pub mod render;
 pub mod sixel;
 pub mod status;
 
+pub use kitty::{
+    kitty, kitty_present, kitty_reply, kitty_shared_upload, parse_kitty_ack, KittyAck,
+};
 pub use metrics::TerminalMetrics;
 pub use render::{
     convert, difference, fit, image_pixels, layout, layout_frame, lines, map_pointer, Cell,

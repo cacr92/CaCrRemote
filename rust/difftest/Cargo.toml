@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 description = "Differential harness: the C++ wire oracle against the Rust port"
 
 [dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 crossdesk-controller = { path = "../crossdesk-controller" }
 crossdesk-terminal = { path = "../crossdesk-terminal" }
 crossdesk-wire = { path = "../crossdesk-wire" }

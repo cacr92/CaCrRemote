@@ -24,10 +24,12 @@
 #include <web_clipboard_protocol.h>
 
 #include <nlohmann/json.hpp>
+#include <zlib.h>
 
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -76,6 +78,34 @@ std::string ToHex(const std::string& value) {
   return ToHex(value.data(), value.size());
 }
 
+
+
+std::string FromBase64(const std::string& text) {
+  auto value = [](char c) -> int {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+  };
+  std::string out;
+  out.reserve(text.size() * 3 / 4);
+  unsigned buffer = 0;
+  int bits = 0;
+  for (char c : text) {
+    if (c == '=') break;
+    const int v = value(c);
+    if (v < 0) continue;
+    buffer = (buffer << 6) | unsigned(v);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += char((buffer >> bits) & 255);
+    }
+  }
+  return out;
+}
 
 crossdesk::terminal::Viewport ReadTerminalViewport(const json& source) {
   crossdesk::terminal::Viewport v;
@@ -1042,6 +1072,96 @@ json Handle(const json& command) {
   } else if (op == "sixel_reply") {
     out["reply"] = crossdesk::terminal::SixelReply(
         FromHex(command.value("hex", std::string{})));
+  } else if (op == "kitty_shared") {
+    const std::string upload = crossdesk::terminal::KittySharedUpload(
+        FromHex(command.value("name", std::string{})),
+        command.value("width", 10), command.value("height", 20),
+        command.value("alternate", false), command.value("query", false));
+    out["out"] = ToHex(upload.data(), upload.size());
+  } else if (op == "kitty_present") {
+    const json viewport_json = command.value("viewport", json::object());
+    const std::string present = crossdesk::terminal::KittyPresent(
+        ReadTerminalViewport(viewport_json), command.value("alternate", false));
+    out["out"] = ToHex(present.data(), present.size());
+  } else if (op == "kitty_ack") {
+    const auto ack = crossdesk::terminal::ParseKittyAck(
+        FromHex(command.value("hex", std::string{})));
+    out["parsed"] = ack.has_value();
+    out["image_id"] = ack ? ack->image_id : 0;
+    out["ok"] = ack && ack->ok;
+  } else if (op == "kitty_reply") {
+    out["reply"] = crossdesk::terminal::KittyReply(
+        FromHex(command.value("hex", std::string{})));
+  } else if (op == "kitty") {
+    const json viewport_json = command.value("viewport", json::object());
+    const std::string image = crossdesk::terminal::Kitty(
+        MakeRenderFrame(command.value("width", 64u),
+                        command.value("height", 48u),
+                        command.value("seed", uint64_t{0})),
+        ReadTerminalViewport(viewport_json), command.value("alternate", false));
+    // The zlib stream differs by backend; compare structure, framing and the
+    // decompressed RGB buffer instead.
+    std::string head, payload, tail;
+    json flags = json::array();
+    size_t pos = 0;
+    bool ok = true;
+    while (image.compare(pos, 3, "\033_G") == 0) {
+      const auto end = image.find("\033\\", pos + 3);
+      if (end == std::string::npos) {
+        ok = false;
+        break;
+      }
+      const auto body = image.substr(pos + 3, end - pos - 3);
+      const auto separator = body.find(';');
+      if (separator == std::string::npos) {
+        ok = false;
+        break;
+      }
+      auto header = body.substr(0, separator);
+      const auto flag = header.size() >= 3 ? header.substr(header.size() - 3)
+                                           : std::string{};
+      if (flag != "m=0" && flag != "m=1") {
+        ok = false;
+        break;
+      }
+      if (pos == 0) {
+        const auto comma = header.rfind(',');
+        if (comma != std::string::npos &&
+            header.compare(comma + 1, 2, "m=") == 0)
+          header.resize(comma + 1);
+        head = header;
+      }
+      flags.push_back(flag);
+      payload += body.substr(separator + 1);
+      pos = end + 2;
+    }
+    tail = image.substr(pos);
+    auto number_after = [&](const char* key) -> long {
+      const auto at = head.find(key);
+      if (at == std::string::npos) return -1;
+      return std::strtol(head.c_str() + at + std::strlen(key), nullptr, 10);
+    };
+    const long width = number_after("s="), height = number_after("v=");
+    if (!ok || width <= 0 || height <= 0) {
+      out["error"] = "kitty structure";
+    } else {
+      std::vector<unsigned char> rgb(size_t(width) * size_t(height) * 3);
+      uLongf length = rgb.size();
+      const std::string raw = FromBase64(payload);
+      if (uncompress(rgb.data(), &length, reinterpret_cast<const Bytef*>(raw.data()),
+                     raw.size()) != Z_OK ||
+          length != rgb.size()) {
+        out["error"] = "kitty structure";
+      } else {
+        bool framing = !flags.empty() && flags.back() == "m=0";
+        for (size_t i = 0; i + 1 < flags.size(); ++i)
+          framing = framing && flags[i] == "m=1";
+        out["head"] = ToHex(head.data(), head.size());
+        out["framing"] = framing;
+        out["rgb"] = ToHex(rgb.data(), rgb.size());
+        out["tail"] = ToHex(tail.data(), tail.size());
+      }
+    }
   } else {
     out["error"] = "unknown op";
   }

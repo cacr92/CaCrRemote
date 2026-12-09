@@ -117,7 +117,7 @@ fn validate_size(width: u32, height: u32, v: &Viewport) -> Result<(), &'static s
     Ok(())
 }
 
-fn validate_frame(f: &DecodedFrame, v: &Viewport) -> Result<(), &'static str> {
+pub(crate) fn validate_frame(f: &DecodedFrame, v: &Viewport) -> Result<(), &'static str> {
     validate_size(f.width, f.height, v)?;
     if f.nv12.len() < f.width as usize * f.height as usize * 3 / 2 {
         return Err(INVALID);
@@ -125,7 +125,7 @@ fn validate_frame(f: &DecodedFrame, v: &Viewport) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn crop(source_width: u32, source_height: u32, v: &Viewport) -> Rect {
+pub(crate) fn crop(source_width: u32, source_height: u32, v: &Viewport) -> Rect {
     let mut width = f64::from(source_width);
     let mut height = f64::from(source_height);
     if v.native {
@@ -176,7 +176,7 @@ fn crop(source_width: u32, source_height: u32, v: &Viewport) -> Rect {
 
 // Area resampling integrates the entire source footprint. Thin lines cannot
 // disappear merely because a nearest-neighbour sample landed beside them.
-fn sample(f: &DecodedFrame, x0: f64, y0: f64, x1: f64, y1: f64) -> u32 {
+pub(crate) fn sample(f: &DecodedFrame, x0: f64, y0: f64, x1: f64, y1: f64) -> u32 {
     let mut sums = [0.0f64; 3];
     let mut weight = 0.0f64;
     let mut y = y0.floor() as i32;

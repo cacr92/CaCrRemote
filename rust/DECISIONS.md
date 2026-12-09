@@ -134,3 +134,23 @@ native/pixel 模式、缩放裁剪、无效参数；随机 fuzz 三个 seed。
 
 **后果**：渲染逻辑（`convert`/`lines`/`difference`/`image_pixels`）与 Sixel 编码已
 gate；Kitty 输出在后续单元单独 gate（其 zlib 字节需与系统 zlib 对齐）。
+
+## ADR-007 Kitty 压缩：flate2 + zlib-rs
+
+**状态**：已接受（2026-12-09）
+
+**背景**：Kitty 图协议要求 zlib 压缩的 RGB 缓冲。C++ 用系统 zlib 的
+`compress2(..., Z_BEST_SPEED)`；若 Rust 直接用 FFI，需要为每个平台准备
+zlib 头文件与链接，移动端构建更复杂。
+
+**决策**：Rust 使用 `flate2` 的 `zlib-rs` 后端（纯 Rust，无 C 工具链）。
+zlib-rs 与系统 zlib 对同一输入的压缩字节**不保证相同**（实测小缓冲一致、
+图像缓冲不同），但都是合法 zlib 流，解压结果逐字节相同。
+
+**验证**：`kitty` op 解码两侧输出的每个分块 base64，解压后比较完整 RGB
+缓冲，同时比较图片头、`m=` 分块合法性、尾部 placement/delete 序列。
+`kitty_shared`、`kitty_present`、`kitty_ack`、`kitty_reply` 仍逐字节比较。
+
+**后果**：Kitty 传输的压缩流与 C++ 版本不再是同一串字节；终端解码后显示
+完全一致。分块数量可能不同（取决于压缩率），但分块协议合法。若未来要求
+线上字节完全一致，可改用系统 zlib 后端，代价是恢复 C 依赖。

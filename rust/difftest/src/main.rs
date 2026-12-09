@@ -4,7 +4,7 @@
 //! line. Every line must be byte-identical to the C++ oracle's output; the
 //! `run.sh` script runs both over the corpus and diffs them.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
 use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
@@ -25,7 +25,10 @@ use crossdesk_terminal::render::{
     lines as term_lines, map_pointer as term_map_pointer, DecodedFrame,
 };
 use crossdesk_terminal::Viewport as TermViewport;
-use crossdesk_terminal::{sixel as term_sixel, sixel_reply};
+use crossdesk_terminal::{
+    kitty as term_kitty, kitty_present, kitty_reply, kitty_shared_upload, parse_kitty_ack,
+    sixel as term_sixel, sixel_reply,
+};
 use crossdesk_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
 use crossdesk_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
@@ -206,6 +209,96 @@ fn ft_collect(dir: &std::path::Path, root: &std::path::Path, files: &mut Vec<(St
             }
         }
     }
+}
+
+fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some(u32::from(c - b'A')),
+            b'a'..=b'z' => Some(u32::from(c - b'a' + 26)),
+            b'0'..=b'9' => Some(u32::from(c - b'0' + 52)),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for &c in text {
+        if c == b'=' {
+            break;
+        }
+        let Some(v) = value(c) else { continue };
+        buffer = (buffer << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn kitty_canonical(image: &[u8]) -> Option<Value> {
+    let mut payload = Vec::new();
+    let mut flags = Vec::new();
+    let mut head = Vec::new();
+    let mut pos = 0;
+    while image.get(pos..pos + 3) == Some(b"\x1b_G") {
+        let rel = image[pos + 3..]
+            .windows(2)
+            .position(|window| window == b"\x1b\\")?;
+        let end = pos + 3 + rel;
+        let body = &image[pos + 3..end];
+        let separator = body.iter().position(|&b| b == b';')?;
+        let header = &body[..separator];
+        let flag = &header[header.len().saturating_sub(3)..];
+        if flag != b"m=0" && flag != b"m=1" {
+            return None;
+        }
+        if pos == 0 {
+            let mut trimmed = header.to_vec();
+            if let Some(comma) = trimmed.iter().rposition(|&b| b == b',') {
+                if trimmed[comma + 1..].starts_with(b"m=") {
+                    trimmed.truncate(comma + 1);
+                }
+            }
+            head = trimmed;
+        }
+        flags.push(String::from_utf8_lossy(flag).to_string());
+        payload.extend_from_slice(&body[separator + 1..]);
+        pos = end + 2;
+    }
+    let tail = &image[pos..];
+    let head_text = String::from_utf8_lossy(&head);
+    let number_after = |key: &str| -> Option<usize> {
+        let start = head_text.find(key)? + key.len();
+        let digits: String = head_text[start..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        (!digits.is_empty()).then(|| digits.parse().ok()).flatten()
+    };
+    let width = number_after("s=")?;
+    let height = number_after("v=")?;
+    let raw = from_base64(&payload)?;
+    let mut decoder = flate2::read::ZlibDecoder::new(&raw[..]);
+    let mut rgb = Vec::new();
+    decoder.read_to_end(&mut rgb).ok()?;
+    if rgb.len() != width * height * 3 {
+        return None;
+    }
+    let framing = flags.last().is_some_and(|flag| flag == "m=0")
+        && flags[..flags.len().saturating_sub(1)]
+            .iter()
+            .all(|flag| flag == "m=1");
+    Some(json!({
+        "head": to_hex(&head),
+        "framing": framing,
+        "rgb": to_hex(&rgb),
+        "tail": to_hex(tail),
+    }))
 }
 
 fn read_terminal_viewport(source: &Value) -> TermViewport {
@@ -1507,6 +1600,55 @@ fn handle(command: &Value) -> Value {
         }
         "sixel_reply" => {
             json!({ "reply": sixel_reply(&from_hex(&value_string(command, "hex"))) })
+        }
+        "kitty_shared" => {
+            match kitty_shared_upload(
+                &from_hex(&value_string(command, "name")),
+                value_i64(command, "width", 10) as i32,
+                value_i64(command, "height", 20) as i32,
+                value_bool(command, "alternate", false),
+                value_bool(command, "query", false),
+            ) {
+                Ok(out) => json!({ "out": to_hex(&out) }),
+                Err(message) => json!({ "error": message }),
+            }
+        }
+        "kitty_present" => {
+            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
+            let out = kitty_present(
+                &read_terminal_viewport(&viewport_json),
+                value_bool(command, "alternate", false),
+            );
+            json!({ "out": to_hex(&out) })
+        }
+        "kitty_ack" => {
+            let ack = parse_kitty_ack(&from_hex(&value_string(command, "hex")));
+            json!({
+                "parsed": ack.is_some(),
+                "image_id": ack.map_or(0, |ack| ack.image_id),
+                "ok": ack.is_some_and(|ack| ack.ok),
+            })
+        }
+        "kitty_reply" => {
+            json!({ "reply": kitty_reply(&from_hex(&value_string(command, "hex"))) })
+        }
+        "kitty" => {
+            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
+            let frame = make_render_frame(
+                value_i64(command, "width", 64) as u32,
+                value_i64(command, "height", 48) as u32,
+                value_u64(command, "seed", 0),
+            );
+            match term_kitty(
+                &frame,
+                &read_terminal_viewport(&viewport_json),
+                value_bool(command, "alternate", false),
+            ) {
+                Ok(out) => {
+                    kitty_canonical(&out).unwrap_or_else(|| json!({ "error": "kitty structure" }))
+                }
+                Err(message) => json!({ "error": message }),
+            }
         }
         _ => json!({ "error": "unknown op" }),
     }

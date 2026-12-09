@@ -623,6 +623,47 @@ def rnd_sixel_reply(rng):
     return {"op": "sixel_reply", "hex": data.hex()}
 
 
+def rnd_kitty(rng):
+    return {
+        "op": "kitty",
+        "width": rng.choice([0, 1, 2, 16, 32, 64, 128, 8194]),
+        "height": rng.choice([0, 1, 2, 16, 24, 48, 96, 8194]),
+        "seed": rng.randrange(1 << 32),
+        "alternate": maybe(rng),
+        "viewport": {
+            "columns": rng.choice([0, 1, 2, 4, 10, 20, 241, rng.randrange(-2, 24)]),
+            "rows": rng.choice([0, 1, 2, 3, 5, 101, rng.randrange(-2, 10)]),
+            "cell_aspect": rng.choice([0.2, 0.5, 1.0, 2.0, 2.5]),
+            "pixel_width": rng.choice([0, 1, 40, 120, -1]),
+            "pixel_height": rng.choice([0, 1, 40, 90, -1]),
+            "native": maybe(rng),
+            "zoom": rng.choice([0.5, 1.0, 2.0, 33.0]),
+            "center_x": rng.choice([0.0, 0.5, 1.0, -0.1, 1.1]),
+            "center_y": rng.choice([0.0, 0.5, 1.0, -0.1, 1.1]),
+            "row_offset": rng.choice([0, 2, 100, 101, -1]),
+        },
+    }
+
+
+def rnd_kitty_ack(rng):
+    if maybe(rng, 0.6):
+        params = []
+        if maybe(rng):
+            params.append("i=%d" % rng.choice([0, 1, 31, 32, 4294967295, 4294967296,
+                                               rng.randrange(0, 5)]))
+        if maybe(rng, 0.4):
+            params.append("p=%d" % rng.choice([0, 1, 2]))
+        if maybe(rng, 0.3):
+            params.append("a=t")
+        entry = ",".join(params)
+        line = ("\x1b_G" + entry + ";" + rng.choice(["OK", "ENOENT", "", "x"])).encode()
+        if maybe(rng, 0.9):
+            line += b"\x1b\\"
+        return {"op": "kitty_ack", "hex": line.hex()}
+    return {"op": "kitty_ack",
+            "hex": bytes(rng.randrange(256) for _ in range(rng.randrange(30))).hex()}
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -640,7 +681,8 @@ def rnd_command(rng):
          "ft_session", "ft_session", "ft_session",
          "term_status", "term_status", "term_metrics", "term_metrics",
          "term_render", "term_render", "term_render",
-         "term_sixel", "term_sixel", "sixel_reply"]
+         "term_sixel", "term_sixel", "sixel_reply",
+         "kitty", "kitty", "kitty_ack"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -684,6 +726,10 @@ def rnd_command(rng):
         return rnd_term_sixel(rng)
     if op == "sixel_reply":
         return rnd_sixel_reply(rng)
+    if op == "kitty":
+        return rnd_kitty(rng)
+    if op == "kitty_ack":
+        return rnd_kitty_ack(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

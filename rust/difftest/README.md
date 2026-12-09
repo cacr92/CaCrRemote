@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 44 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 49 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -41,6 +41,9 @@ clang++ -std=c++17 -O1 -ffp-contract=off \
 
 `-ffp-contract=off` 让 oracle 与 Rust 都按严格 IEEE 双精度计算。C++ 正式构建默认
 允许 FMA 收缩，面积重采样在个别像素上可能相差 1 个 RGB 级，属量化噪声。
+
+Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头、分块合法性、
+解压后的 RGB 缓冲与尾部放置序列，而不比较压缩流本身。
 
 ## 命令
 
@@ -92,6 +95,11 @@ clang++ -std=c++17 -O1 -ffp-contract=off \
 | `term_render` | `width`、`height`、`seed`、`viewport{...}`、`points[]`、`previous_seed`?、`previous_viewport`?、`image`? | `layout{content,source,samples_x,samples_y}`、`cells`(hex)、`lines[]`(hex)、`difference`(hex)、`map[]`（float 位模式或 null）、`pixels{width,height,rgb}`（可选） |
 | `term_sixel` | `width`、`height`、`seed`、`viewport{...}` | `out`（hex）或 `error` |
 | `sixel_reply` | `hex`（终端回复） | `reply`（bool） |
+| `kitty` | `width`、`height`、`seed`、`viewport{...}`、`alternate`? | `head`(hex)、`framing`(bool)、`rgb`(hex，解压后)、`tail`(hex) 或 `error` |
+| `kitty_shared` | `name`(hex)、`width`、`height`、`alternate`?、`query`? | `out`(hex) 或 `error` |
+| `kitty_present` | `viewport{...}`、`alternate`? | `out`(hex) |
+| `kitty_ack` | `hex`（应答） | `parsed`、`image_id`、`ok` |
+| `kitty_reply` | `hex`（应答） | `reply`（bool） |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。

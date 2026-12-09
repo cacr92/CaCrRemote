@@ -904,3 +904,48 @@
 {"op": "sixel_reply", "hex": "1b5b3f36323b34630000000000000000000000000000000000000000"}
 {"op": "sixel_reply", "hex": ""}
 {"op": "sixel_reply", "hex": "1b5b3f"}
+{"op": "kitty", "width": 64, "height": 48, "seed": 1, "viewport": {"columns": 1, "rows": 1}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 2, "viewport": {"columns": 2, "rows": 2}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 4, "viewport": {"columns": 4, "rows": 2}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 10, "viewport": {"columns": 10, "rows": 5}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 20, "viewport": {"columns": 20, "rows": 8}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 11, "viewport": {"columns": 10, "rows": 5, "pixel_width": 80, "pixel_height": 60}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 12, "viewport": {"columns": 10, "rows": 5, "pixel_width": 2000, "pixel_height": 2000}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 13, "viewport": {"columns": 10, "rows": 5, "native": true}}
+{"op": "kitty", "width": 320, "height": 240, "seed": 14, "viewport": {"columns": 20, "rows": 8, "zoom": 2.0, "center_x": 0.2, "center_y": 0.8}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 15, "viewport": {"columns": 10, "rows": 5}, "alternate": true}
+{"op": "kitty", "width": 64, "height": 48, "seed": 16, "viewport": {"columns": 10, "rows": 5, "row_offset": 5}}
+{"op": "kitty", "width": 64, "height": 48, "seed": 17, "viewport": {"columns": 0}}
+{"op": "kitty", "width": 65, "height": 48, "seed": 18}
+{"op": "kitty", "width": 64, "height": 24, "seed": 1676170254, "viewport": {"columns": 6, "rows": 3, "pixel_width": 0, "pixel_height": 90, "native": false, "zoom": 1.0, "row_offset": 2}, "alternate": true}
+{"op": "kitty", "width": 32, "height": 96, "seed": 2046250336, "viewport": {"columns": 1, "rows": 2, "pixel_width": 120, "pixel_height": 0, "native": true, "zoom": 2.0, "row_offset": 0}, "alternate": true}
+{"op": "kitty", "width": 128, "height": 24, "seed": 2702504574, "viewport": {"columns": 8, "rows": 1, "pixel_width": 40, "pixel_height": 40, "native": true, "zoom": 2.0, "row_offset": 0}, "alternate": false}
+{"op": "kitty", "width": 128, "height": 48, "seed": 2607867753, "viewport": {"columns": 7, "rows": 3, "pixel_width": 120, "pixel_height": 40, "native": true, "zoom": 2.0, "row_offset": 2}, "alternate": false}
+{"op": "kitty", "width": 64, "height": 24, "seed": 2053996531, "viewport": {"columns": 3, "rows": 5, "pixel_width": 0, "pixel_height": 40, "native": false, "zoom": 2.0, "row_offset": 0}, "alternate": true}
+{"op": "kitty", "width": 128, "height": 48, "seed": 3551617338, "viewport": {"columns": 11, "rows": 4, "pixel_width": 40, "pixel_height": 0, "native": false, "zoom": 1.0, "row_offset": 0}, "alternate": false}
+{"op": "kitty", "width": 64, "height": 96, "seed": 3721761873, "viewport": {"columns": 4, "rows": 2, "pixel_width": 40, "pixel_height": 90, "native": true, "zoom": 2.0, "row_offset": 0}, "alternate": false}
+{"op": "kitty", "width": 32, "height": 96, "seed": 928438429, "viewport": {"columns": 7, "rows": 1, "pixel_width": 120, "pixel_height": 0, "native": false, "zoom": 1.0, "row_offset": 2}, "alternate": false}
+{"op": "kitty_shared", "name": "68656c6c6f", "width": 10, "height": 20, "alternate": false, "query": false}
+{"op": "kitty_shared", "name": "", "width": 10, "height": 20, "alternate": false, "query": false}
+{"op": "kitty_shared", "name": "6e", "width": 2000, "height": 20, "alternate": false, "query": false}
+{"op": "kitty_shared", "name": "6e", "width": 1, "height": 1, "alternate": true, "query": false}
+{"op": "kitty_shared", "name": "6e", "width": 1, "height": 1, "alternate": false, "query": true}
+{"op": "kitty_shared", "name": "787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878", "width": 10, "height": 20, "alternate": false, "query": false}
+{"op": "kitty_present", "viewport": {"columns": 10, "rows": 5}, "alternate": false}
+{"op": "kitty_present", "viewport": {"columns": 1, "rows": 1, "row_offset": 3}, "alternate": true}
+{"op": "kitty_ack", "hex": "1b5f47693d33313b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d33323b454e4f454e541b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d33312c703d303b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d33312c703d313b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d33312c693d33323b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d303b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47613d742c693d373b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f471b5c"}
+{"op": "kitty_ack", "hex": ""}
+{"op": "kitty_ack", "hex": "1b5f47693d343239343936373239353b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d343239343936373239363b4f4b1b5c"}
+{"op": "kitty_ack", "hex": "1b5f47693d33313b4f4b"}
+{"op": "kitty_reply", "hex": "1b5f47693d33313b4f4b1b5c"}
+{"op": "kitty_reply", "hex": "781b5f47693d33313b4f4b1b5c79"}
+{"op": "kitty_reply", "hex": "1b5f47693d33323b4f4b1b5c"}
+{"op": "kitty_reply", "hex": ""}
