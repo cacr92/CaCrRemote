@@ -1,11 +1,13 @@
 //! CrossDesk terminal renderer, ported from `libs/terminal`.
 
+pub mod input;
 pub mod kitty;
 pub mod metrics;
 pub mod render;
 pub mod sixel;
 pub mod status;
 
+pub use input::{Input, Session};
 pub use kitty::{
     kitty, kitty_present, kitty_reply, kitty_shared_upload, parse_kitty_ack, KittyAck,
 };

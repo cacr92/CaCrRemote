@@ -20,6 +20,7 @@ use crossdesk_controller::protocol::{
 };
 use crossdesk_controller::relative_mouse::RelativeMouseMotion;
 use crossdesk_controller::video_timing::video_latency_milliseconds;
+use crossdesk_terminal::input::{Input as TermInput, Session as TermSession};
 use crossdesk_terminal::render::{
     convert as term_convert, difference as term_difference, image_pixels as term_image_pixels,
     lines as term_lines, map_pointer as term_map_pointer, DecodedFrame,
@@ -299,6 +300,38 @@ fn kitty_canonical(image: &[u8]) -> Option<Value> {
         "rgb": to_hex(&rgb),
         "tail": to_hex(tail),
     }))
+}
+
+struct RecordingSession {
+    events: Vec<String>,
+    pointer_ok: bool,
+    text_ok: bool,
+}
+
+impl TermSession for RecordingSession {
+    fn key(&mut self, key: i32, down: bool) {
+        self.events.push(format!("key {key} {}", i32::from(down)));
+    }
+
+    fn set_control(&mut self, enabled: bool) {
+        self.events.push(format!("control {}", i32::from(enabled)));
+    }
+
+    fn pointer(&mut self, x: f32, y: f32, flag: i32, wheel: i32) -> bool {
+        self.events.push(format!(
+            "pointer {} {} {flag} {wheel} {}",
+            x.to_bits(),
+            y.to_bits(),
+            i32::from(self.pointer_ok)
+        ));
+        self.pointer_ok
+    }
+
+    fn text(&mut self, text: &[u8]) -> bool {
+        self.events
+            .push(format!("text {} {}", to_hex(text), i32::from(self.text_ok)));
+        self.text_ok
+    }
 }
 
 fn read_terminal_viewport(source: &Value) -> TermViewport {
@@ -1600,6 +1633,64 @@ fn handle(command: &Value) -> Value {
         }
         "sixel_reply" => {
             json!({ "reply": sixel_reply(&from_hex(&value_string(command, "hex"))) })
+        }
+        "term_input" => {
+            let init = command.get("init").cloned().unwrap_or(Value::Null);
+            let mut input = TermInput::new();
+            input.control = value_bool(&init, "control", false);
+            input.command_mode = value_bool(&init, "command_mode", false);
+            input.native = value_bool(&init, "native", false);
+            input.zoom = value_f64(&init, "zoom", 1.0);
+            input.center_x = value_f64(&init, "center_x", 0.5);
+            input.center_y = value_f64(&init, "center_y", 0.5);
+            let grid = if value_bool(command, "grid", false) {
+                let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
+                match term_convert(
+                    &make_render_frame(
+                        value_i64(command, "width", 64) as u32,
+                        value_i64(command, "height", 48) as u32,
+                        value_u64(command, "seed", 0),
+                    ),
+                    read_terminal_viewport(&viewport_json),
+                ) {
+                    Ok(grid) => Some(grid),
+                    Err(message) => return json!({ "error": message }),
+                }
+            } else {
+                None
+            };
+            let mut session = RecordingSession {
+                events: Vec::new(),
+                pointer_ok: value_bool(command, "pointer_ok", true),
+                text_ok: value_bool(command, "text_ok", true),
+            };
+            if let Some(steps) = command.get("steps").and_then(Value::as_array) {
+                for step in steps {
+                    let bytes = from_hex(step.as_str().unwrap_or(""));
+                    input.feed(&bytes, &mut session, grid.as_ref());
+                }
+            }
+            let kitty_ack = input.kitty_ack.map_or(
+                Value::Null,
+                |ack| json!({ "image_id": ack.image_id, "ok": ack.ok }),
+            );
+            json!({
+                "events": session.events,
+                "exit": input.exit,
+                "control": input.control,
+                "native": input.native,
+                "command_mode": input.command_mode,
+                "error": input.error,
+                "zoom": input.zoom.to_bits(),
+                "center_x": input.center_x.to_bits(),
+                "center_y": input.center_y.to_bits(),
+                "view_revision": input.view_revision,
+                "mouse_reports": input.mouse_reports,
+                "mouse_legacy_reports": input.mouse_legacy_reports,
+                "mouse_forwarded": input.mouse_forwarded,
+                "mouse_send_failures": input.mouse_send_failures,
+                "kitty_ack": kitty_ack,
+            })
         }
         "kitty_shared" => {
             match kitty_shared_upload(

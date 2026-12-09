@@ -25,7 +25,7 @@
 | ---: | --- | --- | --- | --- |
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2g、2i 已 gate；2h、2j、2k 待迁移 |
-| 3 | `libs/terminal` | `rust/crossdesk-terminal` | porting | 3a–3e 已 gate；3f 待迁移 |
+| 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
@@ -83,7 +83,7 @@
 | 3c | `terminal_renderer.cpp`（Fit/Layout/Convert/Lines/Difference/MapPointer/ImagePixels） | `render.rs` | gated | 差分：单元格、ANSI、增量、像素缓冲 |
 | 3d | `sixel_renderer.cpp` | `sixel.rs` | gated | 差分：六像素编码与能力回复 |
 | 3e | `terminal_renderer.cpp`（Kitty） | `kitty.rs` | gated | 差分：图片头/分块/解压 RGB/放置 |
-| 3f | `input.cpp` | 待定 | todo | 依赖 `ControllerSession`（单元 2j） |
+| 3f | `input.cpp` | `input.rs` | gated | 差分：记录桩比较全部输入转发；`Session` trait 解耦 |
 
 
 ## 开放问题

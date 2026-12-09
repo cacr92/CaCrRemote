@@ -62,6 +62,59 @@ using json = nlohmann::json;
 
 namespace {
 
+std::vector<std::string> g_input_events;
+bool g_pointer_ok = true;
+bool g_text_ok = true;
+
+std::string InputHex(const void* data, std::size_t size) {
+  static const char* digits = "0123456789abcdef";
+  const auto* bytes = static_cast<const unsigned char*>(data);
+  std::string out;
+  out.reserve(size * 2);
+  for (std::size_t i = 0; i < size; ++i) {
+    out.push_back(digits[bytes[i] >> 4]);
+    out.push_back(digits[bytes[i] & 0xf]);
+  }
+  return out;
+}
+
+}  // namespace
+
+// Input is the only terminal consumer of these methods in the oracle, so the
+// harness records them instead of linking a live ControllerSession.
+namespace crossdesk {
+
+void ControllerSession::SetControl(bool enabled) {
+  g_input_events.push_back(std::string("control ") + (enabled ? "1" : "0"));
+}
+
+bool ControllerSession::Key(int key, bool down) {
+  g_input_events.push_back("key " + std::to_string(key) + " " +
+                           (down ? "1" : "0"));
+  return true;
+}
+
+bool ControllerSession::Text(const std::string& utf8) {
+  g_input_events.push_back("text " + InputHex(utf8.data(), utf8.size()) + " " +
+                           (g_text_ok ? "1" : "0"));
+  return g_text_ok;
+}
+
+bool ControllerSession::Pointer(float x, float y, int flag, int wheel) {
+  uint32_t bits_x = 0, bits_y = 0;
+  std::memcpy(&bits_x, &x, 4);
+  std::memcpy(&bits_y, &y, 4);
+  g_input_events.push_back("pointer " + std::to_string(bits_x) + " " +
+                           std::to_string(bits_y) + " " +
+                           std::to_string(flag) + " " + std::to_string(wheel) +
+                           " " + (g_pointer_ok ? "1" : "0"));
+  return g_pointer_ok;
+}
+
+}  // namespace crossdesk
+
+namespace {
+
 std::string ToHex(const void* data, std::size_t size) {
   static const char* digits = "0123456789abcdef";
   const auto* bytes = static_cast<const unsigned char*>(data);
@@ -1072,6 +1125,56 @@ json Handle(const json& command) {
   } else if (op == "sixel_reply") {
     out["reply"] = crossdesk::terminal::SixelReply(
         FromHex(command.value("hex", std::string{})));
+  } else if (op == "term_input") {
+    g_input_events.clear();
+    g_pointer_ok = command.value("pointer_ok", true);
+    g_text_ok = command.value("text_ok", true);
+    const json init = command.value("init", json::object());
+    crossdesk::terminal::Input input;
+    input.control = init.value("control", false);
+    input.command_mode = init.value("command_mode", false);
+    input.native = init.value("native", false);
+    input.zoom = init.value("zoom", 1.0);
+    input.center_x = init.value("center_x", .5);
+    input.center_y = init.value("center_y", .5);
+    std::optional<crossdesk::terminal::Grid> grid;
+    if (command.value("grid", false))
+      grid = crossdesk::terminal::Convert(
+          MakeRenderFrame(command.value("width", 64u),
+                          command.value("height", 48u),
+                          command.value("seed", uint64_t{0})),
+          ReadTerminalViewport(command.value("viewport", json::object())));
+    // The stubs never touch the object; its constructor/destructor would pull
+    // in the live controller. Only a reference is needed for the call.
+    auto& session = *static_cast<crossdesk::ControllerSession*>(
+        std::malloc(sizeof(crossdesk::ControllerSession)));
+    for (const auto& step : command.value("steps", json::array()))
+      input.Feed(FromHex(step.get<std::string>()), session,
+                 grid ? &*grid : nullptr);
+    out["events"] = g_input_events;
+    out["exit"] = input.exit;
+    out["control"] = input.control;
+    out["native"] = input.native;
+    out["command_mode"] = input.command_mode;
+    out["error"] = input.error;
+    auto bits64 = [](double value) {
+      uint64_t bits = 0;
+      std::memcpy(&bits, &value, 8);
+      return bits;
+    };
+    out["zoom"] = bits64(input.zoom);
+    out["center_x"] = bits64(input.center_x);
+    out["center_y"] = bits64(input.center_y);
+    out["view_revision"] = input.view_revision;
+    out["mouse_reports"] = input.mouse_reports;
+    out["mouse_legacy_reports"] = input.mouse_legacy_reports;
+    out["mouse_forwarded"] = input.mouse_forwarded;
+    out["mouse_send_failures"] = input.mouse_send_failures;
+    if (input.kitty_ack)
+      out["kitty_ack"] = json{{"image_id", input.kitty_ack->image_id},
+                              {"ok", input.kitty_ack->ok}};
+    else
+      out["kitty_ack"] = nullptr;
   } else if (op == "kitty_shared") {
     const std::string upload = crossdesk::terminal::KittySharedUpload(
         FromHex(command.value("name", std::string{})),

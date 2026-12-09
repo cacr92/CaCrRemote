@@ -664,6 +664,59 @@ def rnd_kitty_ack(rng):
             "hex": bytes(rng.randrange(256) for _ in range(rng.randrange(30))).hex()}
 
 
+def rnd_term_input(rng):
+    def step():
+        kind = rng.choice(["byte", "byte", "seq", "text", "mouse", "paste"])
+        if kind == "byte":
+            return bytes([rng.choice([0, 1, 3, 9, 13, 26, 27, 29, 63, 99, 127,
+                                      ord("+"), ord("-"), ord("f"), ord("i"),
+                                      ord("j"), ord("k"), ord("l"), ord("?")])])
+        if kind == "seq":
+            return rng.choice([b"\x1b[A", b"\x1bOB", b"\x1b[3~", b"\x1b[5~",
+                               b"\x1b[H", b"\x1b[O", b"\x1b_Gi=31;OK\x1b\\",
+                               b"\x1b[16;18;9t", b"\x1b[<0;10;5M",
+                               b"\x1b[<0;10;5m", b"\x1b[<64;10;5M",
+                               b"\x1b[M  !", b"\x1b[200~hi\x1b[201~"])
+        if kind == "text":
+            return rng.choice([b"hello", b"\xe4\xb8\xad", b"x", b"ab"])
+        if kind == "mouse":
+            return ("\x1b[<%d;%d;%d%s" % (rng.randrange(0, 130), rng.randrange(0, 40),
+                                          rng.randrange(0, 20), rng.choice("Mm"))).encode()
+        return b"\x1b[200~" + rng.choice([b"hi", b"", b"a" * 10]) + b"\x1b[201~"
+
+    command = {
+        "op": "term_input",
+        "steps": [step().hex() for _ in range(rng.randrange(1, 6))],
+        "pointer_ok": maybe(rng),
+        "text_ok": maybe(rng),
+    }
+    if maybe(rng, 0.7):
+        command["grid"] = True
+        command["width"] = rng.choice([16, 32, 64, 128])
+        command["height"] = rng.choice([16, 24, 48, 96])
+        command["seed"] = rng.randrange(1 << 32)
+        command["viewport"] = {
+            "columns": rng.choice([1, 2, 4, 10, 20, 241]),
+            "rows": rng.choice([1, 2, 3, 8, 101]),
+            "cell_aspect": rng.choice([0.2, 0.5, 1.0, 2.0]),
+            "pixel_width": rng.choice([0, 60, 120]),
+            "pixel_height": rng.choice([0, 60, 90]),
+            "native": maybe(rng),
+            "detail": rng.choice([0, 1]),
+            "zoom": rng.choice([0.5, 1.0, 2.0, 33.0]),
+            "row_offset": rng.choice([0, 2, 101]),
+        }
+        command["init"] = {
+            "control": maybe(rng),
+            "command_mode": maybe(rng),
+            "native": maybe(rng),
+            "zoom": rng.choice([1.0, 2.0, 4.0]),
+            "center_x": rng.choice([0.2, 0.5, 0.8]),
+            "center_y": rng.choice([0.2, 0.5, 0.8]),
+        }
+    return command
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -682,7 +735,8 @@ def rnd_command(rng):
          "term_status", "term_status", "term_metrics", "term_metrics",
          "term_render", "term_render", "term_render",
          "term_sixel", "term_sixel", "sixel_reply",
-         "kitty", "kitty", "kitty_ack"]
+         "kitty", "kitty", "kitty_ack",
+         "term_input", "term_input", "term_input"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -730,6 +784,8 @@ def rnd_command(rng):
         return rnd_kitty(rng)
     if op == "kitty_ack":
         return rnd_kitty_ack(rng)
+    if op == "term_input":
+        return rnd_term_input(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

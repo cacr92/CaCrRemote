@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 49 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 50 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -35,7 +35,8 @@ clang++ -std=c++17 -O1 -ffp-contract=off \
   libs/controller/src/mobile_game_layout.cpp \
   libs/controller/src/mobile_device_trust.cpp \
   libs/terminal/src/terminal_metrics.cpp libs/terminal/src/terminal_status.cpp \
-  libs/terminal/src/terminal_renderer.cpp libs/terminal/src/sixel_renderer.cpp -lz \
+  libs/terminal/src/terminal_renderer.cpp libs/terminal/src/sixel_renderer.cpp \
+  libs/terminal/src/input.cpp -lz \
   $(pkg-config --cflags --libs openssl) -o oracle
 ```
 
@@ -44,6 +45,10 @@ clang++ -std=c++17 -O1 -ffp-contract=off \
 
 Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头、分块合法性、
 解压后的 RGB 缓冲与尾部放置序列，而不比较压缩流本身。
+
+`term_input` 的 oracle 用记录桩替换 `ControllerSession` 的四个输入方法
+（`SetControl`/`Key`/`Text`/`Pointer`），不启动真实会话。`Feed("")` 的
+80 ms 逃逸键超时依赖墙钟，语料与 fuzz 只喂非空字节，超时路径由 Rust 单测覆盖。
 
 ## 命令
 
@@ -100,6 +105,7 @@ Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头
 | `kitty_present` | `viewport{...}`、`alternate`? | `out`(hex) |
 | `kitty_ack` | `hex`（应答） | `parsed`、`image_id`、`ok` |
 | `kitty_reply` | `hex`（应答） | `reply`（bool） |
+| `term_input` | `steps[]`(hex)、`grid`?、`viewport{...}`、`width`、`height`、`seed`、`init{control,command_mode,native,zoom,center_x,center_y}`、`pointer_ok`?、`text_ok`? | `events[]`、`exit`、`control`、`native`、`command_mode`、`error`、`zoom`/`center_x`/`center_y`（位模式）、计数器、`kitty_ack` |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。
