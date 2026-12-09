@@ -5,6 +5,7 @@
 
 pub mod captured_nv12_frame;
 pub mod hdr_tone_map;
+pub mod macos_resolution;
 pub mod windows_capture;
 
 pub use captured_nv12_frame::{CapturedFrame, FramePool};

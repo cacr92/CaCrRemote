@@ -18,6 +18,7 @@ pub mod identity_store;
 pub mod ini;
 pub mod legacy_display_input;
 pub mod local_host_status;
+pub mod net_traffic_stats;
 pub mod preview_subscriptions;
 pub mod privacy;
 pub mod private_file;

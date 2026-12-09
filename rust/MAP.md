@@ -30,7 +30,7 @@
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6v 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `crossdesk-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；屏幕采集/串流发送与设备列表随 8 |
-| 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | porting | 8a 采集缓冲所有权与 8c-1 Windows 采集策略已 gate（21 项单测）；采集/输入后端待各平台 |
+| 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | porting | 8a 采集缓冲所有权、8b-1 macOS 分辨率策略、8c-1 Windows 采集策略已 gate（26 项单测）；采集/输入后端待各平台 |
 | 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` + `rust/crossdesk-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；安全 `Peer`（创建/Init/Join/Leave/销毁、信令交换、视频/音频/数据/网络/编码视频回调、加流、可靠/非可靠发送、NV12 视频与 960 字节 PCM 发送、远端关键帧请求）11 项单测；日志 ABI（`install_log_sink`/`disable_logging`）1 项单测并接入控制器诊断；`FitVideoResolution`/`EncoderResolutionSelector` 7 项单测、`SdrColor` 5 项单测 + 40 组随机差分逐字节一致；采集侧发送随单元 8 |
 | 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |
 
@@ -99,6 +99,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
 | --- | --- | --- | --- | --- |
 | 8a | `screen_capturer/captured_nv12_frame.*` | `crossdesk-platform::captured_nv12_frame` | gated | 单测 4 项（奇数/溢出尺寸拒绝、短缓冲拒绝、描述符字段、retain 跨帧释放与短目标拒绝） |
+| 8b-1 | `display_resolution_mac.h`（模式筛选/排序/截断） | `crossdesk-platform::macos_resolution` | gated | 单测 5 项（密度/刷新率/IO 模式排序、不可用/隔行/拉伸过滤、Retina 像素尺寸、非法当前模式、截断保留活动模式）；需 CoreGraphics 枚举随 8b |
 | 8b | macOS ScreenCaptureKit / AVFoundation / 输入注入 / 隐私 / 托盘 / 解锁 | 待定 | todo | 需 macOS 平台环境 |
 | 8c-1 | `capture_backend_policy.h`、`screen_capture_method.h`、`display_info.h`、`display_presence.h`、`display_label.h`、`hdr_tone_map_math.h`、`dxgi_capture_schedule.h`、`dxgi_cursor_state.h`、`secure_desktop_cursor_state.h`、`headless_recovery.h` | `crossdesk-platform::{windows_capture,hdr_tone_map}` | gated | 单测 17 项（后端顺序、显示存在性矩阵、合盖 GDI、目标身份、无头去抖/重试、光标修订、安全桌面 28 字节快照与 1.5s 失效、DXGI 节奏与超时、HDR 半精度解码/色调映射/短缓冲）
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |
@@ -132,6 +133,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6t | `gui/runtime/cursor_image_decode.*` | `cursor_image_decode.rs` | gated | 单测 3 项（Base64/PNG 校验、尺寸一致、有界 inflate、热点裁剪、非法输入拒绝） |
 | 6u | `common/credential_cache.h`、`settings_manager.*`（身份缓存） | `identity_cache.rs` | gated | 单测 7 项（v3 448 字节布局与 FNV 校验、v1/v2/v3 原子写入 0600、v2→v3 迁移、损坏回退、身份格式校验、pending 变更暂存/拒绝覆盖/提升/清除）；Linux 加密读取与 Windows 共享身份发布属平台单元 |
 | 6v | `gui/runtime/unlock_exchange.*`（账户校验、消息类型、transcript、vault 目标、HPKE 封装） | `unlock_exchange.rs`、`hpke.rs` | gated | 单测 5 项（Windows SID、Linux uid/控制字符、transcript、vault 目标）与 HPKE 单测 4 项 + OpenSSL 4.1 交叉向量 2 项（`OSSL_HPKE_seal` → Rust `open`、Rust `seal` → OpenSSL `OSSL_HPKE_open`，X25519/HKDF-SHA256/AES-128-GCM）；凭据库与提示 UI 随 8 |
+| 6w | `gui/runtime/net_traffic_stats_cache.h` | `net_traffic_stats.rs` | gated | 单测 5 项（完整快照、远端编解码分离、3 秒报告过期、RTT 平滑/不可用值/重置、重置清空端点与编码器） |
 
 ## 单元 4：`apps/cli` 拆分
 
