@@ -220,6 +220,83 @@ pub fn read_diagnostic_report(
         .map_err(|_| "diagnostic report is not UTF-8".to_string())
 }
 
+/// One borrowed MiniRTC log record, copied before it reaches the sink.
+pub struct LogRecord<'a> {
+    pub level: i32,
+    pub timestamp_us: i64,
+    pub source: Option<&'a str>,
+    pub source_line: i32,
+    pub message: &'a [u8],
+}
+
+type Sink = Box<dyn Fn(&LogRecord<'_>) + Send + Sync>;
+static SINK: std::sync::OnceLock<Sink> = std::sync::OnceLock::new();
+
+unsafe extern "C" fn receive_log(
+    record: *const crossdesk_minirtc_sys::MiniRtcLogRecord,
+    _user_data: *mut std::os::raw::c_void,
+) {
+    let Some(sink) = SINK.get() else {
+        return;
+    };
+    let Some(record) = record.as_ref() else {
+        return;
+    };
+    let source = if record.source_file.is_null() {
+        None
+    } else {
+        CStr::from_ptr(record.source_file).to_str().ok()
+    };
+    let message = if record.message.is_null() {
+        &[][..]
+    } else {
+        std::slice::from_raw_parts(record.message.cast::<u8>(), record.message_size)
+    };
+    let event = LogRecord {
+        level: record.level,
+        timestamp_us: record.timestamp_us,
+        source,
+        source_line: record.source_line,
+        message,
+    };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink(&event)));
+}
+
+/// Routes MiniRTC records at `INFO` and above to `sink`. The first
+/// installation wins; later calls replace the destination, not the sink.
+pub fn install_log_sink<F>(sink: F) -> Result<(), String>
+where
+    F: Fn(&LogRecord<'_>) + Send + Sync + 'static,
+{
+    SINK.get_or_init(|| Box::new(sink));
+    let status = unsafe {
+        crossdesk_minirtc_sys::MiniRtcConfigureLogging(
+            crossdesk_minirtc_sys::MiniRtcLogLevel_MiniRtcLogInfo,
+            Some(receive_log),
+            std::ptr::null_mut(),
+        )
+    };
+    if status != 0 {
+        return Err("Unable to configure MiniRTC diagnostics".into());
+    }
+    Ok(())
+}
+
+/// Stops MiniRTC logging through the installed sink.
+pub fn disable_logging() -> Result<(), String> {
+    let status = unsafe {
+        crossdesk_minirtc_sys::MiniRtcConfigureLogging(
+            crossdesk_minirtc_sys::MiniRtcLogLevel_MiniRtcLogOff,
+            None,
+            std::ptr::null_mut(),
+        )
+    };
+    if status != 0 {
+        return Err("Unable to disable MiniRTC logging".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -309,5 +386,11 @@ mod tests {
         let unknown = parse_join_failure("not json");
         assert_eq!(unknown.kind, MiniRtcJoinFailureKind_Unknown);
         assert_eq!(unknown.retry_after, 0);
+    }
+
+    #[test]
+    fn logging_can_be_installed_and_disabled() {
+        super::install_log_sink(|_| {}).expect("install");
+        super::disable_logging().expect("disable");
     }
 }

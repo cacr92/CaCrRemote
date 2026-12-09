@@ -24,14 +24,14 @@
 | # | 单元 | 目标 | 状态 | 验证 |
 | ---: | --- | --- | --- | --- |
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
-| 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2j 已 gate；2k 与诊断待迁移 |
+| 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2j 已 gate；诊断日志与 MiniRTC 日志 ABI 已 gate；2k 平台部分尚待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | gated | 3a–3f 全部 gate |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | gated | 4a gate；4b 终端 IO、View（自适应预览/Kitty/Sixel/共享图像）、stdio 桥、`doctor`/`diagnostics`、预览 WebSocket、agent 自动化全部 gate（27 项单测）；Windows 控制台随单元 8 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | porting | 5a–5c 已 gate；会话/MCP 服务待迁移 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | porting | 6a–6t 已 gate；6d/6f/6h 随 2/8/9 |
 | 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `crossdesk-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；屏幕采集/串流发送与设备列表随 8 |
 | 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/crossdesk-platform` | todo | 待 6 完成 |
-| 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` + `rust/crossdesk-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；安全 `Peer`（创建/Init/Join/Leave/销毁、信令交换、视频/音频/数据/网络/编码视频回调、加流、可靠/非可靠发送、NV12 视频与 960 字节 PCM 发送、远端关键帧请求）11 项单测；采集侧发送随单元 8 |
+| 9 | MiniRTC 绑定 | `rust/crossdesk-minirtc-sys` + `rust/crossdesk-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；安全 `Peer`（创建/Init/Join/Leave/销毁、信令交换、视频/音频/数据/网络/编码视频回调、加流、可靠/非可靠发送、NV12 视频与 960 字节 PCM 发送、远端关键帧请求）11 项单测；日志 ABI（`install_log_sink`/`disable_logging`）1 项单测并接入控制器诊断；采集侧发送随单元 8 |
 | 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |
 
 ## 单元 1：`libs/wire` 拆分
@@ -68,7 +68,7 @@
 | 2g | `file_transfer_core.h` | `file_transfer_core.rs` | gated | 单测 14 项 + 20 条脚本化差分 + 随机 fuzz |
 | 2h | `file_browser.h/.cpp`、`controller_files.cpp` | `file_browser.rs`、`controller_files.rs` | gated | 目录/分页/目标路径 + 控制器命令差分；线程语义由单测覆盖（ADR-009） |
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
-| 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | `crossdesk-controller::{controller_session,diagnostics,latest_frame,encoded_video,frame_image}` | gated | 控制器状态机（登录/加入/能力/预览/输入确认/剪贴板/文件/帧槽/编码视频）14 项单测；帧槽与截图 9 项、编码视频 7 项、诊断白名单与轮转 2 项；MiniRTC 日志回调随单元 9 的日志 ABI |
+| 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | `crossdesk-controller::{controller_session,diagnostics,latest_frame,encoded_video,frame_image}` | gated | 控制器状态机（登录/加入/能力/预览/输入确认/剪贴板/文件/帧槽/编码视频）14 项单测；帧槽与截图 9 项、编码视频 7 项、诊断白名单与轮转 3 项；MiniRTC 日志 ABI 已接入审计白名单 |
 | 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | `crossdesk-minirtc::history_server_endpoint` | porting | 历史服务器端点已 gate（小写/尾点/嵌入端口/WebSocket 路由/IPv6 规范化/非法回退）；麦克风、直连与 ID 代理随平台单元 |
 
 ## 单元 5：`apps/mcp` 拆分

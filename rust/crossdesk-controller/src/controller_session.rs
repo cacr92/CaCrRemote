@@ -30,7 +30,6 @@ use crossdesk_wire::web_clipboard;
 use serde_json::{json, Value};
 
 use crate::controller_files::ControllerFiles;
-use crate::diagnostics::DiagnosticLog;
 use crate::encoded_video::{EncodedVideoFrame, EncodedVideoTap};
 use crate::latest_frame::{DecodedFrame, FrameInput, LatestFrame};
 
@@ -337,7 +336,6 @@ pub struct ControllerSession {
     clipboard_ready: bool,
     clipboard_assembler: web_clipboard::Assembler,
     files: Option<ControllerFiles>,
-    diagnostics: Option<DiagnosticLog>,
     preview_request: u32,
     preview_ack: u32,
     control: bool,
@@ -406,7 +404,6 @@ impl ControllerSession {
             clipboard_ready: false,
             clipboard_assembler: web_clipboard::Assembler::default(),
             files: None,
-            diagnostics: None,
             preview_request: 0,
             preview_ack: 0,
             control: false,
@@ -467,9 +464,7 @@ impl ControllerSession {
         self.device = device;
         self.credential = credential;
         self.state = "registering";
-        self.diagnostics = Some(DiagnosticLog::new(std::path::Path::new(
-            &self.options.log_directory,
-        )));
+        crate::diagnostics::initialize(std::path::Path::new(&self.options.log_directory))?;
         self.log("Session registering");
         self.error.clear();
         self.remote_capabilities = Value::Object(Default::default());
@@ -579,9 +574,7 @@ impl ControllerSession {
     }
 
     fn log(&mut self, message: &str) {
-        if let Some(diagnostics) = self.diagnostics.as_mut() {
-            diagnostics.write(message);
-        }
+        crate::diagnostics::write(message);
     }
 
     fn handle_signal(&mut self, status: SignalStatus, peer_id: &str) {

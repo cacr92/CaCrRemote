@@ -3,12 +3,10 @@
 //! Only audited transport events reach `transport.log`: signaling errors and
 //! SDP can contain credentials, so every other MiniRTC message stays hidden.
 //!
-//! shortcut: the MiniRTC log callback itself is not registered here (the
-//! logging ABI is not wrapped yet); the session writes its own audited events.
-
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FILES: usize = 2;
@@ -90,6 +88,38 @@ pub fn diagnostic_event(source: &str, text: &str) -> Option<String> {
         }
     }
     None
+}
+
+static LOG: OnceLock<Mutex<Option<DiagnosticLog>>> = OnceLock::new();
+
+/// Registers the audited MiniRTC sink. Re-initializing replaces the log file,
+/// matching the C++ controller, which reconfigures the process-wide callback.
+pub fn initialize(directory: &Path) -> Result<(), String> {
+    let mut log = DiagnosticLog::new(directory);
+    log.open();
+    *LOG.get_or_init(|| Mutex::new(None))
+        .lock()
+        .map_err(|_| "diagnostic log poisoned".to_string())? = Some(log);
+    crossdesk_minirtc::install_log_sink(|record| {
+        let source = record.source.unwrap_or_default();
+        let text = String::from_utf8_lossy(record.message);
+        if let Some(event) = diagnostic_event(source, &text) {
+            write(&event);
+        }
+    })
+}
+
+/// Appends one already-audited controller event.
+pub fn write(message: &str) {
+    let Some(lock) = LOG.get() else {
+        return;
+    };
+    let Ok(mut log) = lock.lock() else {
+        return;
+    };
+    if let Some(log) = log.as_mut() {
+        log.write(message);
+    }
 }
 
 /// Rotating `transport.log`; failures never escape the owner thread.
@@ -210,6 +240,16 @@ mod tests {
         assert!(directory.join("transport.log").exists());
         assert!(directory.join("transport.1.log").exists());
         drop(log);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn controller_events_and_the_minirtc_sink_share_one_log() {
+        let directory = temporary_directory();
+        super::initialize(&directory).expect("initialize");
+        super::write("Session registering");
+        let text = std::fs::read_to_string(directory.join("transport.log")).expect("log");
+        assert!(text.contains("Session registering"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

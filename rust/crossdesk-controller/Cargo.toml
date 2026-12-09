@@ -8,6 +8,7 @@ description = "CrossDesk controller logic, ported from libs/controller"
 
 [dependencies]
 crossdesk-wire = { path = "../crossdesk-wire" }
+crossdesk-minirtc = { path = "../crossdesk-minirtc" }
 ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "fast", "rand_core"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
