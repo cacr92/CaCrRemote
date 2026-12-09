@@ -15,17 +15,21 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use crossdesk_minirtc_sys::{
-    MiniRtcAddAudioStream, MiniRtcAddDataStream, MiniRtcConnectionStatus,
-    MiniRtcCreatePeerWithNetworkProxy, MiniRtcCreatePeerWithSignalingProxy,
-    MiniRtcCreatePeerWithVideoCodec, MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer,
-    MiniRtcInit, MiniRtcJoinConnection, MiniRtcLeaveConnection, MiniRtcNetTrafficStats,
-    MiniRtcNetworkProxy, MiniRtcParams, MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame,
-    MiniRtcSendReliableDataFrame, MiniRtcSetAnnouncementCacheDirectory,
+    MiniRtcAddAudioStream, MiniRtcAddDataStream, MiniRtcAddVideoStream, MiniRtcAudioFrame,
+    MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
+    MiniRtcCreatePeerWithSignalingProxy, MiniRtcCreatePeerWithVideoCodec,
+    MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcInit, MiniRtcJoinConnection,
+    MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
+    MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame, MiniRtcSendDataFrame,
+    MiniRtcSendReliableDataFrame, MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory,
     MiniRtcSetDiagnosticDirectory, MiniRtcSignalExchangeStage, MiniRtcSignalStatus,
     MiniRtcTraversalMode, MiniRtcVideoContentType_ScreenContent,
     MiniRtcVideoDegradationPreference_MaintainResolution, MiniRtcVideoFrame,
     MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
 };
+
+/// One 10 ms frame of 48 kHz mono signed 16-bit PCM.
+pub const AUDIO_FRAME_BYTES: usize = 960;
 
 /// Signaling/login event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,6 +419,14 @@ impl Peer {
         unsafe { MiniRtcAddAudioStream(self.handle, stream.as_ptr()) == 0 }
     }
 
+    /// Register an outgoing video stream before `init`.
+    pub fn add_video_stream(&self, stream: &str) -> bool {
+        let Ok(stream) = CString::new(stream) else {
+            return false;
+        };
+        unsafe { MiniRtcAddVideoStream(self.handle, stream.as_ptr()) == 0 }
+    }
+
     /// Register a data stream before `init`; `reliable` is fixed on first use.
     pub fn add_data_stream(&self, stream: &str, reliable: bool) -> bool {
         let Ok(stream) = CString::new(stream) else {
@@ -436,6 +448,49 @@ impl Peer {
                 stream.as_ptr(),
             ) == 0
         }
+    }
+
+    /// Send bytes on a stream registered with `reliable = false`.
+    pub fn send_unreliable(&self, stream: &str, data: &[u8]) -> bool {
+        let (Ok(stream), false) = (CString::new(stream), data.is_empty()) else {
+            return false;
+        };
+        unsafe {
+            MiniRtcSendDataFrame(
+                self.handle,
+                data.as_ptr().cast(),
+                data.len(),
+                stream.as_ptr(),
+            ) == 0
+        }
+    }
+
+    /// Send one packed NV12 frame; even dimensions and at least
+    /// `width * height * 3 / 2` bytes are required.
+    pub fn send_video(&self, stream: &str, data: &[u8], width: u32, height: u32) -> bool {
+        let (Ok(stream), true) = (CString::new(stream), valid_nv12(data, width, height)) else {
+            return false;
+        };
+        let mut frame: MiniRtcVideoFrame = unsafe { std::mem::zeroed() };
+        frame.data = data.as_ptr().cast();
+        frame.size = data.len();
+        frame.width = width;
+        frame.height = height;
+        unsafe { MiniRtcSendVideoFrame(self.handle, &frame, stream.as_ptr()) == 0 }
+    }
+
+    /// Send one 10 ms PCM frame (`AUDIO_FRAME_BYTES`); other sizes are rejected
+    /// before the call because the C++ wrapper only checks for non-empty input.
+    pub fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+        let (Ok(stream), true) = (CString::new(stream), pcm.len() == AUDIO_FRAME_BYTES) else {
+            return false;
+        };
+        let frame = MiniRtcAudioFrame {
+            data: pcm.as_ptr().cast(),
+            size: pcm.len(),
+            captured_timestamp: 0,
+        };
+        unsafe { MiniRtcSendAudioFrame(self.handle, &frame, stream.as_ptr()) == 0 }
     }
 
     /// Ask one remote sender for a keyframe on a negotiated display stream.
@@ -510,6 +565,17 @@ fn copy_string<const N: usize>(buffer: &mut [c_char; N], value: &str) -> Result<
         *slot = byte as c_char;
     }
     Ok(())
+}
+
+/// MiniRTC requires positive even dimensions and at least the packed NV12 size.
+fn valid_nv12(data: &[u8], width: u32, height: u32) -> bool {
+    if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
+        return false;
+    }
+    width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(3))
+        .is_some_and(|bytes| data.len() >= (bytes / 2) as usize)
 }
 
 /// Runs `body` against the callback context, swallowing panics: unwinding into
@@ -917,6 +983,16 @@ mod tests {
             )
         };
         assert_eq!(refused, -1);
+    }
+
+    #[test]
+    fn outbound_frames_are_validated_before_the_call() {
+        assert!(valid_nv12(&vec![0u8; 640 * 360 * 3 / 2], 640, 360));
+        assert!(!valid_nv12(&vec![0u8; 640 * 360 * 3 / 2], 639, 360));
+        assert!(!valid_nv12(&[0u8; 8], 640, 360));
+        assert!(!valid_nv12(&[], 0, 0));
+        // The PCM frame must be exactly the encoder's 10 ms size.
+        assert_eq!(AUDIO_FRAME_BYTES, 960);
     }
 
     #[test]
