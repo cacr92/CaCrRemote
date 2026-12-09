@@ -4,9 +4,10 @@
 //! Library callbacks only enqueue bounded events; [`ControllerSession::tick`]
 //! runs on the owner thread. Native access is behind [`Transport`], so the
 //! desktop window supplies its MiniRTC peer while tests use a recorder.
+//! Session events go to the audited `transport.log` (see [`crate::diagnostics`]).
 //!
-//! shortcut: diagnostics files from `controller_diagnostics.cpp` are not
-//! written yet; the session keeps the same state transitions without them.
+//! shortcut: MiniRTC's own log records are not forwarded yet; its logging ABI
+//! lands with the peer log hook.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +30,7 @@ use crossdesk_wire::web_clipboard;
 use serde_json::{json, Value};
 
 use crate::controller_files::ControllerFiles;
+use crate::diagnostics::DiagnosticLog;
 use crate::encoded_video::{EncodedVideoFrame, EncodedVideoTap};
 use crate::latest_frame::{DecodedFrame, FrameInput, LatestFrame};
 
@@ -335,6 +337,7 @@ pub struct ControllerSession {
     clipboard_ready: bool,
     clipboard_assembler: web_clipboard::Assembler,
     files: Option<ControllerFiles>,
+    diagnostics: Option<DiagnosticLog>,
     preview_request: u32,
     preview_ack: u32,
     control: bool,
@@ -403,6 +406,7 @@ impl ControllerSession {
             clipboard_ready: false,
             clipboard_assembler: web_clipboard::Assembler::default(),
             files: None,
+            diagnostics: None,
             preview_request: 0,
             preview_ack: 0,
             control: false,
@@ -463,6 +467,10 @@ impl ControllerSession {
         self.device = device;
         self.credential = credential;
         self.state = "registering";
+        self.diagnostics = Some(DiagnosticLog::new(std::path::Path::new(
+            &self.options.log_directory,
+        )));
+        self.log("Session registering");
         self.error.clear();
         self.remote_capabilities = Value::Object(Default::default());
         self.remote_results.clear();
@@ -570,7 +578,14 @@ impl ControllerSession {
         }
     }
 
+    fn log(&mut self, message: &str) {
+        if let Some(diagnostics) = self.diagnostics.as_mut() {
+            diagnostics.write(message);
+        }
+    }
+
     fn handle_signal(&mut self, status: SignalStatus, peer_id: &str) {
+        self.log(&format!("Signal status: {status:?}"));
         match status {
             SignalStatus::TlsCertError => return self.fail("tls_certificate_error"),
             SignalStatus::Failed => return self.fail("signaling_login_failed"),
@@ -618,6 +633,10 @@ impl ControllerSession {
     }
 
     fn handle_connection(&mut self, status: ConnectionStatus) {
+        self.log(&format!(
+            "Connection status: {status:?} (session {})",
+            self.state
+        ));
         match status {
             ConnectionStatus::Connected if !self.connected() => {
                 self.state = "connected";
@@ -798,6 +817,7 @@ impl ControllerSession {
     }
 
     fn fail(&mut self, reason: &'static str) {
+        self.log(&format!("Session failed: {reason} (stage {})", self.state));
         self.release_input();
         self.error = reason.to_string();
         self.state = "failed";
@@ -1014,6 +1034,9 @@ impl ControllerSession {
     pub fn set_control(&mut self, enabled: bool) {
         if !enabled {
             self.release_input();
+        }
+        if self.control != enabled {
+            self.log(&format!("Remote control: {enabled}"));
         }
         self.control = enabled;
     }

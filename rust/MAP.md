@@ -68,7 +68,7 @@
 | 2g | `file_transfer_core.h` | `file_transfer_core.rs` | gated | 单测 14 项 + 20 条脚本化差分 + 随机 fuzz |
 | 2h | `file_browser.h/.cpp`、`controller_files.cpp` | `file_browser.rs`、`controller_files.rs` | gated | 目录/分页/目标路径 + 控制器命令差分；线程语义由单测覆盖（ADR-009） |
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
-| 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | `crossdesk-controller::{controller_session,latest_frame,encoded_video,frame_image}` | gated | 控制器状态机（登录/加入/能力/预览/输入确认/剪贴板/文件/帧槽/编码视频）14 项单测；帧槽与截图 8 项、编码视频 7 项；诊断文件随单元 6 |
+| 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | `crossdesk-controller::{controller_session,diagnostics,latest_frame,encoded_video,frame_image}` | gated | 控制器状态机（登录/加入/能力/预览/输入确认/剪贴板/文件/帧槽/编码视频）14 项单测；帧槽与截图 9 项、编码视频 7 项、诊断白名单与轮转 2 项；MiniRTC 日志回调随单元 9 的日志 ABI |
 | 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | `crossdesk-minirtc::history_server_endpoint` | porting | 历史服务器端点已 gate（小写/尾点/嵌入端口/WebSocket 路由/IPv6 规范化/非法回退）；麦克风、直连与 ID 代理随平台单元 |
 
 ## 单元 5：`apps/mcp` 拆分

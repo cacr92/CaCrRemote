@@ -8,6 +8,7 @@ pub mod controller_files;
 pub mod controller_session;
 pub mod cursor_presentation;
 pub mod device_trust;
+pub mod diagnostics;
 pub mod encoded_video;
 pub mod file_browser;
 pub mod file_transfer_core;
