@@ -1,12 +1,14 @@
-# 线协议差分测试
+# 差分测试（线协议与控制器）
 
-`rust/crossdesk-wire` 与 C++ `libs/wire` 的行为必须逐字节一致。本目录把两个实现
-放在同一份输入上运行并比较输出：
+`rust/crossdesk-wire`、`rust/crossdesk-controller` 与对应的 C++ 源码行为必须逐字节一致。
+本目录把两个实现放在同一份输入上运行并比较输出：
 
-- `cpp/main.cpp`：C++ oracle。逐行读取 JSON 命令，调用 `libs/wire` 的真实实现，
-  每行输出一个规范化 JSON 结果。它**不是**重写的参考实现，而是直接链接 C++ 源码。
-- `src/main.rs`：Rust 孪生。调用 `crossdesk-wire`，输出必须与 oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 29 个 op 的正常值、边界值和非法值。
+- `cpp/main.cpp`：C++ oracle。逐行读取 JSON 命令，调用 `libs/wire` 与
+  `libs/controller` 的真实实现，每行输出一个规范化 JSON 结果。它**不是**重写的参考实现，
+  而是直接链接 C++ 源码。
+- `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
+  oracle 完全相同。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 37 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -23,9 +25,11 @@ rust/difftest/fuzz.py --seed 1 --count 4000
 oracle 的编译命令与仓库一致：
 
 ```sh
-clang++ -std=c++17 -O1 -I libs/wire/include -I <nlohmann> \
+clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
+  -I deps/submodules/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
-  libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp -o oracle
+  libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
+  libs/controller/src/mobile_game_layout.cpp -o oracle
 ```
 
 ## 命令
@@ -61,9 +65,21 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I <nlohmann> \
 | `stream_registered` | `id`、`count` | `out` |
 | `cursor_events` | `events[{op:observe,now,state} / {op:note_input,now} / {op:resolve,now,platform}]` | `out`（光标形状数组） |
 | `retry_events` | `events[{now,waiting}]` | `out`（bool 数组） |
+| `layout_update` | `request`（JSON 文本） | `out`（`UpdateGameLayout` 的返回串，可能为空） |
+| `relative_mouse_events` | `moves[[dx,dy]]` | `out`（每步鼠标动作 JSON 串） |
+| `video_timing` | `captured_us`、`received_us`、`submitted_us` | `out`（毫秒或 -1） |
+| `proto_privacy` | `flag`、`block_local_input` | `out` |
+| `proto_sas` | — | `out` |
+| `proto_relative_mouse` | `flag`、`dx`、`dy`、`wheel` | `out` |
+| `proto_video_settings` | `quality`、`frame_rate`、`preference`、`request_id` | `out` |
+| `proto_resolution` | `display_id`、`display_key`、`width`、`height`、`request_id` | `out` |
+| `game_input_events` | `events[{control,x,y,binding,pointer?}]` | `out`（每个发送的动作 JSON 串） |
+| `cursor_display_scale` | `width`、`height`、`rgba`(hex) | `out`（`DisplayScale` 的 float） |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。
+`cursor_display_scale` 的 `rgba` 必须正好是 `width * height * 4` 字节，与 C++ 的
+`CapturedCursorImage` 约定一致。
 
 ## 语料约定
 
@@ -88,6 +104,9 @@ Rust 的 `String`/枚举无法表示 C++ 的某些未定义或非法状态。以
    字符中间时，C++ 的 `strncpy` 产生非法 UTF-8，`dump()` 抛异常（整行变成
    `{"error":"[json.exception.type_error.316] ..."}`）；Rust 回退到字符边界并正常输出。
    `host_name`（63 字节）同理，但仅当截断点切断多字节字符时。
+6. **游戏布局的畸形 `saved`**：C++ 只捕获 `json::exception`；Rust 的 `serde_json` 同样
+   拒绝非法 JSON 与孤立代理项，两者都会回退到默认 WASD 布局，输出一致。损坏到无法
+   解析的 `saved` 在两边都回退；类型错误的 `saved`（如数字）在两边都返回空串。
 
 这些差异是 Rust 侧更严格/更安全的输入校验，不影响任何合法消息的字节输出；
 固定语料与模糊测试都只覆盖定义域内的输入。

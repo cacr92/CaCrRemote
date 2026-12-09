@@ -3,6 +3,14 @@
 version = 3
 
 [[package]]
+name = "crossdesk-controller"
+version = "0.1.0"
+dependencies = [
+ "crossdesk-wire",
+ "serde_json",
+]
+
+[[package]]
 name = "crossdesk-wire"
 version = "0.1.0"
 dependencies = [
@@ -14,6 +22,7 @@ dependencies = [
 name = "difftest"
 version = "0.1.0"
 dependencies = [
+ "crossdesk-controller",
  "crossdesk-wire",
  "serde_json",
 ]

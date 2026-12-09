@@ -410,10 +410,74 @@ pub fn to_chars(out: &mut Vec<u8>, value: f64) {
 pub fn to_json_string(value: &Value) -> String {
     let mut out = Vec::with_capacity(256);
     let mut serializer = serde_json::Serializer::with_formatter(&mut out, NlohmannFormatter);
-    value
-        .serialize(&mut serializer)
-        .expect("serializing a Value cannot fail");
-    String::from_utf8(out).expect("JSON output is UTF-8")
+    // Serializing a Value into a Vec cannot fail; the empty fallback only
+    // avoids a panic if that assumption ever breaks.
+    if value.serialize(&mut serializer).is_err() {
+        return String::new();
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Writes a `serde_json::Value` exactly as `nlohmann::json::dump(-1, ' ', true)`:
+/// compact, with every code point at U+007F or above escaped as `\uXXXX`
+/// (surrogate pairs above U+FFFF).
+pub fn to_json_string_ascii(value: &Value) -> String {
+    let mut out = Vec::with_capacity(256);
+    let mut serializer = serde_json::Serializer::with_formatter(&mut out, NlohmannAsciiFormatter);
+    if value.serialize(&mut serializer).is_err() {
+        return String::new();
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// nlohmann's serializer with `ensure_ascii = true`. Escapes for controls,
+/// quotes and backslashes match the default formatter; only raw non-ASCII
+/// fragments need rewriting.
+struct NlohmannAsciiFormatter;
+
+impl serde_json::ser::Formatter for NlohmannAsciiFormatter {
+    fn write_f32<W>(&mut self, writer: &mut W, value: f32) -> io::Result<()>
+    where
+        W: ?Sized + io::Write,
+    {
+        self.write_f64(writer, f64::from(value))
+    }
+
+    fn write_f64<W>(&mut self, writer: &mut W, value: f64) -> io::Result<()>
+    where
+        W: ?Sized + io::Write,
+    {
+        let mut out = Vec::with_capacity(32);
+        to_chars(&mut out, value);
+        writer.write_all(&out)
+    }
+
+    fn write_string_fragment<W>(&mut self, writer: &mut W, fragment: &str) -> io::Result<()>
+    where
+        W: ?Sized + io::Write,
+    {
+        let mut start = 0;
+        for (index, character) in fragment.char_indices() {
+            let codepoint = character as u32;
+            if codepoint < 0x7F {
+                continue;
+            }
+            writer.write_all(&fragment.as_bytes()[start..index])?;
+            if codepoint <= 0xFFFF {
+                write!(writer, "\\u{codepoint:04x}")?;
+            } else {
+                // nlohmann 3.11 encodes the high surrogate as 0xD7C0 + (cp >> 10).
+                write!(
+                    writer,
+                    "\\u{:04x}\\u{:04x}",
+                    0xD7C0 + (codepoint >> 10),
+                    0xDC00 + (codepoint & 0x3FF)
+                )?;
+            }
+            start = index + character.len_utf8();
+        }
+        writer.write_all(&fragment.as_bytes()[start..])
+    }
 }
 
 /// Float formatting only; every other token matches serde_json's compact form,
@@ -485,5 +549,20 @@ mod tests {
             r#""\u0001\b\t\n\f\r""#
         );
         assert_eq!(dump(json!("中文")), "\"中文\"");
+    }
+
+    #[test]
+    fn ascii_dump_escapes_non_ascii() {
+        let ascii = to_json_string_ascii;
+        assert_eq!(ascii(&json!("中文")), "\"\\u4e2d\\u6587\"");
+        assert_eq!(ascii(&json!("a中b")), "\"a\\u4e2db\"");
+        assert_eq!(ascii(&json!("\u{7f}")), r#""\u007f""#);
+        assert_eq!(ascii(&json!("\u{1}")), r#""\u0001""#);
+        assert_eq!(ascii(&json!("😀")), "\"\\ud83d\\ude00\"");
+        assert_eq!(ascii(&json!("a\"b\\c")), r#""a\"b\\c""#);
+        assert_eq!(
+            ascii(&json!({"a": "中", "b": [1.5, true]})),
+            "{\"a\":\"\\u4e2d\",\"b\":[1.5,true]}"
+        );
     }
 }

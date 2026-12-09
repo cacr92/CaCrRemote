@@ -9,7 +9,13 @@
 #include <display_stream_id.h>
 #include <file_transfer_format.h>
 #include <first_frame_retry.h>
+#include <mobile_controller_protocol.h>
+#include <mobile_cursor_presentation.h>
+#include <mobile_game_input.h>
+#include <mobile_game_layout.h>
+#include <mobile_video_timing.h>
 #include <preview_subscription.h>
+#include <relative_mouse_motion.h>
 #include <remote_action.h>
 #include <remote_cursor_presentation.h>
 #include <web_clipboard_protocol.h>
@@ -596,6 +602,68 @@ json Handle(const json& command) {
                        std::chrono::milliseconds(event.value("now", uint64_t{0}));
       out["out"].push_back(retry.Due(event.value("waiting", false), now));
     }
+  } else if (op == "layout_update") {
+    out["out"] = crossdesk::mobile_controller::UpdateGameLayout(
+        command.value("request", std::string{}));
+  } else if (op == "relative_mouse_events") {
+    crossdesk::RelativeMouseMotion motion;
+    out["out"] = json::array();
+    for (const auto& move : command.value("moves", json::array())) {
+      crossdesk::RemoteAction action{};
+      action.type = crossdesk::ControlType::mouse;
+      action.m = motion.Move(ReadFloat(move.at(0)), ReadFloat(move.at(1)));
+      out["out"].push_back(action.to_json());
+    }
+  } else if (op == "video_timing") {
+    out["out"] = crossdesk::mobile_controller::VideoLatencyMilliseconds(
+        command.value("captured_us", uint64_t{0}),
+        command.value("received_us", uint64_t{0}),
+        command.value("submitted_us", int64_t{0}));
+  } else if (op == "proto_privacy") {
+    out["out"] = crossdesk::mobile_controller::PrivacyMessage(
+        command.value("flag", 0), command.value("block_local_input", false));
+  } else if (op == "proto_sas") {
+    out["out"] = crossdesk::mobile_controller::SecureAttentionMessage();
+  } else if (op == "proto_relative_mouse") {
+    out["out"] = crossdesk::mobile_controller::RelativeMouseMessage(
+        command.value("flag", 0), ReadFloat(command.value("dx", json(0.0f))),
+        ReadFloat(command.value("dy", json(0.0f))), command.value("wheel", 0));
+  } else if (op == "proto_video_settings") {
+    out["out"] = crossdesk::mobile_controller::VideoSettingsMessage(
+        command.value("quality", 0), command.value("frame_rate", 30),
+        command.value("preference", 0), command.value("request_id", uint32_t{0}));
+  } else if (op == "proto_resolution") {
+    out["out"] = crossdesk::mobile_controller::DisplayResolutionMessage(
+        command.value("display_id", 0), command.value("display_key", std::string{}),
+        command.value("width", 0), command.value("height", 0),
+        command.value("request_id", uint32_t{0}));
+  } else if (op == "game_input_events") {
+    crossdesk::mobile_controller::GameInput input;
+    out["out"] = json::array();
+    for (const auto& event : command["events"]) {
+      crossdesk::mobile_controller::GamePointer pointer;
+      if (event.contains("pointer")) {
+        const auto& value = event["pointer"];
+        pointer.relative = value.value("relative", false);
+        pointer.x = ReadFloat(value.contains("x") ? value["x"] : json(0.5f), 0.5f);
+        pointer.y = ReadFloat(value.contains("y") ? value["y"] : json(0.5f), 0.5f);
+      }
+      input.Update(
+          static_cast<crossdesk::mobile_controller::GameControl>(event.value("control", 0)),
+          ReadFloat(event.contains("x") ? event["x"] : json(0.0f)),
+          ReadFloat(event.contains("y") ? event["y"] : json(0.0f)),
+          event.value("binding", 0), pointer,
+          [&](const crossdesk::RemoteAction& action) {
+            out["out"].push_back(action.to_json());
+          });
+    }
+  } else if (op == "cursor_display_scale") {
+    crossdesk::CapturedCursorImage image;
+    image.width = command.value("width", 0u);
+    image.height = command.value("height", 0u);
+    const std::string rgba = FromHex(command.value("rgba", std::string{}));
+    image.rgba.assign(rgba.begin(), rgba.end());
+    out["out"] = crossdesk::mobile_controller::MobileCursorPresentation::DisplayScale(image);
   } else {
     out["error"] = "unknown op";
   }

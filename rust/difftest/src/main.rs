@@ -7,6 +7,15 @@
 use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 
+use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
+use crossdesk_controller::game_input::{GameInput, GamePointer};
+use crossdesk_controller::game_layout::update_game_layout;
+use crossdesk_controller::protocol::{
+    display_resolution_message, privacy_message, relative_mouse_message, secure_attention_message,
+    video_settings_message,
+};
+use crossdesk_controller::relative_mouse::RelativeMouseMotion;
+use crossdesk_controller::video_timing::video_latency_milliseconds;
 use crossdesk_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
     extract_numeric_part, is_newer_date, is_newer_version_with_metadata, is_valid_app_version,
@@ -870,6 +879,133 @@ fn handle(command: &Value) -> Value {
                 }
             }
             json!({ "out": out })
+        }
+        "layout_update" => {
+            json!({ "out": update_game_layout(&value_string(command, "request")) })
+        }
+        "relative_mouse_events" => {
+            let mut motion = RelativeMouseMotion::new();
+            let mut out = Vec::new();
+            if let Some(moves) = command.get("moves").and_then(Value::as_array) {
+                for pair in moves {
+                    let values = pair.as_array();
+                    let dx = values
+                        .and_then(|values| values.first())
+                        .map(|value| read_float(value, 0.0))
+                        .unwrap_or(0.0);
+                    let dy = values
+                        .and_then(|values| values.get(1))
+                        .map(|value| read_float(value, 0.0))
+                        .unwrap_or(0.0);
+                    out.push(
+                        RemoteAction {
+                            payload: Payload::Mouse(motion.move_by(dx, dy)),
+                            ..RemoteAction::default()
+                        }
+                        .to_json(),
+                    );
+                }
+            }
+            json!({ "out": out })
+        }
+        "video_timing" => json!({
+            "out": video_latency_milliseconds(
+                value_u64(command, "captured_us", 0),
+                value_u64(command, "received_us", 0),
+                value_i64(command, "submitted_us", 0),
+            )
+        }),
+        "proto_privacy" => json!({
+            "out": privacy_message(
+                value_i64(command, "flag", 0) as i32,
+                value_bool(command, "block_local_input", false),
+            )
+        }),
+        "proto_sas" => json!({ "out": secure_attention_message() }),
+        "proto_relative_mouse" => {
+            let dx = command
+                .get("dx")
+                .map(|value| read_float(value, 0.0))
+                .unwrap_or(0.0);
+            let dy = command
+                .get("dy")
+                .map(|value| read_float(value, 0.0))
+                .unwrap_or(0.0);
+            json!({
+                "out": relative_mouse_message(
+                    value_i64(command, "flag", 0) as i32,
+                    dx,
+                    dy,
+                    value_i64(command, "wheel", 0) as i32,
+                )
+            })
+        }
+        "proto_video_settings" => json!({
+            "out": video_settings_message(
+                value_i64(command, "quality", 0) as i32,
+                value_i64(command, "frame_rate", 30) as i32,
+                value_i64(command, "preference", 0) as i32,
+                value_u64(command, "request_id", 0) as u32,
+            )
+        }),
+        "proto_resolution" => json!({
+            "out": display_resolution_message(
+                value_i64(command, "display_id", 0) as i32,
+                &value_string(command, "display_key"),
+                value_i64(command, "width", 0) as i32,
+                value_i64(command, "height", 0) as i32,
+                value_u64(command, "request_id", 0) as u32,
+            )
+        }),
+        "game_input_events" => {
+            let mut input = GameInput::new();
+            let mut out = Vec::new();
+            if let Some(events) = command.get("events").and_then(Value::as_array) {
+                for event in events {
+                    let pointer = match event.get("pointer") {
+                        Some(value) => GamePointer {
+                            relative: value_bool(value, "relative", false),
+                            x: value
+                                .get("x")
+                                .map(|value| read_float(value, 0.5))
+                                .unwrap_or(0.5),
+                            y: value
+                                .get("y")
+                                .map(|value| read_float(value, 0.5))
+                                .unwrap_or(0.5),
+                        },
+                        None => GamePointer::default(),
+                    };
+                    let x = event
+                        .get("x")
+                        .map(|value| read_float(value, 0.0))
+                        .unwrap_or(0.0);
+                    let y = event
+                        .get("y")
+                        .map(|value| read_float(value, 0.0))
+                        .unwrap_or(0.0);
+                    input.update(
+                        value_i64(event, "control", 0) as i32,
+                        x,
+                        y,
+                        value_i64(event, "binding", 0) as i32,
+                        pointer,
+                        &mut |action| out.push(action.to_json()),
+                    );
+                }
+            }
+            json!({ "out": out })
+        }
+        "cursor_display_scale" => {
+            let image = CapturedCursorImage {
+                width: value_u64(command, "width", 0) as u32,
+                height: value_u64(command, "height", 0) as u32,
+                hotspot_x: 0,
+                hotspot_y: 0,
+                scale_factor: 1.0,
+                rgba: from_hex(&value_string(command, "rgba")),
+            };
+            json!({ "out": f64::from(MobileCursorPresentation::display_scale(&image)) })
         }
         _ => json!({ "error": "unknown op" }),
     }

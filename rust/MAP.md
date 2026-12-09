@@ -24,7 +24,7 @@
 | # | 单元 | 目标 | 状态 | 验证 |
 | ---: | --- | --- | --- | --- |
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
-| 2 | `libs/controller` | `rust/crossdesk-controller` | todo | 待 1 完成 |
+| 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2f 已 gate；2g–2k 待迁移 |
 | 3 | `libs/terminal` | `rust/crossdesk-terminal` | todo | 待 1 完成 |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
@@ -51,6 +51,25 @@
 | 1i | `display_resolution_preferences.h` | `resolution_prefs.rs` | JSON 差分 |
 | 1j | `app_version.h` + `.cpp` | `app_version.rs` | 版本比较差分（用例最多） |
 | 1k | `remote_action.h` + `.cpp` | `remote_action.rs` | JSON 往返差分（最大） |
+
+## 单元 2：`libs/controller` 拆分
+
+`libs/controller` 一半是可移植逻辑，另一半是文件系统、MiniRTC 与平台代码。按可独立
+验证的子单元推进；纯逻辑用差分测试，平台/文件系统部分随后续单元落地。
+
+| 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| 2a | `mobile_game_layout.h/.cpp` | `game_layout.rs` | gated | JSON 差分：103 条语料 + 随机 fuzz |
+| 2b | `relative_mouse_motion.h` | `relative_mouse.rs` | gated | 差分：动作序列逐字节一致 |
+| 2c | `mobile_video_timing.h` | `video_timing.rs` | gated | 差分：边界时间戳 |
+| 2d | `mobile_controller_protocol.h` | `protocol.rs` | gated | 差分：5 个消息构造器（`NetworkReport` 待单元 9） |
+| 2e | `mobile_cursor_presentation.h` | `cursor_presentation.rs` | gated | 单测 + `DisplayScale` 差分（PNG 解码待单元 8） |
+| 2f | `mobile_game_input.h` | `game_input.rs` | gated | 差分：事件序列的输出动作逐字节一致 |
+| 2g | `file_transfer_core.h` | 待定 | todo | 文件系统状态机，需要文件系统差分 harness |
+| 2h | `file_browser.h/.cpp`、`controller_files.cpp` | 待定 | todo | 文件系统 + JSON |
+| 2i | `mobile_device_trust.cpp` | 待定 | todo | Ed25519/SHA-256，依赖决策见 DECISIONS |
+| 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | 待定 | todo | MiniRTC/平台，随单元 6/8/9 |
+| 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | 待定 | todo | MiniRTC/LAN，随单元 9 |
 
 ## 开放问题
 

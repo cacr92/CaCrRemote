@@ -8,5 +8,6 @@ license = "GPL-3.0-only"
 description = "Differential harness: the C++ wire oracle against the Rust port"
 
 [dependencies]
+crossdesk-controller = { path = "../crossdesk-controller" }
 crossdesk-wire = { path = "../crossdesk-wire" }
 serde_json = "1.0"

@@ -27,12 +27,16 @@ oracle="$build/oracle"
 if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/remote_action.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/app_version.cpp" -nt "$oracle" ] ||
-  [ "$repo/libs/wire/src/file_transfer.cpp" -nt "$oracle" ]; then
-  "$cxx" -std=c++17 -O1 -I "$repo/libs/wire/include" -I "$deps" \
+  [ "$repo/libs/wire/src/file_transfer.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/controller/src/mobile_game_layout.cpp" -nt "$oracle" ]; then
+  "$cxx" -std=c++17 -O1 -I "$repo/libs/wire/include" \
+    -I "$repo/libs/controller/include" -I "$repo/deps/submodules/minirtc/src/api" \
+    -I "$deps" \
     "$here/cpp/main.cpp" \
     "$repo/libs/wire/src/remote_action.cpp" \
     "$repo/libs/wire/src/app_version.cpp" \
     "$repo/libs/wire/src/file_transfer.cpp" \
+    "$repo/libs/controller/src/mobile_game_layout.cpp" \
     -o "$oracle"
 fi
 

@@ -298,6 +298,107 @@ def rnd_version_info(rng):
     return info
 
 
+KEYS = ([32, 16, 17, 18, 9, 13, 27, 37, 38, 39, 40] + list(range(65, 91))
+        + list(range(48, 58)) + list(range(112, 136)) + list(range(96, 106))
+        + [106, 107, 109, 110, 111, 8, 20, 45, 46, 36, 35, 33, 34,
+           192, 189, 187, 219, 221, 220, 186, 222, 188, 190, 191])
+BUTTON_KEYS = KEYS + [-1, -2, -3]
+
+
+def rnd_placement(rng):
+    if maybe(rng, 0.35):
+        placement = [-1, -1]
+    else:
+        placement = [rng.choice([0, 1, 500, 999, 1000]), rng.choice([0, 1, 500, 999, 1000])]
+    if maybe(rng, 0.5):
+        placement.append(rng.choice([50, 75, 100, 150, 200, 300]))
+    return placement
+
+
+def rnd_profile(rng):
+    return {
+        "name": rng.choice(["WASD", "P1", "中文", "玩家", "😀", rnd_text(rng, 20), "n" * rng.randrange(1, 70)]),
+        "dirs": rng.choice([[87, 65, 83, 68], [rng.choice(KEYS) for _ in range(4)],
+                            [65, 66], [65, 66, 67, 68, 69]]),
+        "stick": rnd_placement(rng),
+        "buttons": [[rng.choice(BUTTON_KEYS), *rnd_placement(rng)]
+                    for _ in range(rng.randrange(14))],
+    }
+
+
+def rnd_library(rng):
+    count = rng.choice([0, 1, 1, 2, 3, 12, 13])
+    profiles = [rnd_profile(rng) for _ in range(count)]
+    active = rng.choice([0, 0, 1, count, count - 1, -1])
+    return {"active": active, "profiles": profiles}
+
+
+def rnd_layout_request(rng):
+    request = {}
+    if maybe(rng, 0.7):
+        request["w"] = rng.choice([0, 1, 1.5, 320, 360, 640, 999, 4096, 5000, -10])
+    if maybe(rng, 0.7):
+        request["h"] = rng.choice([0, 1, 1.5, 240, 360, 640, 999, 4096, 5000, -10])
+    if maybe(rng, 0.5):
+        library = rnd_library(rng)
+        request["saved"] = dumps(library)
+    elif maybe(rng, 0.2):
+        request["saved"] = rng.choice(["", "{}", "[]", "not json", "null", "{\"active\":0}"])
+    if maybe(rng, 0.2):
+        request["first"] = rng.choice(KEYS + [0, 7, 1000])
+    if maybe(rng, 0.2):
+        request["second"] = rng.choice(KEYS + [0, 7, 1000])
+    op = rng.choice([None, None, "select", "copy", "rename", "deleteProfile",
+                     "direction", "add", "bind", "remove", "move", "resize"])
+    if op is not None:
+        request["op"] = op
+        request["id"] = rng.choice([-1, 0, 1, 2, 3, 4, 5, 14, 15, 20])
+        if op in ("direction", "add", "bind") or maybe(rng, 0.5):
+            request["key"] = rng.choice(BUTTON_KEYS + [7, 0, 1000])
+        if op in ("copy", "rename"):
+            request["name"] = rng.choice(["", "P1", "WASD", "Two", "中文", "😀", "n" * 64, "n" * 65])
+        if op == "move":
+            request["x"] = rng.choice([-1000.0, 0.0, 123.456, 640.0, 1e6])
+            request["y"] = rng.choice([-1000.0, 0.0, 56.7, 360.0, 1e6])
+        if op == "resize":
+            request["size"] = rng.choice([0, 49, 50, 100, 150, 300, 301])
+    return request
+
+
+def rnd_game_events(rng):
+    events = []
+    for _ in range(rng.randrange(10)):
+        event = {
+            "control": rng.choice([0, 1, 2, 3, 4, 5, 6, rng.randrange(3, 15)]),
+            "x": rng.choice([0, 0.1, -0.1, 0.5, -0.5, 1.0, -1.0,
+                             round(rng.uniform(-1.5, 1.5), 3), "nan", "inf"]),
+            "y": rng.choice([0, 0.1, -0.1, 0.5, -0.5, 1.0, -1.0,
+                             round(rng.uniform(-1.5, 1.5), 3), "nan", "-inf"]),
+            "binding": rng.choice([0, 65, 87, -1, -2, -3, 255, 256, -4,
+                                   int.from_bytes(b"WASD", "little"),
+                                   int.from_bytes(b"WWWW", "little"),
+                                   rng.randrange(-5, 300)]),
+        }
+        if maybe(rng, 0.4):
+            event["pointer"] = {
+                "relative": maybe(rng),
+                "x": rng.choice([0.0, 0.5, 1.0]),
+                "y": rng.choice([0.0, 0.5, 1.0]),
+            }
+        events.append(event)
+    return {"op": "game_input_events", "events": events}
+
+
+def rnd_display_scale(rng):
+    width = rng.randrange(0, 41)
+    height = rng.randrange(0, 41)
+    rgba = bytearray(width * height * 4)
+    for index in range(width * height):
+        if maybe(rng, 0.3):
+            rgba[index * 4 + 3] = rng.randrange(1, 256)
+    return {"op": "cursor_display_scale", "width": width, "height": height, "rgba": rgba.hex()}
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -305,8 +406,43 @@ def rnd_command(rng):
          "file_encode_chunk", "file_decode_chunk", "file_cancel", "file_ack_encode",
          "file_ack_decode", "preview_parse", "preview_to_json", "prefs_parse",
          "webclip_valid", "webclip_send", "webclip_receive", "stream_resolve",
-         "stream_registered", "cursor_events", "retry_events", "ra_relative_mouse"]
+         "stream_registered", "cursor_events", "retry_events", "ra_relative_mouse",
+         "layout_update", "layout_update", "layout_update",
+         "relative_mouse_events", "relative_mouse_events", "video_timing",
+         "proto_privacy", "proto_sas", "proto_relative_mouse",
+         "proto_video_settings", "proto_resolution", "game_input_events",
+         "game_input_events", "game_input_events", "cursor_display_scale"]
     )
+    if op == "relative_mouse_events":
+        return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
+                                    for _ in range(rng.randrange(8))]}
+    if op == "video_timing":
+        return {"op": op, "captured_us": rng.randrange(0, 10_000_000),
+                "received_us": rng.randrange(0, 10_000_000),
+                "submitted_us": rng.randrange(-1_000, 10_000_000)}
+    if op == "proto_privacy":
+        return {"op": op, "flag": rng.choice([-1, 0, 1, 2, 3, 4, rng.randrange(-10, 10)]),
+                "block_local_input": maybe(rng)}
+    if op == "proto_sas":
+        return {"op": op}
+    if op == "proto_relative_mouse":
+        return {"op": op, "flag": rng.choice([-1, 0, 1, 7, 8, 9, rng.randrange(-2, 10)]),
+                "dx": rnd_float(rng), "dy": rnd_float(rng), "wheel": rng.randrange(-240, 241)}
+    if op == "proto_video_settings":
+        return {"op": op, "quality": rng.randrange(-1, 4), "frame_rate": rng.choice(FRAME_RATES),
+                "preference": rng.randrange(0, 4), "request_id": rng.randrange(1 << 32)}
+    if op == "proto_resolution":
+        return {"op": op, "display_id": rng.randrange(-1, 32),
+                "display_key": rng.choice(["", "built-in", "ext", rnd_text(rng, 8)]),
+                "width": rng.choice([0, 1, 1920, 2560, 32768, -1]),
+                "height": rng.choice([0, 1, 1080, 1600, 32768, -1]),
+                "request_id": rng.randrange(1 << 32)}
+    if op == "game_input_events":
+        return rnd_game_events(rng)
+    if op == "cursor_display_scale":
+        return rnd_display_scale(rng)
+    if op == "layout_update":
+        return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":
         return {"op": op, "spec": rnd_encode_spec(rng)}
     if op == "ra_make_host":
