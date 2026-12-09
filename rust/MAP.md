@@ -142,6 +142,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6w | `gui/runtime/net_traffic_stats_cache.h` | `net_traffic_stats.rs` | gated | 单测 5 项（完整快照、远端编解码分离、3 秒报告过期、RTT 平滑/不可用值/重置、重置清空端点与编码器） |
 | 6x | `common/shared_cursor_state.*` | `shared_cursor_state.rs` | gated | 单测 1 项（发布/隐藏/未知原因/清除后代数递增、位图共享、清除后不可用、重新发布） |
 | 6y | `gui/features/input/remote_input_dispatcher.*`（输入串行化、合并、溢出清理、重试退避） | `remote_input.rs` | gated | 单测 7 项（顺序注入、重复/绝对移动合并、128 上限溢出清理、断开释放与显示复位、失败退避+阻塞、按键抬起定向释放、拒绝非法动作） |
+| 6z | `gui/runtime/peer_data_callbacks.cpp`（被控端数据回调：流白名单、隐私/视频设置暂存、显示切换、按显示帧率推流） | `host_session.rs` | gated | 单测 4 项（控制流才接受输入、隐私/设置/显示请求、按显示节流与暂停采集、断开释放且不再推流）；真实 MiniRTC 接线随 8/9 |
 
 ## 单元 4：`apps/cli` 拆分
 
