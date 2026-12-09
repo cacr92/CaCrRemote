@@ -13,6 +13,8 @@ pub mod macos_capture;
 pub mod macos_input;
 #[cfg(target_os = "macos")]
 pub mod macos_paths;
+#[cfg(target_os = "macos")]
+pub mod macos_privacy_capture;
 pub mod macos_resolution;
 #[cfg(target_os = "macos")]
 pub mod macos_sck;
