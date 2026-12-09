@@ -20,6 +20,7 @@ use crossdesk_controller::protocol::{
 };
 use crossdesk_controller::relative_mouse::RelativeMouseMotion;
 use crossdesk_controller::video_timing::video_latency_milliseconds;
+use crossdesk_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
 use crossdesk_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
     extract_numeric_part, is_newer_date, is_newer_version_with_metadata, is_valid_app_version,
@@ -1316,6 +1317,47 @@ fn handle(command: &Value) -> Value {
                     "status": state.status as i32,
                 },
                 "files": files,
+            })
+        }
+        "term_status" => {
+            let bar = StatusBar {
+                progress: from_hex(&value_string(command, "progress")),
+                compact_progress: from_hex(&value_string(command, "compact_progress")),
+                error: from_hex(&value_string(command, "error")),
+                view: from_hex(&value_string(command, "view")),
+                network: from_hex(&value_string(command, "network")),
+                fps: from_hex(&value_string(command, "fps")),
+                control: value_bool(command, "control", false),
+                command_mode: value_bool(command, "command_mode", false),
+            };
+            let lines: Vec<Value> = status_lines(&bar, value_i64(command, "columns", 80) as i32)
+                .into_iter()
+                .map(|line| json!(to_hex(&line)))
+                .collect();
+            json!({ "lines": lines })
+        }
+        "term_metrics" => {
+            let mut metrics = TerminalMetrics::default();
+            if let Some(events) = command.get("events").and_then(Value::as_array) {
+                for event in events {
+                    match value_string(event, "do").as_str() {
+                        "begin" => metrics.begin_query(),
+                        "report" => metrics.report(&from_hex(&value_string(event, "hex"))),
+                        _ => {}
+                    }
+                }
+            }
+            let mut viewport = Viewport {
+                columns: value_i64(command, "columns", 80) as i32,
+                rows: value_i64(command, "rows", 23) as i32,
+                ..Viewport::default()
+            };
+            metrics.apply(&mut viewport);
+            json!({
+                "known": metrics.known(),
+                "cell_aspect": viewport.cell_aspect,
+                "pixel_width": viewport.pixel_width,
+                "pixel_height": viewport.pixel_height,
             })
         }
         _ => json!({ "error": "unknown op" }),

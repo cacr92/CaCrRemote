@@ -25,7 +25,7 @@
 | ---: | --- | --- | --- | --- |
 | 1 | `libs/wire` | `rust/crossdesk-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
 | 2 | `libs/controller` | `rust/crossdesk-controller` | porting | 2a–2g、2i 已 gate；2h、2j、2k 待迁移 |
-| 3 | `libs/terminal` | `rust/crossdesk-terminal` | todo | 待 1 完成 |
+| 3 | `libs/terminal` | `rust/crossdesk-terminal` | porting | 3a、3b 已 gate；3c–3f 待迁移 |
 | 4 | `apps/cli` | `rust/crossdesk-cli` | todo | 待 1、2 完成 |
 | 5 | `apps/mcp` | `rust/crossdesk-mcp` | todo | 待 1 完成 |
 | 6 | desktop 业务层（runtime/features） | `rust/crossdesk-core` | todo | 待 2 完成 |
@@ -70,6 +70,21 @@
 | 2i | `mobile_device_trust.cpp` | `crossdesk-controller::device_trust` | gated | Ed25519/SHA-256 与 OpenSSL 逐字节一致（ADR-005） |
 | 2j | `controller_session.*`、`latest_frame`、`encoded_video`、`frame_image`、音频、诊断 | 待定 | todo | MiniRTC/平台，随单元 6/8/9 |
 | 2k | `mobile_microphone`、`mobile_direct_connection`、`mobile_id_proxy`、`history_server_endpoint` | 待定 | todo | MiniRTC/LAN，随单元 9 |
+
+## 单元 3：`libs/terminal` 拆分
+
+终端渲染器只依赖帧数据与视口参数，输出是可逐字节比较的 ANSI 字节串。先迁移不依赖
+`ControllerSession` 的部分，输入层随单元 2j 落地。
+
+| 子单元 | 源文件 | Rust 模块 | 状态 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| 3a | `terminal_status.cpp` | `status.rs` | gated | 差分：柱状状态栏 3 行 × 25 种宽度 |
+| 3b | `terminal_metrics.cpp` | `metrics.rs` | gated | 差分：查询周期与非法回复 |
+| 3c | `terminal_renderer.cpp`（Fit/Layout/Convert/Lines/Difference/MapPointer） | 待定 | todo | 帧布局与 ANSI 输出差分 |
+| 3d | `sixel_renderer.cpp` | 待定 | todo | 六像素编码差分 |
+| 3e | `terminal_renderer.cpp`（Kitty、zlib） | 待定 | todo | zlib 输出需链接系统 zlib 才逐字节一致 |
+| 3f | `input.cpp` | 待定 | todo | 依赖 `ControllerSession`（单元 2j） |
+
 
 ## 开放问题
 

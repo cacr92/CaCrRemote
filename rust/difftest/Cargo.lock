@@ -50,6 +50,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossdesk-terminal"
+version = "0.1.0"
+
+[[package]]
 name = "crossdesk-wire"
 version = "0.1.0"
 dependencies = [
@@ -109,6 +113,7 @@ name = "difftest"
 version = "0.1.0"
 dependencies = [
  "crossdesk-controller",
+ "crossdesk-terminal",
  "crossdesk-wire",
  "serde_json",
 ]

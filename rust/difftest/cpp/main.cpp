@@ -19,6 +19,7 @@
 #include <preview_subscription.h>
 #include <relative_mouse_motion.h>
 #include <remote_action.h>
+#include <terminal_renderer.h>
 #include <remote_cursor_presentation.h>
 #include <web_clipboard_protocol.h>
 
@@ -895,6 +896,42 @@ json Handle(const json& command) {
     });
     out["files"] = files;
     fs::remove_all(root, ec);
+  } else if (op == "term_status") {
+    crossdesk::terminal::StatusBar bar;
+    auto field = [&](const char* key) {
+      return FromHex(command.value(key, std::string{}));
+    };
+    bar.progress = field("progress");
+    bar.compact_progress = field("compact_progress");
+    bar.error = field("error");
+    bar.view = field("view");
+    bar.network = field("network");
+    bar.fps = field("fps");
+    bar.control = command.value("control", false);
+    bar.command_mode = command.value("command_mode", false);
+    out["lines"] = json::array();
+    for (const auto& line : crossdesk::terminal::StatusLines(
+             bar, command.value("columns", 80)))
+      out["lines"].push_back(ToHex(line.data(), line.size()));
+  } else if (op == "term_metrics") {
+    crossdesk::terminal::TerminalMetrics metrics;
+    for (const auto& event : command.value("events", json::array())) {
+      const std::string what = event.value("do", std::string{});
+      if (what == "begin") {
+        metrics.BeginQuery();
+      } else if (what == "report") {
+        const std::string bytes = FromHex(event.value("hex", std::string{}));
+        metrics.Report(bytes);
+      }
+    }
+    crossdesk::terminal::Viewport viewport;
+    viewport.columns = command.value("columns", 80);
+    viewport.rows = command.value("rows", 23);
+    metrics.Apply(viewport);
+    out["known"] = metrics.Known();
+    out["cell_aspect"] = viewport.cell_aspect;
+    out["pixel_width"] = viewport.pixel_width;
+    out["pixel_height"] = viewport.pixel_height;
   } else {
     out["error"] = "unknown op";
   }

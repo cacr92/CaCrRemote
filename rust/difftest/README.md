@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 39 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 41 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -26,12 +26,13 @@ rust/difftest/fuzz.py --seed 1 --count 4000
 oracle 的编译命令与仓库一致：
 
 ```sh
-clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
+clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include -I libs/terminal/include \
   -I deps/submodules/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
   libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
   libs/controller/src/mobile_game_layout.cpp \
   libs/controller/src/mobile_device_trust.cpp \
+  libs/terminal/src/terminal_metrics.cpp libs/terminal/src/terminal_status.cpp \
   $(pkg-config --cflags --libs openssl) -o oracle
 ```
 
@@ -80,6 +81,8 @@ clang++ -std=c++17 -O1 -I libs/wire/include -I libs/controller/include \
 | `cursor_display_scale` | `width`、`height`、`rgba`(hex) | `out`（`DisplayScale` 的 float） |
 | `device_trust` | `seed`、`device_id`、`name`、`challenges[]`、`checks[]`、`host`?、`secret`? | `ok`、`fingerprint`、`pairing`、`advertise`、`responses[]`、`challenges[]`、`secret_cleared`、`generated_ok` |
 | `ft_session` | `files{}`(hex)、`steps[]{do,...}`、`list[]`、`remove_source`?、`receive_subdirectory`?、`max_incoming`? | `steps[]{do,ret,state?}`、`packets[]{stream,hex}`、`events[]`、`receives[]`、`state`、`files[]{path,content}` |
+| `term_status` | `progress`、`compact_progress`、`error`、`view`、`network`、`fps`（hex）、`control`、`command_mode`、`columns` | `lines[]`（hex） |
+| `term_metrics` | `events[]{do:begin/report,hex}`、`columns`、`rows` | `known`、`cell_aspect`、`pixel_width`、`pixel_height` |
 
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。

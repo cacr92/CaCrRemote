@@ -515,6 +515,47 @@ def rnd_ft_session(rng):
     return command
 
 
+
+def rnd_term_status(rng):
+    def text(limit=40):
+        if maybe(rng, 0.3):
+            return bytes(rng.randrange(256) for _ in range(rng.randrange(limit)))
+        return rng.choice(["", "Connected", "60 fps", "中文", "x" * rng.randrange(200)]).encode()
+
+    bar = {key: text().hex() for key in
+           ["progress", "compact_progress", "error", "view", "network", "fps"]}
+    bar["op"] = "term_status"
+    bar["columns"] = rng.choice([1, 2, 10, 12, 20, 40, 62, 63, 80, 89, 99, 120, 240,
+                                 300, -5, rng.randrange(-10, 260)])
+    bar["control"] = maybe(rng)
+    bar["command_mode"] = maybe(rng)
+    return bar
+
+
+def rnd_term_metrics(rng):
+    events = []
+    for _ in range(rng.randrange(8)):
+        if maybe(rng, 0.3):
+            events.append({"do": "begin"})
+        elif maybe(rng, 0.9):
+            if maybe(rng, 0.5):
+                body = "%d;%d;%d" % (rng.choice([4, 6, 8, 7]),
+                                     rng.randrange(-2, 1100),
+                                     rng.randrange(-2, 1100))
+            else:
+                body = rng.choice(["6;18", "6;18;9u", "6;18;9;", "6;0;9",
+                                   "6;1025;10", "6;10;2"])
+            events.append({"do": "report",
+                           "hex": (chr(27) + "[" + body + "t").encode().hex()})
+        else:
+            events.append({"do": "report",
+                           "hex": bytes(rng.randrange(256)
+                                        for _ in range(rng.randrange(12))).hex()})
+    return {"op": "term_metrics", "events": events,
+            "columns": rng.choice([0, 1, 10, 80, 300, -3, rng.randrange(-5, 100)]),
+            "rows": rng.choice([0, 1, 23, 200, -1, rng.randrange(-5, 100)])}
+
+
 def rnd_command(rng):
     op = rng.choice(
         ["ra_encode"] * 4 + ["ra_make_host", "ver_parse", "ver_valid", "ver_newer",
@@ -529,7 +570,8 @@ def rnd_command(rng):
          "proto_video_settings", "proto_resolution", "game_input_events",
          "game_input_events", "game_input_events", "cursor_display_scale",
          "device_trust", "device_trust",
-         "ft_session", "ft_session", "ft_session"]
+         "ft_session", "ft_session", "ft_session",
+         "term_status", "term_status", "term_metrics", "term_metrics"]
     )
     if op == "relative_mouse_events":
         return {"op": op, "moves": [[rnd_float(rng), rnd_float(rng)]
@@ -563,6 +605,10 @@ def rnd_command(rng):
         return rnd_device_trust(rng)
     if op == "ft_session":
         return rnd_ft_session(rng)
+    if op == "term_status":
+        return rnd_term_status(rng)
+    if op == "term_metrics":
+        return rnd_term_metrics(rng)
     if op == "layout_update":
         return {"op": op, "request": dumps(rnd_layout_request(rng))}
     if op == "ra_encode":

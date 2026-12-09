@@ -37,9 +37,12 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/app_version.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/wire/src/file_transfer.cpp" -nt "$oracle" ] ||
   [ "$repo/libs/controller/src/mobile_game_layout.cpp" -nt "$oracle" ] ||
-  [ "$repo/libs/controller/src/mobile_device_trust.cpp" -nt "$oracle" ]; then
+  [ "$repo/libs/controller/src/mobile_device_trust.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/terminal/src/terminal_metrics.cpp" -nt "$oracle" ] ||
+  [ "$repo/libs/terminal/src/terminal_status.cpp" -nt "$oracle" ]; then
   "$cxx" -std=c++17 -O1 -I "$repo/libs/wire/include" \
-    -I "$repo/libs/controller/include" -I "$repo/deps/submodules/minirtc/src/api" \
+    -I "$repo/libs/controller/include" -I "$repo/libs/terminal/include" \
+    -I "$repo/deps/submodules/minirtc/src/api" \
     -I "$deps" \
     "$here/cpp/main.cpp" \
     "$repo/libs/wire/src/remote_action.cpp" \
@@ -47,6 +50,8 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
     "$repo/libs/wire/src/file_transfer.cpp" \
     "$repo/libs/controller/src/mobile_game_layout.cpp" \
     "$repo/libs/controller/src/mobile_device_trust.cpp" \
+    "$repo/libs/terminal/src/terminal_metrics.cpp" \
+    "$repo/libs/terminal/src/terminal_status.cpp" \
     $openssl_flags \
     -o "$oracle"
 fi
