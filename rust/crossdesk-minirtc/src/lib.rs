@@ -185,6 +185,41 @@ pub fn history_server_endpoint(address: &str, port: i32) -> String {
     format!("{host}:{port}{}", parsed.target)
 }
 
+/// Current installation details, or the most recent local failure, read from
+/// the private diagnostic directory even after a server change.
+pub fn read_diagnostic_report(
+    directory: &str,
+    host: &str,
+    port: i32,
+    last_failure: bool,
+) -> Result<String, String> {
+    let directory = std::ffi::CString::new(directory)
+        .map_err(|_| "diagnostic directory contains NUL".to_string())?;
+    let host = std::ffi::CString::new(host).map_err(|_| "server contains NUL".to_string())?;
+    let mut output = [0i8; 2048];
+    let status = unsafe {
+        crossdesk_minirtc_sys::MiniRtcReadDiagnosticReport(
+            directory.as_ptr(),
+            host.as_ptr(),
+            port,
+            last_failure,
+            output.as_mut_ptr(),
+            output.len(),
+        )
+    };
+    if status != 0 {
+        return Err(if last_failure {
+            "no readable failure report".to_string()
+        } else {
+            "diagnostic ID unavailable".to_string()
+        });
+    }
+    unsafe { CStr::from_ptr(output.as_ptr()) }
+        .to_str()
+        .map(str::to_string)
+        .map_err(|_| "diagnostic report is not UTF-8".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

@@ -68,6 +68,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
         stdio: bool,
         secret_fd: i32,
         fps_explicit: bool,
+        last_failure: bool,
     }
 
     pub fn run() -> i32 {
@@ -133,6 +134,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
         match command.as_str() {
             "view" => run_view(&device, settings),
             "bridge" => run_bridge(settings),
+            "diagnostics" => run_diagnostics(settings),
             other => {
                 eprintln!("crossdesk-cli: {other} is not ported yet");
                 1
@@ -158,6 +160,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
             stdio: false,
             secret_fd: 3,
             fps_explicit: false,
+            last_failure: false,
         };
         if command == "agent" {
             settings.options.fps = 30;
@@ -168,7 +171,7 @@ No IP direct connection, audio playback, clipboard or file transfer support.
                 "--control" if command == "view" => settings.control = true,
                 "--stdio" if command != "view" => settings.stdio = true,
                 "--video-ws" if command == "agent" => {}
-                "--last-failure" if command == "diagnostics" => {}
+                "--last-failure" if command == "diagnostics" => settings.last_failure = true,
                 "--proxy" | "--server" | "--port" | "--quality" | "--log-dir" | "--fps"
                 | "--display" | "--renderer" | "--ansi-detail" | "--cell-aspect" | "--zoom"
                 | "--credential-fd" => {
@@ -312,6 +315,24 @@ No IP direct connection, audio playback, clipboard or file transfer support.
                 }
                 message.push_str(&format!("Diagnostics: {}\r\n", options.log_directory));
                 terminal_io::write(output, message.as_bytes());
+                1
+            }
+        }
+    }
+
+    fn run_diagnostics(settings: Settings) -> i32 {
+        match crossdesk_minirtc::read_diagnostic_report(
+            &settings.options.diagnostic_directory,
+            &settings.options.host,
+            settings.options.port,
+            settings.last_failure,
+        ) {
+            Ok(report) => {
+                println!("{report}");
+                0
+            }
+            Err(error) => {
+                eprintln!("crossdesk-cli: {error}");
                 1
             }
         }
