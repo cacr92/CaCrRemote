@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use crossdesk_wire::remote_action::{Key, KeyFlag, Mouse, MouseFlag};
 use objc2_core_foundation::CGPoint;
 use objc2_core_graphics::{
-    CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
-    CGEventType, CGMouseButton, CGScrollEventUnit,
+    CGDisplayBounds, CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID,
+    CGEventTapLocation, CGEventType, CGMouseButton, CGScrollEventUnit,
 };
 
 pub const INJECTED_EVENT_MARKER: i64 = 0x0043_524f_5353_4445;
@@ -136,6 +136,17 @@ pub struct DisplayBounds {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+/// The display's bounds in points, matching `CGDisplayBounds`.
+pub fn display_bounds(display_id: u32) -> DisplayBounds {
+    let rect = CGDisplayBounds(display_id);
+    DisplayBounds {
+        x: rect.origin.x,
+        y: rect.origin.y,
+        width: rect.size.width,
+        height: rect.size.height,
+    }
 }
 
 /// `AbsoluteMouseLocation`: normalized coordinates limited to the display,

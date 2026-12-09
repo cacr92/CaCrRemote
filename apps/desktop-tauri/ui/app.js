@@ -9,6 +9,7 @@
 
   let settings = null;
   let lastSnapshot = null;
+  let lastHost = null;
 
   function languageValue(index) {
     return index < 10 ? index : index + 1;
@@ -157,6 +158,33 @@
     } catch (error) {
       toast(String(error), true);
       $("#session-connect").disabled = false;
+    }
+  }
+
+  function renderHost(snapshot) {
+    lastHost = snapshot;
+    const running = Boolean(snapshot && snapshot.running);
+    $("#host-status").textContent = running
+      ? i18n.t("已开启")
+      : i18n.t("未连接");
+    $("#host-start").disabled = running;
+    $("#host-stop").disabled = !running;
+    $("#host-controllers").textContent =
+      snapshot && snapshot.controllers && snapshot.controllers.length
+        ? snapshot.controllers.join(", ")
+        : "—";
+    $("#host-displays").textContent =
+      snapshot && snapshot.displays ? String(snapshot.displays) : "—";
+    if (snapshot && snapshot.error) toast(snapshot.error, true);
+  }
+
+  async function startHost() {
+    $("#host-start").disabled = true;
+    try {
+      renderHost(await invoke("start_host", { fps: 60 }));
+    } catch (error) {
+      toast(String(error), true);
+      $("#host-start").disabled = false;
     }
   }
 
@@ -331,6 +359,11 @@
 
     $("#session-connect").addEventListener("click", connectSession);
     $("#session-stop").addEventListener("click", stopSession);
+    $("#host-start").addEventListener("click", startHost);
+    $("#host-stop").addEventListener("click", async () => {
+      await invoke("stop_host");
+      renderHost(await invoke("host_snapshot"));
+    });
 
     const screen = $("#remote-screen");
     screen.addEventListener("pointermove", (event) => sendPointer(event, 0, 0));
@@ -396,13 +429,15 @@
     try {
       i18n.load(await invoke("localization_catalog"));
       i18n.followSystem();
-      const [loadedSettings, identity, localIdentity, info, snapshot] = await Promise.all([
-        invoke("settings"),
-        invoke("identity"),
-        invoke("local_identity"),
-        invoke("build_info"),
-        invoke("session_snapshot"),
-      ]);
+      const [loadedSettings, identity, localIdentity, info, snapshot, host] =
+        await Promise.all([
+          invoke("settings"),
+          invoke("identity"),
+          invoke("local_identity"),
+          invoke("build_info"),
+          invoke("session_snapshot"),
+          invoke("host_snapshot"),
+        ]);
       settings = loadedSettings;
       const languageIndex =
         settings.languageSetting === 10
@@ -421,7 +456,11 @@
           : identity
       );
       renderSession(snapshot);
-      if (listen) await listen("session", (event) => renderSession(event.payload));
+      renderHost(host);
+      if (listen) {
+        await listen("session", (event) => renderSession(event.payload));
+        await listen("host", (event) => renderHost(event.payload));
+      }
       showBuild(info);
       await loadTrustedDevices();
       i18n.apply();

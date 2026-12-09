@@ -197,6 +197,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
             }
             Payload::DisplayId(display) if control => {
                 self.selected_display = Some(display);
+                self.input.backend_mut().set_display(display);
                 DataOutcome::DisplaySelected(display)
             }
             Payload::TextInput(_) if stream != KEYBOARD_STREAM && stream != CONTROL_STREAM => {
@@ -271,6 +272,7 @@ mod tests {
     struct Input {
         applied: Vec<String>,
         released: Vec<String>,
+        display: i32,
     }
 
     impl InputBackend for Input {
@@ -286,6 +288,10 @@ mod tests {
         fn release(&mut self, controller: &str) -> crate::remote_input::InputOutcome {
             self.released.push(controller.to_string());
             crate::remote_input::InputOutcome::Applied
+        }
+
+        fn set_display(&mut self, display: i32) {
+            self.display = display;
         }
     }
 
@@ -456,6 +462,7 @@ mod tests {
             DataOutcome::DisplaySelected(3)
         );
         assert_eq!(host.selected_display(), Some(3));
+        assert_eq!(host.input().backend().display, 3);
     }
 
     #[test]

@@ -59,6 +59,21 @@
           <label class="toggle"><input id="session-control" type="checkbox" /><span data-i18n="远程控制">远程控制</span></label>
         </article>
 
+        <article class="panel host">
+          <div class="panel-heading">
+            <h2 data-i18n="远程控制">被控</h2>
+            <span id="host-status" class="badge">未连接</span>
+          </div>
+          <div class="device-id-row">
+            <button id="host-start" class="primary" type="button" data-i18n="开启">开启被控</button>
+            <button id="host-stop" class="ghost" type="button" data-i18n="断开">停止被控</button>
+          </div>
+          <dl class="facts">
+            <div><dt data-i18n="设备">控制器</dt><dd id="host-controllers">—</dd></div>
+            <div><dt data-i18n="显示器">显示器</dt><dd id="host-displays">—</dd></div>
+          </dl>
+        </article>
+
         <article class="panel devices">
           <div class="panel-heading">
             <h2 data-i18n="设备">设备</h2>

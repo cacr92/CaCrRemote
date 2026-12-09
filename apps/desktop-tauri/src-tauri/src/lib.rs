@@ -4,6 +4,7 @@
 //! capture/input and the MiniRTC session land in their own units and are not
 //! wired into this shell yet.
 
+mod host;
 mod session;
 
 use std::path::PathBuf;
@@ -39,6 +40,7 @@ struct AppState {
     paths: Paths,
     identity: Arc<Mutex<IdentityCache>>,
     session: session::Session,
+    host: host::Host,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -388,6 +390,38 @@ fn session_clipboard(
 }
 
 #[tauri::command]
+fn start_host(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    fps: Option<u32>,
+) -> Result<host::HostSnapshot, String> {
+    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    let self_hosted = config.is_self_hosted();
+    let identity = {
+        let cache = state.identity.lock().map_err(|_| "Identity unavailable")?;
+        cache.active_identity(self_hosted).to_string()
+    };
+    state.host.start(
+        &app,
+        &config,
+        &state.paths.log_dir.to_string_lossy(),
+        &identity,
+        self_hosted,
+        fps.unwrap_or(60),
+    )
+}
+
+#[tauri::command]
+fn stop_host(state: tauri::State<'_, AppState>) {
+    state.host.stop();
+}
+
+#[tauri::command]
+fn host_snapshot(state: tauri::State<'_, AppState>) -> host::HostSnapshot {
+    state.host.snapshot()
+}
+
+#[tauri::command]
 fn build_info() -> BuildInfo {
     let identity = build_identity();
     BuildInfo {
@@ -466,6 +500,7 @@ fn initialize() -> AppState {
         paths,
         identity: Arc::new(Mutex::new(identity)),
         session: session::Session::new(),
+        host: host::Host::new(),
     }
 }
 
@@ -493,6 +528,9 @@ pub fn run() {
             session_text,
             session_set_preview,
             session_clipboard,
+            start_host,
+            stop_host,
+            host_snapshot,
             build_info
         ])
         .run(tauri::generate_context!())

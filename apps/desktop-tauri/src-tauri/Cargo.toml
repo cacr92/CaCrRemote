@@ -18,3 +18,5 @@ crossdesk-controller = { path = "../../../rust/crossdesk-controller" }
 crossdesk-client = { path = "../../../rust/crossdesk-client" }
 crossdesk-minirtc = { path = "../../../rust/crossdesk-minirtc" }
 crossdesk-wire = { path = "../../../rust/crossdesk-wire" }
+[target.'cfg(target_os = "macos")'.dependencies]
+crossdesk-platform = { path = "../../../rust/crossdesk-platform" }

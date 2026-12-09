@@ -1,0 +1,680 @@
+//! Controlled-host session owned by the desktop window.
+//!
+//! The MiniRTC peer logs in with this device's identity and waits for
+//! controllers. ScreenCaptureKit frames feed [`HostSession`], which paces them
+//! onto the registered display streams; control messages inject input through
+//! the platform backend.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use crossdesk_core::host_session::{
+    FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
+};
+use crossdesk_core::remote_input::{InputBackend, InputOutcome};
+use crossdesk_minirtc::{
+    ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
+};
+use crossdesk_wire::constants::{
+    CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM, KEYBOARD_STREAM, MOUSE_STREAM,
+};
+use crossdesk_wire::cursor::HostPlatform;
+use crossdesk_wire::display_stream_id::make_display_stream_id;
+use crossdesk_wire::remote_action::{
+    HostDisplay, HostInfo, Payload, PrivacyCommandFlag, RemoteAction,
+};
+use serde::Serialize;
+use tauri::Emitter;
+
+const AUDIO_STREAM: &str = "control_audio";
+const CLIPBOARD_STREAM: &str = "clipboard";
+const TICK: Duration = Duration::from_millis(10);
+const STATUS_INTERVAL: Duration = Duration::from_millis(200);
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostSnapshot {
+    pub running: bool,
+    pub signal: String,
+    pub peer_id: String,
+    pub controllers: Vec<String>,
+    pub displays: usize,
+    pub error: String,
+}
+
+/// The desktop hosts at most one controlled session.
+#[derive(Default)]
+pub struct Host {
+    snapshot: Arc<Mutex<HostSnapshot>>,
+    running: Arc<AtomicBool>,
+    ticket: Arc<AtomicU64>,
+}
+
+impl Host {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn snapshot(&self) -> HostSnapshot {
+        self.snapshot
+            .lock()
+            .map(|snapshot| snapshot.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn start(
+        &self,
+        app: &tauri::AppHandle,
+        config: &ConfigCenter,
+        log_directory: &str,
+        identity: &str,
+        self_hosted: bool,
+        fps: u32,
+    ) -> Result<HostSnapshot, String> {
+        if self.running.load(Ordering::Relaxed) {
+            return Err("Host is already running".into());
+        }
+        if identity.is_empty() {
+            return Err("Register this device before hosting".into());
+        }
+        let displays = capture_displays()?;
+        if displays.is_empty() {
+            return Err("No capturable display".into());
+        }
+        let fps = fps.clamp(1, 120);
+        let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
+        let snapshot = Arc::clone(&self.snapshot);
+        {
+            let mut current = snapshot.lock().map_err(|_| "Host unavailable")?;
+            *current = HostSnapshot {
+                running: true,
+                signal: "connecting".into(),
+                displays: displays.len(),
+                ..HostSnapshot::default()
+            };
+        }
+        self.running.store(true, Ordering::Relaxed);
+        let ticket = self.ticket.fetch_add(1, Ordering::Relaxed) + 1;
+        spawn(
+            app.clone(),
+            snapshot,
+            Arc::clone(&self.running),
+            Arc::clone(&self.ticket),
+            ticket,
+            peer_config,
+            displays,
+            fps,
+        );
+        Ok(self.snapshot())
+    }
+
+    /// Stops the loop; the worker drops the peer and capture streams.
+    pub fn stop(&self) {
+        self.running.store(false, Ordering::Relaxed);
+        self.ticket.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut snapshot) = self.snapshot.lock() {
+            snapshot.running = false;
+            snapshot.signal = "closed".into();
+            snapshot.controllers.clear();
+        }
+    }
+}
+
+fn host_peer_config(
+    config: &ConfigCenter,
+    log_directory: &str,
+    identity: &str,
+    self_hosted: bool,
+) -> PeerConfig {
+    let ProxySettings {
+        mode,
+        url,
+        username,
+        credential,
+    } = config.proxy_settings();
+    let mut peer = PeerConfig {
+        signal_server: if config.signal_server_host().is_empty() {
+            config.default_server_host().to_string()
+        } else {
+            config.signal_server_host().to_string()
+        },
+        signal_server_port: if config.signal_server_port() > 0 {
+            config.signal_server_port()
+        } else {
+            config.default_signal_server_port()
+        },
+        user_id: identity.to_string(),
+        log_path: log_directory.to_string(),
+        hardware_acceleration: true,
+        native_video_output: false,
+        enable_srtp: true,
+        turn_mode: TurnMode::AutoUdpTcp,
+        codec: VideoCodec::H264,
+        ..PeerConfig::default()
+    };
+    if self_hosted {
+        peer.turn_mode = TurnMode::Disabled;
+    }
+    if *mode != ProxyMode::Off && *mode != ProxyMode::Invalid && !url.is_empty() {
+        peer.proxy = Some(crossdesk_minirtc::PeerProxy {
+            url: url.clone(),
+            username: username.clone(),
+            credential: credential.clone(),
+            signaling_only: *mode == ProxyMode::SignalingOnly,
+        });
+    }
+    peer
+}
+
+struct Queues {
+    frames: Mutex<Vec<Option<HostFrame>>>,
+    enabled: AtomicBool,
+}
+
+impl Queues {
+    fn new(displays: usize) -> Self {
+        Self {
+            frames: Mutex::new((0..displays).map(|_| None).collect()),
+            enabled: AtomicBool::new(true),
+        }
+    }
+
+    fn push(&self, display: usize, width: usize, height: usize, nv12: Vec<u8>) {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(mut frames) = self.frames.lock() {
+            if let Some(slot) = frames.get_mut(display) {
+                // Only the newest frame matters; a slow controller must not
+                // build a backlog.
+                *slot = Some(HostFrame {
+                    display,
+                    width: width as u32,
+                    height: height as u32,
+                    nv12,
+                });
+            }
+        }
+    }
+}
+
+struct SharedQueues(Arc<Queues>);
+
+impl FrameSource for SharedQueues {
+    fn take_frame(&mut self, display: usize) -> Option<HostFrame> {
+        self.0
+            .frames
+            .lock()
+            .ok()
+            .and_then(|mut frames| frames.get_mut(display).and_then(Option::take))
+    }
+
+    fn set_capture_enabled(&mut self, enabled: bool) {
+        self.0.enabled.store(enabled, Ordering::Relaxed);
+        if !enabled {
+            if let Ok(mut frames) = self.0.frames.lock() {
+                frames.iter_mut().for_each(|frame| *frame = None);
+            }
+        }
+    }
+}
+
+struct PeerSlot(Arc<Mutex<Option<Peer>>>);
+
+impl HostTransport for PeerSlot {
+    fn send_video(&self, stream: &str, frame: &HostFrame) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|peer| {
+                peer.as_ref()
+                    .map(|peer| peer.send_video(stream, &frame.nv12, frame.width, frame.height))
+            })
+            .unwrap_or(false)
+    }
+
+    fn send_control(&self, stream: &str, data: &[u8]) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|peer| peer.as_ref().map(|peer| peer.send_reliable(stream, data)))
+            .unwrap_or(false)
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct HostInput {
+    injector: crossdesk_platform::macos_input::MacInputInjector,
+    display: i32,
+}
+
+#[cfg(target_os = "macos")]
+impl HostInput {
+    fn new(bounds: Vec<crossdesk_platform::macos_input::DisplayBounds>) -> Self {
+        Self {
+            injector: crossdesk_platform::macos_input::MacInputInjector::new(bounds),
+            display: 0,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl InputBackend for HostInput {
+    fn apply(&mut self, _controller: &str, action: &RemoteAction) -> InputOutcome {
+        let applied = match &action.payload {
+            Payload::Mouse(mouse) => self.injector.send_mouse(mouse, self.display),
+            Payload::Keyboard(key) => self.injector.send_key(key),
+            Payload::TextInput(text) => self.injector.send_text(text),
+            _ => return InputOutcome::Ignored,
+        };
+        if applied {
+            InputOutcome::Applied
+        } else {
+            InputOutcome::Failed
+        }
+    }
+
+    fn release(&mut self, _controller: &str) -> InputOutcome {
+        if self.injector.release_all() {
+            InputOutcome::Applied
+        } else {
+            InputOutcome::Failed
+        }
+    }
+
+    fn set_display(&mut self, display: i32) {
+        self.display = display;
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+struct HostInput;
+
+#[cfg(not(target_os = "macos"))]
+impl InputBackend for HostInput {
+    fn apply(&mut self, _controller: &str, _action: &RemoteAction) -> InputOutcome {
+        InputOutcome::Ignored
+    }
+
+    fn release(&mut self, _controller: &str) -> InputOutcome {
+        InputOutcome::Applied
+    }
+}
+
+enum Event {
+    Signal(SignalStatus, String),
+    Connection(ConnectionStatus, String),
+    Data(Vec<u8>, String, String),
+}
+
+struct Events {
+    tx: Sender<Event>,
+}
+
+impl PeerEvents for Events {
+    fn signal_status(&self, status: SignalStatus, peer_id: &str) {
+        let _ = self.tx.send(Event::Signal(status, peer_id.to_string()));
+    }
+
+    fn connection_status(&self, status: ConnectionStatus, remote_id: &str) {
+        let _ = self
+            .tx
+            .send(Event::Connection(status, remote_id.to_string()));
+    }
+
+    fn data(&self, data: &[u8], remote_id: &str, source_id: &str) {
+        let _ = self.tx.send(Event::Data(
+            data.to_vec(),
+            remote_id.to_string(),
+            source_id.to_string(),
+        ));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn(
+    app: tauri::AppHandle,
+    snapshot: Arc<Mutex<HostSnapshot>>,
+    running: Arc<AtomicBool>,
+    ticket: Arc<AtomicU64>,
+    mine: u64,
+    peer_config: PeerConfig,
+    displays: Vec<DisplaySpec>,
+    fps: u32,
+) {
+    thread::spawn(move || {
+        let (tx, rx) = mpsc::channel();
+        let slot = Arc::new(Mutex::new(None));
+        let setup = create_peer(&peer_config, &slot, tx, displays.len());
+        if let Err(error) = setup {
+            finish(&app, &snapshot, &running, error);
+            return;
+        }
+        let queues = Arc::new(Queues::new(displays.len()));
+        let capturers = start_capture(&queues, &displays, fps);
+        if capturers.is_empty() {
+            finish(
+                &app,
+                &snapshot,
+                &running,
+                "Screen capture could not start".into(),
+            );
+            return;
+        }
+        let info = host_information(&displays, fps);
+        let mut host = HostSession::new(
+            input_backend(&displays),
+            PeerSlot(Arc::clone(&slot)),
+            SharedQueues(queues),
+            HostOptions {
+                displays: displays.len(),
+                fps,
+            },
+        );
+        host.set_host_information(info);
+
+        let mut last_status = Instant::now();
+        while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
+            let now = Instant::now();
+            loop {
+                match rx.try_recv() {
+                    Ok(Event::Signal(status, peer_id)) => {
+                        if let Ok(mut current) = snapshot.lock() {
+                            current.signal = signal_name(status).to_string();
+                            current.peer_id = peer_id;
+                        }
+                    }
+                    Ok(Event::Connection(status, controller)) => match status {
+                        ConnectionStatus::Connected => host.controller_connected(&controller),
+                        ConnectionStatus::Disconnected
+                        | ConnectionStatus::Failed
+                        | ConnectionStatus::Closed => {
+                            host.controller_disconnected(&controller, now)
+                        }
+                        _ => {}
+                    },
+                    Ok(Event::Data(data, controller, stream)) => {
+                        host.data(&controller, &stream, &data, now);
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        running.store(false, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            }
+            if let Some(command) = host.take_privacy_command() {
+                // Display-off privacy mode pauses capture; the overlay window
+                // is a platform unit.
+                host.set_capture_enabled(command.flag != PrivacyCommandFlag::Enable);
+            }
+            let _ = host.take_video_settings();
+            host.tick(now);
+
+            if now.duration_since(last_status) >= STATUS_INTERVAL {
+                last_status = now;
+                if let Ok(mut current) = snapshot.lock() {
+                    current.running = running.load(Ordering::Relaxed);
+                    current.controllers = host.controllers().cloned().collect();
+                    current.controllers.sort();
+                }
+                publish(&app, &snapshot);
+            }
+            thread::sleep(TICK);
+        }
+        drop(capturers);
+        finish(&app, &snapshot, &running, String::new());
+    });
+}
+
+fn create_peer(
+    config: &PeerConfig,
+    slot: &Arc<Mutex<Option<Peer>>>,
+    tx: Sender<Event>,
+    displays: usize,
+) -> Result<(), String> {
+    let peer = Peer::new(config, Arc::new(Events { tx })).map_err(|error| error.to_string())?;
+    for display in 0..displays {
+        peer.add_video_stream(&make_display_stream_id(display));
+    }
+    peer.add_audio_stream(AUDIO_STREAM);
+    for stream in [
+        MOUSE_STREAM,
+        KEYBOARD_STREAM,
+        CONTROL_STREAM,
+        CLIPBOARD_STREAM,
+        FILE_STREAM,
+        FILE_FEEDBACK_STREAM,
+    ] {
+        peer.add_data_stream(stream, true);
+    }
+    peer.init().map_err(|error| error.to_string())?;
+    *slot.lock().map_err(|_| "Peer unavailable")? = Some(peer);
+    Ok(())
+}
+
+fn finish(
+    app: &tauri::AppHandle,
+    snapshot: &Arc<Mutex<HostSnapshot>>,
+    running: &AtomicBool,
+    error: String,
+) {
+    running.store(false, Ordering::Relaxed);
+    if let Ok(mut current) = snapshot.lock() {
+        current.running = false;
+        current.signal = if error.is_empty() {
+            "closed".into()
+        } else {
+            "failed".into()
+        };
+        current.error = error;
+        current.controllers.clear();
+    }
+    publish(app, snapshot);
+}
+
+fn publish(app: &tauri::AppHandle, snapshot: &Arc<Mutex<HostSnapshot>>) {
+    if let Ok(current) = snapshot.lock() {
+        let _ = app.emit("host", &*current);
+    }
+}
+
+fn signal_name(status: SignalStatus) -> &'static str {
+    match status {
+        SignalStatus::Connecting => "connecting",
+        SignalStatus::Connected => "registered",
+        SignalStatus::Failed => "failed",
+        SignalStatus::Closed => "closed",
+        SignalStatus::Reconnecting => "reconnecting",
+        SignalStatus::ServerClosed => "serverClosed",
+        SignalStatus::TlsCertError => "tlsCertError",
+        SignalStatus::ServerRestarting => "serverRestarting",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn host_name() -> String {
+    crossdesk_platform::macos_system_info::host_name()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn host_name() -> String {
+    std::env::var("HOSTNAME").unwrap_or_default()
+}
+
+fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
+    HostInfo {
+        host_name: host_name(),
+        platform: HostPlatform::MacOS,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        displays: displays
+            .iter()
+            .map(|display| HostDisplay {
+                name: format!("Display {}", display.index + 1),
+                left: display.bounds.x as i32,
+                top: display.bounds.y as i32,
+                right: (display.bounds.x + display.bounds.width) as i32,
+                bottom: (display.bounds.y + display.bounds.height) as i32,
+            })
+            .collect(),
+        supports_privacy_screen: false,
+        supports_video_settings: false,
+        supports_high_frame_rate: false,
+        supports_text_input: true,
+        supports_relative_mouse: crossdesk_wire::remote_action::host_supports_relative_mouse(),
+        supports_deskhub_preview: true,
+        supports_deskhub_resolution: true,
+        supports_chunked_clipboard_text: false,
+        ..HostInfo::default()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DisplaySpec {
+    index: usize,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    id: u32,
+    bounds: Bounds,
+}
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[cfg(target_os = "macos")]
+fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
+    let displays = crossdesk_platform::macos_sck::displays()?;
+    Ok(displays
+        .into_iter()
+        .enumerate()
+        .map(|(index, display)| {
+            let bounds = crossdesk_platform::macos_input::display_bounds(display.id);
+            DisplaySpec {
+                index,
+                id: display.id,
+                bounds: Bounds {
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
+                },
+            }
+        })
+        .collect())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
+    Err("Host capture is not available on this platform yet".into())
+}
+
+#[cfg(target_os = "macos")]
+fn start_capture(
+    queues: &Arc<Queues>,
+    displays: &[DisplaySpec],
+    fps: u32,
+) -> Vec<crossdesk_platform::macos_sck::SckCapturer> {
+    let mut capturers = Vec::new();
+    for display in displays {
+        let queues = Arc::clone(queues);
+        let index = display.index;
+        let started = crossdesk_platform::macos_sck::SckCapturer::start(
+            Some(display.id),
+            fps,
+            true,
+            move |frame| queues.push(index, frame.width, frame.height, frame.nv12),
+        );
+        if let Ok(capturer) = started {
+            capturers.push(capturer);
+        }
+    }
+    capturers
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_capture(_queues: &Arc<Queues>, _displays: &[DisplaySpec], _fps: u32) -> Vec<()> {
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
+fn input_backend(displays: &[DisplaySpec]) -> HostInput {
+    HostInput::new(
+        displays
+            .iter()
+            .map(|display| crossdesk_platform::macos_input::DisplayBounds {
+                x: display.bounds.x,
+                y: display.bounds.y,
+                width: display.bounds.width,
+                height: display.bounds.height,
+            })
+            .collect(),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn input_backend(_displays: &[DisplaySpec]) -> HostInput {
+    HostInput
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_frames_keep_only_the_latest_and_pause_clears_them() {
+        let mut queues = SharedQueues(Arc::new(Queues::new(1)));
+        queues.0.push(0, 2, 2, vec![1; 6]);
+        assert_eq!(queues.take_frame(0).expect("frame").nv12, vec![1; 6]);
+        queues.0.push(0, 2, 2, vec![2; 6]);
+        queues.0.push(0, 2, 2, vec![3; 6]);
+        assert_eq!(queues.take_frame(0).expect("frame").nv12, vec![3; 6]);
+        queues.0.push(0, 2, 2, vec![4; 6]);
+        queues.set_capture_enabled(false);
+        assert!(queues.take_frame(0).is_none());
+        queues.0.push(0, 2, 2, vec![5; 6]);
+        assert!(queues.take_frame(0).is_none());
+        queues.set_capture_enabled(true);
+        queues.0.push(0, 2, 2, vec![6; 6]);
+        assert_eq!(queues.take_frame(0).expect("frame").nv12, vec![6; 6]);
+    }
+
+    #[test]
+    fn host_information_reports_each_display_in_points() {
+        let displays = [
+            DisplaySpec {
+                index: 0,
+                id: 1,
+                bounds: Bounds {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1440.0,
+                    height: 900.0,
+                },
+            },
+            DisplaySpec {
+                index: 1,
+                id: 2,
+                bounds: Bounds {
+                    x: 1440.0,
+                    y: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
+                },
+            },
+        ];
+        let info = host_information(&displays, 60);
+        assert_eq!(info.displays.len(), 2);
+        assert_eq!(info.displays[1].left, 1440);
+        assert_eq!(info.displays[1].right, 3360);
+        assert_eq!(info.displays[1].bottom, 1080);
+        assert!(info.supports_text_input);
+    }
+}

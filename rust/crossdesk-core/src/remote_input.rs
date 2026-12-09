@@ -38,6 +38,7 @@ pub trait InputBackend {
         let _ = mask;
         self.release(controller)
     }
+    fn set_display(&mut self, _display: i32) {}
     fn reset_display(&mut self) -> InputOutcome {
         InputOutcome::Applied
     }
