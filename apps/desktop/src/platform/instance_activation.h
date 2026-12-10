@@ -15,14 +15,14 @@
 
 #include <string>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 
 // Created only by the interactive GUI, on its event-loop thread. Requests can
 // arrive during startup and remain pending until the UI is ready to show
 // itself.
 class InstanceActivationReceiver {
  public:
-  explicit InstanceActivationReceiver(std::string application = "CrossDesk");
+  explicit InstanceActivationReceiver(std::string application = "CaCrRemote");
   ~InstanceActivationReceiver();
   InstanceActivationReceiver(const InstanceActivationReceiver&) = delete;
   InstanceActivationReceiver& operator=(const InstanceActivationReceiver&) =
@@ -52,8 +52,8 @@ class InstanceActivationReceiver {
 // Targets the current user's GUI on the current desktop, including a daemon
 // child. Waits briefly for startup/restart, without waiting on its UI thread.
 bool RequestInstanceActivation(std::string& error,
-                               const std::string& application = "CrossDesk");
+                               const std::string& application = "CaCrRemote");
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform
 
 #endif

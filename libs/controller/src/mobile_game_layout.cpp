@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 namespace {
 using json = nlohmann::json;
 constexpr int kProfileLimit = 12;
@@ -301,4 +301,4 @@ std::string UpdateGameLayout(const std::string& request) {
     return {};
   }
 }
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller

@@ -48,8 +48,8 @@ int32_t OH_Input_InjectMouseEvent(const Input_MouseEvent* e) {
 }
 
 int main() {
-  using namespace crossdesk;
-  using namespace crossdesk::harmony;
+  using namespace cacrremote;
+  using namespace cacrremote::harmony;
   for (auto [native, wire] : kSpecialKeys) {
     assert(ToVirtualKey(native) == wire); assert(FromVirtualKey(wire) == native);
   }

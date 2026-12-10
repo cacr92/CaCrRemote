@@ -14,7 +14,7 @@
 #pragma comment(linker, "/subsystem:windows /entry:mainCRTStartup")
 #endif
 
-namespace crossdesk::updater {
+namespace cacrremote::updater {
 namespace {
 struct Request {
   fs::path application;
@@ -140,7 +140,7 @@ int Coordinate(const fs::path& job) {
         if (client_result == platform::InstanceResult::kAcquired &&
             launcher_result == platform::InstanceResult::kAcquired) break;
         if (std::chrono::steady_clock::now() >= exit_deadline)
-          throw std::runtime_error("CrossDesk did not exit; no files were installed");
+          throw std::runtime_error("CaCrRemote did not exit; no files were installed");
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
       }
       exited = true;
@@ -182,14 +182,14 @@ int Coordinate(const fs::path& job) {
         if (!fs::exists(job / "started")) {
           success = false;
           WriteText(job / "result.json", nlohmann::json{{"success", false},
-              {"error", "Installation finished but the new application did not confirm startup. Open CrossDesk or run the installer manually."}}.dump(2));
+              {"error", "Installation finished but the new application did not confirm startup. Open CaCrRemote or run the installer manually."}}.dump(2));
         }
       }
     }
     catch (const std::exception& exception) {
       success = false;
       WriteText(job / "result.json", nlohmann::json{{"success", false},
-          {"error", std::string("Could not restart CrossDesk: ") + exception.what()}}.dump(2));
+          {"error", std::string("Could not restart CaCrRemote: ") + exception.what()}}.dump(2));
     }
   }
   if (success) {
@@ -204,10 +204,10 @@ int Coordinate(const fs::path& job) {
   return success ? 0 : 1;
 }
 }  // namespace
-}  // namespace crossdesk::updater
+}  // namespace cacrremote::updater
 
 int main(int argc, char** argv) {
-  using namespace crossdesk::updater;
+  using namespace cacrremote::updater;
   try {
     std::vector<std::string> args;
 #ifdef _WIN32

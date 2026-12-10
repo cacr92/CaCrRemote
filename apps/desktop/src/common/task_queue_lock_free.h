@@ -16,7 +16,7 @@
 #include <mutex>
 #include <thread>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // A single worker executes tasks in submission order. The concurrent queue
 // stores tasks; a mutex coordinates submissions, worker wakeups and shutdown.
@@ -50,6 +50,6 @@ class TaskQueueLockFree {
   std::thread worker_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -33,7 +33,7 @@
 #include "video_timing.h"
 
 namespace {
-using namespace crossdesk;
+using namespace cacrremote;
 using nlohmann::json;
 JavaVM* vm = nullptr;
 struct Environment {
@@ -287,7 +287,7 @@ void Data(const char* data, size_t size, const char* sender, size_t sender_size,
   }
   if (name == kControlStream) {
     if (auto proof = ctx->owner->trust->ChallengeResponse(std::string_view(data, size),
-            ctx->owner->controller_login.substr(2), "CrossDesk Android")) {
+            ctx->owner->controller_login.substr(2), "CaCrRemote Android")) {
       ctx->owner->Send(kControlStream, *proof);
       return;
     }
@@ -442,7 +442,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* java_vm, void*) {
   if (MiniRtcSetAndroidJavaVm(java_vm) != 0) return JNI_ERR;
   return JNI_VERSION_1_6;
 }
-#define JNI_METHOD(name) Java_cn_crossdesk_mobile_NativeSession_##name
+#define JNI_METHOD(name) Java_cn_cacrremote_mobile_NativeSession_##name
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nGenerateTrustKey)(JNIEnv* env, jclass) {
   try {
     auto seed = mobile_controller::DeviceTrustIdentity::GeneratePrivateKey();
@@ -458,7 +458,7 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nTrustInfo)(
     // Clean the temporary JNI copy even when key validation fails.
     struct Clean { std::string& value; ~Clean() { mobile_controller::DeviceTrustIdentity::ClearSecret(value); } } clean{seed};
     mobile_controller::DeviceTrustIdentity trust(seed);
-    const auto info = json{{"pairing", trust.PairingInfo(String(env, device_id), "CrossDesk Android")},
+    const auto info = json{{"pairing", trust.PairingInfo(String(env, device_id), "CaCrRemote Android")},
                            {"fingerprint", trust.Fingerprint()}}.dump();
     return env->NewStringUTF(info.c_str());
   } catch (const std::exception&) { return nullptr; }
@@ -466,7 +466,7 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nTrustInfo)(
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nValidAppVersion)(
     JNIEnv* env, jclass, jstring version) {
   return version && env->GetStringUTFLength(version) < 64 &&
-         crossdesk::IsValidAppVersion(String(env, version));
+         cacrremote::IsValidAppVersion(String(env, version));
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nHasAppUpdate)(
     JNIEnv* env, jclass, jstring version, jbyteArray release_json) {
@@ -476,8 +476,8 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nHasAppUpdate)(
   std::string data(size, '\0');
   env->GetByteArrayRegion(release_json, 0, size, reinterpret_cast<jbyte*>(data.data()));
   if (env->ExceptionCheck()) return false;
-  const auto latest = crossdesk::ParseVersionInfoJSON(data);
-  return latest && crossdesk::AvailableAppUpdate(String(env, version), *latest).has_value();
+  const auto latest = cacrremote::ParseVersionInfoJSON(data);
+  return latest && cacrremote::AvailableAppUpdate(String(env, version), *latest).has_value();
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nCheckMobileUpdate)(
     JNIEnv* env, jclass, jstring version, jbyteArray release_json) {
@@ -487,7 +487,7 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nCheckMobileUpdate)(
   std::string data(size, '\0');
   env->GetByteArrayRegion(release_json, 0, size, reinterpret_cast<jbyte*>(data.data()));
   if (env->ExceptionCheck()) return nullptr;
-  const auto result = crossdesk::CheckPlatformAppUpdate(
+  const auto result = cacrremote::CheckPlatformAppUpdate(
       String(env, version), data, "android-arm64");
   return result ? env->NewStringUTF(result->c_str()) : nullptr;
 }
@@ -589,7 +589,7 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong handle, jbyteArray preferences) {
   auto* s = From(handle); if (!s || !s->controller) return;
-  auto action = MakeHostInformation("CrossDesk Android", {}, true, "1.6.0", HostPlatform::Android);
+  auto action = MakeHostInformation("CaCrRemote Android", {}, true, "1.6.0", HostPlatform::Android);
   action.i.supports_video_codec_status = true;
   action.i.supports_cursor_image = true;
   if (preferences && env->GetArrayLength(preferences) <= 65536) {

@@ -22,7 +22,7 @@
 #include <thread>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Filesystem work is serialized off the UI and RTC threads. The adapter owns
 // connection authorization and the existing reliable file transfer engine.
@@ -130,6 +130,6 @@ class FileBrowser {
   std::thread worker_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -15,7 +15,7 @@
 #include <memory>
 #include <string>
 
-namespace crossdesk::clipboard_detail {
+namespace cacrremote::clipboard_detail {
 
 // Neither FUSE version's structs cross this boundary. Their headers and ABI
 // adapters live in separate translation units; file/promise handling is shared.
@@ -41,6 +41,6 @@ class FuseMount {
 std::unique_ptr<FuseMount> MountFuse2(FileSystem& files, const std::string& path, bool& available);
 std::unique_ptr<FuseMount> MountFuse3(FileSystem& files, const std::string& path, bool& available);
 
-}  // namespace crossdesk::clipboard_detail
+}  // namespace cacrremote::clipboard_detail
 
 #endif

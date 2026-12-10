@@ -32,7 +32,7 @@
 #include "platform/linux/runtime_daemon.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct ConfigCenter::IniStorage : CSimpleIniA {
   SlintBackendPreference slint_backend = SlintBackendPreference::automatic;
@@ -787,7 +787,7 @@ int ConfigCenter::SetSignalingProxy(const std::string& proxy) {
   if (!url) return -1;
   return SetProxySettings({url->empty() ? ProxyMode::Off : ProxyMode::SignalingOnly, *url});
 }
-int ConfigCenter::PublicProxySignalPort() { return CROSSDESK_PUBLIC_PROXY_WSS_PORT; }
+int ConfigCenter::PublicProxySignalPort() { return CACRREMOTE_PUBLIC_PROXY_WSS_PORT; }
 
 MiniRtcPeerPtr* ConfigCenter::CreateIdPeer(const MiniRtcParams* params, const char* log, MiniRtcVideoCodec codec) const {
   const auto p = GetProxySettings();
@@ -845,8 +845,8 @@ bool LegacyAutostartEnabled(const CSimpleIniA& ini) {
 }
 
 bool MigrateLoginEntry(bool restore_missing) {
-  return platform::MigrateLegacyAutostart("CrossDesk") &&
-         (!restore_missing || IsAutostartEnabled("CrossDesk") || EnableAutostart("CrossDesk"));
+  return platform::MigrateLegacyAutostart("CaCrRemote") &&
+         (!restore_missing || IsAutostartEnabled("CaCrRemote") || EnableAutostart("CaCrRemote"));
 }
 }  // namespace
 
@@ -903,12 +903,12 @@ int ConfigCenter::SetAutostart(bool enabled) {
   std::string error;
   return SetAutostart(enabled, error);
 #else
-  const bool previous = IsAutostartEnabled("CrossDesk");
+  const bool previous = IsAutostartEnabled("CaCrRemote");
   const auto configure = [](bool value) {
-    return value ? EnableAutostart("CrossDesk") : DisableAutostart("CrossDesk");
+    return value ? EnableAutostart("CaCrRemote") : DisableAutostart("CaCrRemote");
   };
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
-  if (enabled && previous && !platform::MigrateLegacyAutostart("CrossDesk")) {
+  if (enabled && previous && !platform::MigrateLegacyAutostart("CaCrRemote")) {
     LOG_ERROR("Failed to migrate the existing autostart entry");
     return -1;
   }
@@ -1248,7 +1248,7 @@ bool ConfigCenter::IsEnableAutostart() const {
 #elif defined(__linux__) && !defined(__OHOS__)
   // Uninstalling or desktop startup settings can remove the registration while
   // leaving config.ini intact. Report the actual entry, not the saved intent.
-  return IsAutostartEnabled("CrossDesk");
+  return IsAutostartEnabled("CaCrRemote");
 #else
   return enable_autostart_;
 #endif
@@ -1280,4 +1280,4 @@ std::string ConfigCenter::GetFileTransferSavePath() const {
   std::lock_guard<std::mutex> lock(file_path_mutex_);
   return file_transfer_save_path_;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

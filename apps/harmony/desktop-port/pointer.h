@@ -10,7 +10,7 @@
 #include <array>
 #include <utility>
 
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 // Preserve each button's last position. Cancellation/focus loss must release
 // every held button, while merely leaving the surface must preserve a drag.
 class PointerState {

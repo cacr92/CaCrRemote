@@ -17,7 +17,7 @@
 #include "windows_input_marker.h"
 #include "windows_thread_dpi.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 const auto user32 = GetModuleHandleW(L"user32.dll");
@@ -350,4 +350,4 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
 
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

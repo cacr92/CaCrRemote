@@ -11,7 +11,7 @@ import unittest
 class PrivacyControlsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-privacy-tests-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="cacrremote-privacy-tests-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "PrivacyTests.swift"
@@ -31,14 +31,14 @@ enum PrivacyTests {
     static func main() throws {
         let test = CommandLine.arguments[1]
         if test == "consent" || test == "upgrade" {
-            let suite = "crossdesk.privacy.tests.\(UUID().uuidString)"
+            let suite = "cacrremote.privacy.tests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
             if test == "upgrade" {
                 // Existing identity/history must not be interpreted as consent.
-                defaults.set("test-identity", forKey: "crossdesk.mobile.identity")
+                defaults.set("test-identity", forKey: "cacrremote.mobile.identity")
                 defaults.set(Data("legacy history".utf8),
-                             forKey: "crossdesk.mobile.recent-connections.v1")
+                             forKey: "cacrremote.mobile.recent-connections.v1")
             }
             let preferences = PrivacyPreferences(defaults: defaults)
             expect(PrivacyNoticeState(hasNetworkConsent: preferences.hasNetworkConsent).isVisible,
@@ -93,7 +93,7 @@ enum PrivacyTests {
             expect(notice.isVisible, "Withdrawal restores the next-visit prompt")
         } else {
             let directory = FileManager.default.temporaryDirectory
-                .appendingPathComponent("crossdesk-thumbnails-\(UUID().uuidString)")
+                .appendingPathComponent("cacrremote-thumbnails-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory) }
             let store = ThumbnailFileStore(directory: directory)
             let started = DispatchSemaphore(value: 0)
@@ -139,7 +139,7 @@ enum PrivacyTests {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile"
+        source = Path(__file__).resolve().parents[1] / "CaCrRemoteMobile"
         cls.binary = root / "privacy-tests"
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5",

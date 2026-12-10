@@ -20,7 +20,7 @@
 #include "display_label.h"
 #include <display_resolution.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Injectable Win32 calls keep mode selection and failure handling testable
 // without changing the developer's desktop.
@@ -239,6 +239,6 @@ ApplyWindowsDisplayResolution(const std::vector<DisplayInfo> &displays,
   return ApplyWindowsResolutionMode(device.c_str(), change.resolution);
 }
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

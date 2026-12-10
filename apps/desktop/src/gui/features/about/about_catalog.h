@@ -9,14 +9,14 @@
 
 #include <string>
 
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 
-namespace crossdesk::about {
+namespace cacrremote::about {
 
 void SetInstalledReleaseNotes(const slint::ComponentHandle<ui::MainWindow>& window,
                               const std::string& language);
 void Populate(const slint::ComponentHandle<ui::MainWindow>& window);
 
-}  // namespace crossdesk::about
+}  // namespace cacrremote::about
 
 #endif

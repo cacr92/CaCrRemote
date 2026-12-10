@@ -11,7 +11,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-namespace crossdesk::cli {
+namespace cacrremote::cli {
 std::atomic<int> interrupted{0};
 namespace {
 void Signal(int value) { interrupted.store(value, std::memory_order_relaxed); }
@@ -218,11 +218,11 @@ std::string Password() {
   throw std::runtime_error("password entry cancelled or too long");
 }
 std::string Logs() {
-  char path[] = "/tmp/crossdesk-cli-XXXXXX";
+  char path[] = "/tmp/cacrremote-cli-XXXXXX";
   char *dir = mkdtemp(path);
   if (!dir)
     throw std::runtime_error("cannot create private log directory");
   return dir;
 }
-} // namespace crossdesk::cli
+} // namespace cacrremote::cli
 #endif

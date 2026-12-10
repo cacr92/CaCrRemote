@@ -11,7 +11,7 @@
 
 #include "rendering/video_geometry.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class PointerMotion {
  public:
@@ -75,6 +75,6 @@ class PointerMotion {
   double overrun_x_ = 0, overrun_y_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

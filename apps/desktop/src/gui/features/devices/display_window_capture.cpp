@@ -22,7 +22,7 @@
 #include "platform/linux/screen_capturer/screen_capturer_x11.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 std::optional<uint64_t> DisplayWindowCaptureRevision(const PrivacyController& privacy) {
@@ -235,4 +235,4 @@ bool SessionDeviceManager::StartDisplayWindowCapture(
   return false;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

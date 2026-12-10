@@ -9,7 +9,7 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(stage: window.WindowStage): void {
     setLanguageProvider(() => i18n.System.getSystemLanguage());
     stage.loadContent('pages/Mobile', (error) => {
-      if (error.code) hilog.error(0, 'CrossDesk', 'Unable to load the main page: %{public}d', error.code);
+      if (error.code) hilog.error(0, 'CaCrRemote', 'Unable to load the main page: %{public}d', error.code);
     });
   }
   onBackground(): void { MobileLifecycle.background(); }

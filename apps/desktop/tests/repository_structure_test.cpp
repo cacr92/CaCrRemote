@@ -120,7 +120,7 @@ bool CheckPlatformIncludesArePrivate(
 
 bool CheckWireLayout(const std::filesystem::path& repo_root) {
   static constexpr std::array<std::string_view, 5> kForbiddenPaths = {
-      "libs/wire/include/crossdesk", "libs/wire/xmake.lua", "libs/wire/.xmake",
+      "libs/wire/include/cacrremote", "libs/wire/xmake.lua", "libs/wire/.xmake",
       "xmake.protocol.lua", "xmake.wire.lua"};
   bool ok = true;
   for (std::string_view relative_path : kForbiddenPaths) {

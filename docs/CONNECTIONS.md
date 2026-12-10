@@ -17,7 +17,7 @@ ID 连接会自动尝试设备之间直接传输；无法直连时可以使用�
 
 ## 通过设备 ID 连接
 
-1. 在被控电脑运行 CrossDesk，等待显示“已连接服务器”。
+1. 在被控电脑运行 CaCrRemote，等待显示“已连接服务器”。
 2. 在控制端输入被控电脑的 9 位 ID，点击“连接”。
 3. 输入被控电脑当前的连接密码。需要下次直接连接时勾选“记住密码”。
 
@@ -74,15 +74,15 @@ IP 直连要求加密传输。原生 ID 连接为兼容旧客户端，可能使�
 
 | 环境 | 缓存目录 | 配置目录 |
 | --- | --- | --- |
-| macOS / Linux | `~/.cache/CrossDesk/` | `~/.config/CrossDesk/` |
-| Windows 安装版 | `%LOCALAPPDATA%\CrossDesk\cache\` | `%APPDATA%\CrossDesk\` |
+| macOS / Linux | `~/.cache/CaCrRemote/` | `~/.config/CaCrRemote/` |
+| Windows 安装版 | `%LOCALAPPDATA%\CaCrRemote\cache\` | `%APPDATA%\CaCrRemote\` |
 | Windows 便携版 | 可执行文件旁的 `data/` | 同一 `data/` 目录 |
 
-macOS / Linux 设置了 `XDG_CACHE_HOME` 或 `XDG_CONFIG_HOME` 时，分别使用对应目录下的 `CrossDesk/`。Windows Debug 构建使用工作目录下的 `cache/` 缓存。
+macOS / Linux 设置了 `XDG_CACHE_HOME` 或 `XDG_CONFIG_HOME` 时，分别使用对应目录下的 `CaCrRemote/`。Windows Debug 构建使用工作目录下的 `cache/` 缓存。
 
-备份或恢复前先退出 CrossDesk，并保留原目录结构和访问权限。身份备份包含可用于登录的密钥，应妥善保管，不要作为诊断附件发送，也不要让两台电脑同时使用复制的身份。
+备份或恢复前先退出 CaCrRemote，并保留原目录结构和访问权限。身份备份包含可用于登录的密钥，应妥善保管，不要作为诊断附件发送，也不要让两台电脑同时使用复制的身份。
 
-Windows 无人值守模式使用 `%ProgramData%\CrossDeskUnattended` 中的受保护共享资料；需由管理员停止客户端和服务后备份，不能仅复制普通用户缓存。服务管理见 [Windows 无人值守](USER_GUIDE.md#windows-service)。
+Windows 无人值守模式使用 `%ProgramData%\CaCrRemoteUnattended` 中的受保护共享资料；需由管理员停止客户端和服务后备份，不能仅复制普通用户缓存。服务管理见 [Windows 无人值守](USER_GUIDE.md#windows-service)。
 
 只保留密码无法恢复已绑定的 ID；只保留密钥也不能找回已分配的 ID。丢失后应恢复完整备份，或重新登记身份，再让其他设备重新配对。身份文件损坏时不要直接覆盖仍可恢复的备份。
 

@@ -11,7 +11,7 @@
 #include "clipboard_fuse_mount.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 // URI lists contain a read-only virtual filesystem. Looking up names/sizes is
@@ -26,7 +26,7 @@ class FileMount : public clipboard_detail::FileSystem {
     if (!directory_.empty()) std::filesystem::remove(directory_, ec);
   }
   bool Start(Clipboard::FileOfferError& error) {
-    std::string path = (std::filesystem::temp_directory_path() / "crossdesk-paste-XXXXXX").string();
+    std::string path = (std::filesystem::temp_directory_path() / "cacrremote-paste-XXXXXX").string();
     if (!mkdtemp(path.data())) return false;
     directory_ = path;
     bool fuse3_available = false, fuse2_available = false;
@@ -166,4 +166,4 @@ void Clipboard::ClearFileOffer() {
   current.reset();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

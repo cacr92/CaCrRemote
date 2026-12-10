@@ -13,7 +13,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Mirror the FP16 input policy of the capture shader. Positive infinity
 // represents a bright highlight. NaNs and negative infinity contribute zero.
@@ -62,6 +62,6 @@ inline void ToneMapScRgbRow(const uint16_t* rgba16f, uint8_t* bgra8,
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

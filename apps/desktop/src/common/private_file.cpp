@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-namespace crossdesk::private_file {
+namespace cacrremote::private_file {
 namespace {
 void Require(bool ok, const char* error) {
   if (!ok) throw std::runtime_error(error);
@@ -282,4 +282,4 @@ void EnsureDirectory(const std::filesystem::path& directory, bool protect_existi
   Require(chmod(directory.c_str(), 0700) == 0, "Cannot protect private directory");
 #endif
 }
-}  // namespace crossdesk::private_file
+}  // namespace cacrremote::private_file

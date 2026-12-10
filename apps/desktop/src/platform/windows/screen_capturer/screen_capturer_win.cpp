@@ -45,7 +45,7 @@
 #include "../privacy/privacy_cursor_guard.h"
 #include "../privacy/privacy_display_off.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
@@ -113,7 +113,7 @@ bool ConfigureBackendCursor(ScreenCapturer* capturer, bool requested, bool web_f
   return requested;
 }
 
-// Debug aid: CROSSDESK_FORCE_HEADLESS=1 makes a host that has monitors behave
+// Debug aid: CACRREMOTE_FORCE_HEADLESS=1 makes a host that has monitors behave
 // as if it had none until a usbmmidd monitor is plugged, so the virtual
 // display path can be exercised without unplugging cables. Once the virtual
 // monitor is attached the real probe takes over again.
@@ -121,7 +121,7 @@ bool ForceHeadlessEnabled() {
   static const bool forced = [] {
     wchar_t value[8] = {0};
     const DWORD length =
-        GetEnvironmentVariableW(L"CROSSDESK_FORCE_HEADLESS", value, 8);
+        GetEnvironmentVariableW(L"CACRREMOTE_FORCE_HEADLESS", value, 8);
     return length > 0 && length < 8 && value[0] == L'1';
   }();
   return forced;
@@ -172,7 +172,7 @@ bool DetectHeadlessDesktop(bool capture_stalled = false,
     if (prefer_gdi) *prefer_gdi = false;
     static std::atomic<bool> logged{false};
     if (!logged.exchange(true)) {
-      LOG_WARN("Windows capturer: CROSSDESK_FORCE_HEADLESS=1 set; treating the "
+      LOG_WARN("Windows capturer: CACRREMOTE_FORCE_HEADLESS=1 set; treating the "
                "desktop as headless until a usbmmidd monitor is plugged");
     }
     return true;
@@ -206,7 +206,7 @@ std::string BuildSecureCaptureCommand(int left, int top, int width, int height,
                                       const std::string& stage,
                                       const std::string& desktop) {
   std::ostringstream stream;
-  stream << kCrossDeskSecureInputCaptureCommandPrefix << left << ":" << top
+  stream << kCaCrRemoteSecureInputCaptureCommandPrefix << left << ":" << top
          << ":" << width << ":" << height << ":" << (show_cursor ? 1 : 0);
   if (!stage.empty()) {
     stream << ":" << stage;
@@ -223,7 +223,7 @@ std::string BuildSecureCaptureStartCommand(int left, int top, int width,
                                            const std::string& stage,
                                            const std::string& desktop) {
   std::ostringstream stream;
-  stream << kCrossDeskSecureInputCaptureStartCommandPrefix << left << ":" << top
+  stream << kCaCrRemoteSecureInputCaptureStartCommandPrefix << left << ":" << top
          << ":" << width << ":" << height << ":" << (show_cursor ? 1 : 0)
          << ":" << fps;
   if (!stage.empty()) {
@@ -261,17 +261,17 @@ bool ParseSecureDesktopFrameResponse(const std::vector<uint8_t>& response,
     return false;
   }
 
-  if (response.size() < sizeof(CrossDeskSecureDesktopFrameHeader)) {
+  if (response.size() < sizeof(CaCrRemoteSecureDesktopFrameHeader)) {
     if (error_out != nullptr) {
       *error_out = ExtractPipeTextResponse(response);
     }
     return false;
   }
 
-  CrossDeskSecureDesktopFrameHeader header{};
+  CaCrRemoteSecureDesktopFrameHeader header{};
   std::memcpy(&header, response.data(), sizeof(header));
-  if (header.magic != kCrossDeskSecureDesktopFrameMagic ||
-      header.version != kCrossDeskSecureDesktopFrameVersion) {
+  if (header.magic != kCaCrRemoteSecureDesktopFrameMagic ||
+      header.version != kCaCrRemoteSecureDesktopFrameVersion) {
     if (error_out != nullptr) {
       *error_out = ExtractPipeTextResponse(response);
     }
@@ -297,7 +297,7 @@ SecureDesktopServiceStatus ReadSecureDesktopServiceStatus() {
   SecureDesktopServiceStatus status;
   std::vector<uint8_t> response;
   DWORD error_code = 0;
-  if (!QueryNamedPipeWithDeadline(kCrossDeskServicePipeName, "status",
+  if (!QueryNamedPipeWithDeadline(kCaCrRemoteServicePipeName, "status",
                                   kSecureDesktopStatusPipeTimeoutMs, &response,
                                   &status.error, &error_code)) {
     status.error_code = error_code;
@@ -374,14 +374,14 @@ bool QuerySecureDesktopHelperCommand(DWORD session_id,
   }
 
   const std::wstring pipe_name =
-      GetCrossDeskSecureInputHelperPipeName(session_id);
+      GetCaCrRemoteSecureInputHelperPipeName(session_id);
   std::string error;
   DWORD code = 0;
   // Starting may have to join/release the old GPU producer first. Its reply
   // cannot use the short deadline intended for lightweight control messages.
   const DWORD timeout_ms =
-      (command.rfind(kCrossDeskSecureInputCaptureCommandPrefix, 0) == 0 ||
-       command.rfind(kCrossDeskSecureInputCaptureStartCommandPrefix, 0) == 0)
+      (command.rfind(kCaCrRemoteSecureInputCaptureCommandPrefix, 0) == 0 ||
+       command.rfind(kCaCrRemoteSecureInputCaptureStartCommandPrefix, 0) == 0)
           ? 1000
           : kSecureDesktopHelperPipeTimeoutMs;
   const bool ok = QueryNamedPipeWithDeadline(pipe_name, command, timeout_ms,
@@ -980,7 +980,7 @@ int ScreenCapturerWin::Start(bool show_cursor) {
   last_capture_progress_tick_.store(0, std::memory_order_relaxed);
 
   // Refresh physical monitor identities before every session. HMONITOR and
-  // DXGI output handles may change after an HDMI hotplug while CrossDesk stays
+  // DXGI output handles may change after an HDMI hotplug while CaCrRemote stays
   // open; logical stream IDs must remain stable.
   const int requested_monitor =
       monitor_index_.load(std::memory_order_relaxed);
@@ -1702,7 +1702,7 @@ void ScreenCapturerWin::StopSecureDesktopSharedCapture(DWORD session_id) {
     std::vector<uint8_t> response;
     std::string error_message;
     QuerySecureDesktopHelperCommand(
-        target_session_id, kCrossDeskSecureInputCaptureStopCommand, &response,
+        target_session_id, kCaCrRemoteSecureInputCaptureStopCommand, &response,
         &error_message);
   }
 
@@ -1726,7 +1726,7 @@ bool ScreenCapturerWin::OpenSecureDesktopSharedFrame(DWORD session_id,
   CloseSecureDesktopSharedFrame();
 
   const std::wstring mapping_name =
-      GetCrossDeskSecureDesktopFrameMappingName(session_id);
+      GetCaCrRemoteSecureDesktopFrameMappingName(session_id);
   HANDLE frame_mapping =
       OpenFileMappingW(FILE_MAP_READ, FALSE, mapping_name.c_str());
   if (frame_mapping == nullptr) {
@@ -1749,7 +1749,7 @@ bool ScreenCapturerWin::OpenSecureDesktopSharedFrame(DWORD session_id,
   }
 
   const std::wstring event_name =
-      GetCrossDeskSecureDesktopFrameReadyEventName(session_id);
+      GetCaCrRemoteSecureDesktopFrameReadyEventName(session_id);
   HANDLE frame_ready_event =
       OpenEventW(SYNCHRONIZE, FALSE, event_name.c_str());
   if (frame_ready_event == nullptr) {
@@ -1795,10 +1795,10 @@ bool ScreenCapturerWin::ReadSecureDesktopSharedFrame(
   }
 
   auto* header =
-      reinterpret_cast<CrossDeskSecureDesktopSharedFrameHeader*>(
+      reinterpret_cast<CaCrRemoteSecureDesktopSharedFrameHeader*>(
           secure_frame_view_);
-  if (header->magic != kCrossDeskSecureDesktopFrameMagic ||
-      header->version != kCrossDeskSecureDesktopFrameVersion) {
+  if (header->magic != kCaCrRemoteSecureDesktopFrameMagic ||
+      header->version != kCaCrRemoteSecureDesktopFrameVersion) {
     if (error_out != nullptr) {
       *error_out = "invalid_shared_frame_header";
     }
@@ -1850,7 +1850,7 @@ bool ScreenCapturerWin::StartSecureDesktopSharedCapture(
     std::string* error_out) {
   const size_t payload_size = static_cast<size_t>(width) * height * 3 / 2;
   const size_t mapping_size =
-      sizeof(CrossDeskSecureDesktopSharedFrameHeader) + payload_size;
+      sizeof(CaCrRemoteSecureDesktopSharedFrameHeader) + payload_size;
   if (payload_size == 0) {
     if (error_out != nullptr) {
       *error_out = "invalid_capture_size";
@@ -2292,4 +2292,4 @@ int ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) {
   return FinishStop();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

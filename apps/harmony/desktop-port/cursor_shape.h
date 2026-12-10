@@ -10,7 +10,7 @@
 #include <multimodalinput/oh_pointer_style.h>
 #include <remote_cursor_shape.h>
 
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 inline RemoteCursorShape ShapeFromPointerStyle(Input_PointerStyle style) {
   using Shape = RemoteCursorShape;
   switch (style) {

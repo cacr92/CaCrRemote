@@ -12,7 +12,7 @@ std::filesystem::path FindRepoRoot() {
   while (!current.empty()) {
     if (std::filesystem::exists(current / "xmake.lua") &&
         std::filesystem::exists(current /
-                                "deps/submodules/minirtc/src/api/minirtc.h")) {
+                                "deps/minirtc/src/api/minirtc.h")) {
       return current;
     }
     current = current.parent_path();
@@ -61,9 +61,9 @@ int main() {
   }
 
   const std::string minirtc_api =
-      ReadFile(repo_root / "deps/submodules/minirtc/src/api/minirtc.h");
+      ReadFile(repo_root / "deps/minirtc/src/api/minirtc.h");
   const std::string peer_connection =
-      ReadFile(repo_root / "deps/submodules/minirtc/src/pc/peer_connection.cpp");
+      ReadFile(repo_root / "deps/minirtc/src/pc/peer_connection.cpp");
   const std::string main_window =
       ReadFile(repo_root / "apps/desktop/src/gui/ui/main_window.slint");
   const std::string gui_application =
@@ -130,7 +130,7 @@ int main() {
     ok = false;
   }
   ok &= ExpectContains("peer_event_handler.cpp", peer_event_handler_cpp,
-                       "props->connection_status_.store(status);");
+                       "props->connection_status_.exchange(status);");
   ok &= ExpectContains("peer_event_handler.cpp", peer_event_handler_cpp,
                        "case MiniRtcConnectionStatus::MiniRtcConnectionFailed:");
   ok &= ExpectContains("connection_runtime.cpp", connection_runtime_cpp,

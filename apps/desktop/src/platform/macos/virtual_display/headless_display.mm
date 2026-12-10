@@ -33,7 +33,7 @@
 @property(readonly) CGDirectDisplayID displayID;
 @end
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr uint32_t kVendor = 0x4352;
@@ -50,7 +50,7 @@ CDVirtualDisplay* CreateDisplay(unsigned serial = 1) {
 
   @try {
     CDVirtualDisplayDescriptor* descriptor = [[descriptor_class alloc] init];
-    descriptor.name = @(kCrossDeskVirtualDisplayName);
+    descriptor.name = @(kCaCrRemoteVirtualDisplayName);
     descriptor.maxPixelsWide = kMaxDisplayWidth;
     descriptor.maxPixelsHigh = kMaxDisplayWidth * 9 / 16;
     descriptor.sizeInMillimeters = CGSizeMake(509, 286);
@@ -107,7 +107,7 @@ MacHeadlessDisplay::~MacHeadlessDisplay() { Release(); }
 
 const char* MacHeadlessDisplay::NameFor(CGDirectDisplayID id) {
   return CGDisplayVendorNumber(id) == kVendor && CGDisplayModelNumber(id) == kProduct &&
-         CGDisplaySerialNumber(id) == 1 ? kCrossDeskVirtualDisplayName : nullptr;
+         CGDisplaySerialNumber(id) == 1 ? kCaCrRemoteVirtualDisplayName : nullptr;
 }
 
 void MacHeadlessDisplay::Release() {
@@ -183,4 +183,4 @@ void MacHeadlessDisplay::Update(bool enabled, bool capturing, int frame_rate) {
   next_check_ = now + std::chrono::seconds(8);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -11,7 +11,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Guarded by GuiRuntime's connection_status_mutex_. Only incoming sessions
 // that reached Connected can request a lock; terminal callbacks may repeat.
@@ -36,6 +36,6 @@ class DisconnectLockPolicy {
   bool pending_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

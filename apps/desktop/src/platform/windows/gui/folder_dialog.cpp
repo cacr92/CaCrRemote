@@ -8,7 +8,7 @@
 
 #include "filesystem_utf8.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 std::wstring DialogTitle(const std::string& title) {
@@ -104,4 +104,4 @@ std::string ChooseWindowsFolder(HWND owner, const std::string& title,
   return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

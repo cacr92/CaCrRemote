@@ -23,7 +23,7 @@
 #include "runtime/cursor_image.h"
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class UpdateChecker;
 class UnattendedPower;
@@ -174,7 +174,7 @@ private:
   bool ip_only_conflict_ = false;
 #endif
   void ApplySettingsFromConfig(bool reconnect);
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
   void CheckPortableWindowsService();
   void StartPortableWindowsServiceInstall();
   void JoinPortableWindowsServiceInstallThread();
@@ -211,7 +211,7 @@ private:
 
   std::unique_ptr<SlintUi> ui_;
   std::unique_ptr<UpdateChecker> update_checker_;
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
 #endif
   CursorStateProvider cursor_state_provider_;
@@ -232,6 +232,6 @@ private:
 #endif
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

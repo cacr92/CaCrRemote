@@ -11,7 +11,7 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Prefer an independent lifetime, so closing the launcher's job cannot kill
 // the cursor helper before it restores the cursor. Some launchers (including
@@ -45,6 +45,6 @@ inline bool CreatePrivacyCursorProcess(const wchar_t* executable,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // _PRIVACY_CURSOR_PROCESS_H_

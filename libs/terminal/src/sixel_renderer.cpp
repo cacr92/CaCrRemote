@@ -4,7 +4,7 @@
 #include <charconv>
 #include <stdexcept>
 
-namespace crossdesk::terminal {
+namespace cacrremote::terminal {
 Viewport SixelViewport(Viewport v) {
   if (v.columns < 1 || v.columns > 240 || v.rows < 1 || v.rows > 100)
     throw std::invalid_argument("invalid Sixel viewport");
@@ -166,4 +166,4 @@ std::string Sixel(const DecodedFrame &frame, const Viewport &viewport) {
   // Four planes at 1920 x 1080 always fit the budget above.
   throw std::runtime_error("Sixel output budget exceeded");
 }
-} // namespace crossdesk::terminal
+} // namespace cacrremote::terminal

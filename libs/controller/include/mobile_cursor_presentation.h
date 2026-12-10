@@ -14,7 +14,7 @@
 #include <chrono>
 #include <optional>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 
 // Owned by one controller session. Callers serialize observations and input.
 struct MobileCursorPresentation {
@@ -84,6 +84,6 @@ struct MobileCursorPresentation {
   bool embedded = false;
 };
 
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

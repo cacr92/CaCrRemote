@@ -25,7 +25,7 @@
 
 extern char** environ;
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Clock = std::chrono::steady_clock;
 
@@ -252,6 +252,6 @@ class LinuxPrivacyBackend final : public PrivacyBackend {
 std::unique_ptr<PrivacyBackend> CreateLinuxPrivacyBackend() {
   return std::make_unique<LinuxPrivacyBackend>();
 }
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

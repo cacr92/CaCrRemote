@@ -24,3 +24,28 @@
 12. 可失败路径返回 `Option`/`Result`，不用 `unwrap`/`expect`/`panic!`（测试代码除外）。
 13. 不新增依赖，除非标准库无法完成；新增依赖需在 `rust/DECISIONS.md` 记录理由。
 14. 测试是交付的一部分：新逻辑必须有单元测试；协议代码必须有差分语料覆盖。
+
+## 技术栈技能（Rust / Tauri）
+
+迁移与后续维护必须参考以下技能；仓库规则优先于技能的通用建议，冲突处记录到 `rust/DECISIONS.md`。
+
+| 技能 | 用途 | 何时使用 |
+| --- | --- | --- |
+| `rust-anything` | 逐单元 bridge / record / diff / gate | 每个迁移单元 |
+| `rust-best-practices` | 借用、错误处理、迭代器、clippy、测试 | 编写或审查 Rust |
+| `rust-systems` | 分层 crate、错误分层、并发、CLI、CI | 设计 crate 边界与服务 |
+| `tauri` | 能力、CSP、IPC 校验、更新签名、性能 | 改动 `apps/desktop-tauri` |
+| `typescript-best-practices` | 仅限 Tauri UI 的 JS | 改动 `apps/desktop-tauri/ui` |
+
+15. Rust 代码遵循借用优先：参数用 `&str`/`&[T]`，避免循环内 `clone`；`Cow` 用于可能借用也可能分配的场景；小 `Copy` 类型按值传递。
+16. 错误分层：库 crate 用 `thiserror` 定义可匹配的错误；二进制/顶层用 `anyhow` 加 `.context`；不用 `Box<dyn Error>` 作为库 API；`?` 优先于手写 `match` 链；lint 抑制用 `#[expect(..., reason = "...")]`，不用 `#[allow]`。
+17. 新增逻辑必须带测试；测试名描述行为而非实现；断言错误时优先 `matches!(..., MyError::Variant(_))`；不为了变绿删除或弱化测试与语料。
+18. crate 依赖只能向内：`wire` ← `controller` ← `core`，`core` 可依赖 `platform`/`controller`/`wire`；叶子类型 crate 不依赖其他工作区 crate；新增能力缺失时必须显式报错，不得静默降级。
+19. 异步与并发：不阻塞运行时（CPU/阻塞 IO 走 `spawn_blocking`）；`tokio::sync::Mutex` 仅用于跨 `.await` 持锁；通道默认有界；长任务检查取消信号。
+20. 日志统一走仓库现有日志设施，新代码不用 `println!`/`log::` 直接输出。
+21. Tauri 改动遵守最小权限：capability 按窗口与目录收敛，禁止 `fs:default`/整个主目录；CSP 保持限制性并开启 `freezePrototype`；前端 `envPrefix` 不含 `TAURI_`。
+22. 所有 Tauri IPC 命令校验输入（长度、范围、路径规范化后必须位于允许目录内）；敏感命令校验窗口来源；重活使用 async 命令，禁止阻塞主线程。
+23. Tauri 共享状态用 `State<Arc<T>>` 或等价结构，避免每次命令克隆大对象；窗口销毁时清理关联资源，复用已有窗口而不是重复创建。
+24. 更新器必须验证签名、大小、哈希与精确下载地址；签名覆盖版本、平台、包名、URL；禁止同版本安装与降级。
+25. 交付前运行并报告：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、全部测试；Tauri 相关改动另跑 `cargo audit`。无法运行的平台测试必须如实说明原因。
+26. 每个迁移单元结束后，把新踩到的坑与用户纠正追加为一条规则；技能内容随迁移进展补充，保持本文件与代码同步。

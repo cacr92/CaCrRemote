@@ -13,7 +13,7 @@
 #include "platform/clipboard_backend.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 static CFRunLoopRef g_monitor_runloop = nullptr;
 
@@ -144,4 +144,4 @@ void WakeClipboardMonitor() {
 }
 
 }  // namespace platform
-}  // namespace crossdesk
+}  // namespace cacrremote

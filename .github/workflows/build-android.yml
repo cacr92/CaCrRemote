@@ -34,16 +34,51 @@ on:
       - "LICENSE"
       - "PRIVACY.md"
       - "apps/android/**"
-      - "apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json"
+      - "apps/ios/CaCrRemoteMobile/Resources/ThirdPartyLicenses.json"
       - "apps/ios/licenses/**"
-      - "deps/submodules/minirtc"
+      - "deps/minirtc"
       - "libs/wire/**"
 
 permissions:
   contents: read
 
 jobs:
+  version-check:
+    name: Check client version change
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Compare client version with the pull request base
+        id: check
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "${BASE}" || "${BASE}" =~ ^0+$ ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git worktree add --detach "${RUNNER_TEMP}/previous" "${BASE}"
+          previous=$(cd "${RUNNER_TEMP}/previous" && python3 scripts/version.py show client --field version)
+          current=$(python3 scripts/version.py show client --field version)
+          git worktree remove --force "${RUNNER_TEMP}/previous"
+          if [[ "${previous}" == "${current}" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
     name: Build on Android (arm64)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -52,15 +87,14 @@ jobs:
     env:
       # Exercise the minimum supported version; local builds may use newer Xmake.
       XMAKE_MIN_VERSION: "3.1.1"
-      CROSSDESK_SOURCE_TAG: ${{ inputs.source_tag || '' }}
-      CROSSDESK_RELEASE_BUILD: ${{ inputs.source_tag && 'YES' || 'NO' }}
+      CACRREMOTE_SOURCE_TAG: ${{ inputs.source_tag || '' }}
+      CACRREMOTE_RELEASE_BUILD: ${{ inputs.source_tag && 'YES' || 'NO' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
           ref: ${{ inputs.source_tag || github.ref }}
-          submodules: recursive
           persist-credentials: false
 
       - name: Set up Java
@@ -85,15 +119,15 @@ jobs:
 
       - name: Install native build tools
         run: |
-          crossdesk_missing_packages=()
-          for crossdesk_package in build-essential cmake ninja-build pkg-config autoconf automake libtool nasm; do
-            if [[ "$(dpkg-query -W -f='${Status}' "${crossdesk_package}" 2>/dev/null || true)" != "install ok installed" ]]; then
-              crossdesk_missing_packages+=("${crossdesk_package}")
+          cacrremote_missing_packages=()
+          for cacrremote_package in build-essential cmake ninja-build pkg-config autoconf automake libtool nasm; do
+            if [[ "$(dpkg-query -W -f='${Status}' "${cacrremote_package}" 2>/dev/null || true)" != "install ok installed" ]]; then
+              cacrremote_missing_packages+=("${cacrremote_package}")
             fi
           done
-          if (( ${#crossdesk_missing_packages[@]} )); then
+          if (( ${#cacrremote_missing_packages[@]} )); then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends "${crossdesk_missing_packages[@]}"
+            sudo apt-get install -y --no-install-recommends "${cacrremote_missing_packages[@]}"
           fi
           if ! python3 -c 'import setuptools, wheel, pip' >/dev/null 2>&1; then
             python3 -m pip install setuptools wheel
@@ -103,8 +137,8 @@ jobs:
       # rather than every SDK/NDK version preinstalled on the runner.
       - name: Select Android SDK directory
         run: |
-          echo "ANDROID_HOME=${RUNNER_TEMP}/crossdesk-android-sdk" >> "${GITHUB_ENV}"
-          echo "ANDROID_SDK_ROOT=${RUNNER_TEMP}/crossdesk-android-sdk" >> "${GITHUB_ENV}"
+          echo "ANDROID_HOME=${RUNNER_TEMP}/cacrremote-android-sdk" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${RUNNER_TEMP}/cacrremote-android-sdk" >> "${GITHUB_ENV}"
 
       - name: Restore Android SDK
         id: android-sdk-cache
@@ -145,8 +179,8 @@ jobs:
         id: native-cache-key
         env:
           CACHE_ENVIRONMENT: ${{ runner.os }}-${{ runner.arch }}-android-arm64-native-v2-ndk28.2.13676358-api26-xmake${{ env.XMAKE_MIN_VERSION }}-python${{ steps.python.outputs.python-version }}
-          RECIPE_HASH: ${{ hashFiles('apps/android/scripts/build_native.py', 'deps/submodules/minirtc/thirdparty/**') }}
-          DEPENDENCY_HASH: ${{ hashFiles('apps/android/native/xmake.lua', 'deps/submodules/minirtc/xmake.lua') }}
+          RECIPE_HASH: ${{ hashFiles('apps/android/scripts/build_native.py', 'deps/minirtc/thirdparty/**') }}
+          DEPENDENCY_HASH: ${{ hashFiles('apps/android/native/xmake.lua', 'deps/minirtc/xmake.lua') }}
         run: |
           prefix="${CACHE_ENVIRONMENT}-image${ImageVersion:?Missing GitHub runner image version}-${RECIPE_HASH}-"
           printf 'prefix=%s\nkey=%s%s\n' "$prefix" "$prefix" "$DEPENDENCY_HASH" >> "$GITHUB_OUTPUT"
@@ -213,7 +247,7 @@ jobs:
           else:
               # Older standalone releases predate the resolver and Gradle properties.
               # Keep their original package version when retrying an existing tag.
-              tag = os.environ["CROSSDESK_SOURCE_TAG"]
+              tag = os.environ["CACRREMOTE_SOURCE_TAG"]
               match = re.fullmatch(r"android-v([0-9]+\.[0-9]+\.[0-9]+)-([0-9]{8})", tag)
               config = Path("apps/android/app/build.gradle").read_text()
               name = re.search(r"versionName\s+'([^']+)'", config)
@@ -232,8 +266,8 @@ jobs:
           log="${RUNNER_TEMP}/gradle-assemble.log"
           for attempt in 1 2 3; do
             if ./gradlew --no-daemon --stacktrace \
-                -PcrossdeskVersionName="${ANDROID_VERSION_NAME}" \
-                -PcrossdeskVersionCode="${ANDROID_VERSION_CODE}" \
+                -PcacrremoteVersionName="${ANDROID_VERSION_NAME}" \
+                -PcacrremoteVersionCode="${ANDROID_VERSION_CODE}" \
                 :app:assembleDebug :app:assembleRelease 2>&1 | tee "$log"; then
               break
             else
@@ -292,14 +326,14 @@ jobs:
                   if (element["versionName"] != os.environ["ANDROID_VERSION_NAME"] or
                       element["versionCode"] != int(os.environ["ANDROID_VERSION_CODE"])):
                       raise ValueError(f"Unexpected Android {variant} version: {element}")
-          output = Path(os.environ["RUNNER_TEMP"]) / "crossdesk-android"
+          output = Path(os.environ["RUNNER_TEMP"]) / "cacrremote-android"
           for variant, source in (
               ("unsigned", "release/app-release-unsigned.apk"),
               ("debug", "debug/app-debug.apk"),
           ):
               destination = output / variant
               destination.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(apk_dir / source, destination / f"crossdesk-android-arm64-{variant}-{version}.apk")
+              shutil.copyfile(apk_dir / source, destination / f"cacrremote-android-arm64-{variant}-{version}.apk")
           with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
               stream.write(f"version={version}\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
@@ -311,14 +345,14 @@ jobs:
       - name: Upload unsigned Release APK
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-android-arm64-unsigned-${{ steps.package.outputs.version }}
-          path: ${{ runner.temp }}/crossdesk-android/unsigned/*.apk
+          name: cacrremote-android-arm64-unsigned-${{ steps.package.outputs.version }}
+          path: ${{ runner.temp }}/cacrremote-android/unsigned/*.apk
           if-no-files-found: error
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-android-arm64-debug-${{ steps.package.outputs.version }}
-          path: ${{ runner.temp }}/crossdesk-android/debug/*.apk
+          name: cacrremote-android-arm64-debug-${{ steps.package.outputs.version }}
+          path: ${{ runner.temp }}/cacrremote-android/debug/*.apk
           if-no-files-found: error
           retention-days: 14

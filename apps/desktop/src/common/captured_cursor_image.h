@@ -1,11 +1,11 @@
-#ifndef CROSSDESK_CAPTURED_CURSOR_IMAGE_H_
-#define CROSSDESK_CAPTURED_CURSOR_IMAGE_H_
+#ifndef CACRREMOTE_CAPTURED_CURSOR_IMAGE_H_
+#define CACRREMOTE_CAPTURED_CURSOR_IMAGE_H_
 
 #include <algorithm>
 #include <cstdint>
 #include <remote_cursor_bitmap.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline uint8_t StraightCursorChannel(uint8_t channel, uint8_t alpha) {
   return alpha == 0 ? 0
@@ -20,6 +20,6 @@ inline void WriteStraightCursorPixel(uint8_t* rgba, uint32_t argb) {
   rgba[3] = alpha;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

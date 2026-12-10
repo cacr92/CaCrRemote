@@ -15,7 +15,7 @@
 
 #include "keyboard_state.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class CapturedKeyboardQueue {
  public:
@@ -77,6 +77,6 @@ class CapturedKeyboardQueue {
   PressedKeys pressed_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

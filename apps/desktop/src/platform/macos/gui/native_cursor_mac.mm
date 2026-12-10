@@ -9,9 +9,9 @@
 #include <list>
 #include <utility>
 
-using crossdesk::CapturedCursorImage;
-using crossdesk::NativeCursorBounds;
-using crossdesk::NativeCursorKey;
+using cacrremote::CapturedCursorImage;
+using cacrremote::NativeCursorBounds;
+using cacrremote::NativeCursorKey;
 
 namespace {
 
@@ -42,7 +42,7 @@ NSCursor* TransparentCursor() {
 
 }  // namespace
 
-@interface CrossDeskNativeStreamCursor : NSObject {
+@interface CaCrRemoteNativeStreamCursor : NSObject {
  @public
   Class originalClass;
   Class cursorClass;
@@ -60,7 +60,7 @@ NSCursor* TransparentCursor() {
 - (void)focusChanged:(NSNotification*)notification;
 @end
 
-@implementation CrossDeskNativeStreamCursor
+@implementation CaCrRemoteNativeStreamCursor
 - (BOOL)isEligible {
   return self.cursor && NSApp.isActive && self.view.window.isKeyWindow;
 }
@@ -107,7 +107,7 @@ NSCursor* TransparentCursor() {
 
 namespace {
 
-CrossDeskNativeStreamCursor* State(NSView* view) {
+CaCrRemoteNativeStreamCursor* State(NSView* view) {
   return objc_getAssociatedObject(view, &cursor_state_key);
 }
 
@@ -141,10 +141,10 @@ void MouseMovedOrEntered(NSView* view, SEL selector, NSEvent* event) {
   if (state.isEligible && state.containsMouse) [state.cursor set];
 }
 
-CrossDeskNativeStreamCursor* Install(NSView* view) {
+CaCrRemoteNativeStreamCursor* Install(NSView* view) {
   const Class original = object_getClass(view);
   if (original != view.class) return nil;  // A KVO view reports its original class.
-  NSString* name = [@"CrossDeskNativeCursor_" stringByAppendingString:NSStringFromClass(original)];
+  NSString* name = [@"CaCrRemoteNativeCursor_" stringByAppendingString:NSStringFromClass(original)];
   Class subclass = objc_lookUpClass(name.UTF8String);
   if (!subclass) {
     subclass = objc_allocateClassPair(original, name.UTF8String, 0);
@@ -160,7 +160,7 @@ CrossDeskNativeStreamCursor* Install(NSView* view) {
     objc_registerClassPair(subclass);
   }
 
-  auto* state = [CrossDeskNativeStreamCursor new];
+  auto* state = [CaCrRemoteNativeStreamCursor new];
   state.view = view;
   state->originalClass = original;
   state->cursorClass = subclass;
@@ -169,10 +169,10 @@ CrossDeskNativeStreamCursor* Install(NSView* view) {
   return state;
 }
 
-NSCursor* GetBitmapCursor(CrossDeskNativeStreamCursor* state, const crossdesk::NativeCursorSpec& spec) {
+NSCursor* GetBitmapCursor(CaCrRemoteNativeStreamCursor* state, const cacrremote::NativeCursorSpec& spec) {
   const auto& bitmap = *spec.bitmap;
-  const NativeCursorKey key{spec.image_id, crossdesk::NativeCursorExtent(bitmap.width, spec.scale),
-                           crossdesk::NativeCursorExtent(bitmap.height, spec.scale)};
+  const NativeCursorKey key{spec.image_id, cacrremote::NativeCursorExtent(bitmap.width, spec.scale),
+                           cacrremote::NativeCursorExtent(bitmap.height, spec.scale)};
   auto& entries = state->bitmaps;
   auto found = std::find_if(entries.begin(), entries.end(), [&](const auto& item) { return item.first == key; });
   if (found != entries.end()) {
@@ -182,12 +182,12 @@ NSCursor* GetBitmapCursor(CrossDeskNativeStreamCursor* state, const crossdesk::N
   auto* cursor = MakeCursor(bitmap, key.width, key.height);
   if (cursor) {
     entries.emplace_front(key, cursor);
-    crossdesk::TrimNativeCursorCache(entries);
+    cacrremote::TrimNativeCursorCache(entries);
   }
   return cursor;
 }
 
-void SetCursorState(CrossDeskNativeStreamCursor* state, NSCursor* cursor, NativeCursorBounds bounds) {
+void SetCursorState(CaCrRemoteNativeStreamCursor* state, NSCursor* cursor, NativeCursorBounds bounds) {
   NSCursor* previous = state.cursor;
   if (previous == cursor && state.bounds == bounds) return;
   state.cursor = cursor;
@@ -204,7 +204,7 @@ void SetCursorState(CrossDeskNativeStreamCursor* state, NSCursor* cursor, Native
 
 }  // namespace
 
-namespace crossdesk {
+namespace cacrremote {
 
 NativeCursorMode ApplyNativeStreamCursor(void* opaque, const NativeCursorSpec& spec) {
   NSView* view = (__bridge NSView*)opaque;
@@ -239,4 +239,4 @@ void ClearNativeStreamCursor(void* opaque) {
   [view.window invalidateCursorRectsForView:view];
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -14,9 +14,7 @@
 !apps/desktop/xmake/**
 !deps/thirdparty/
 !deps/thirdparty/**
-!deps/submodules/
-!deps/submodules/xmake.lua
-!deps/submodules/minirtc/
-!deps/submodules/minirtc/xmake.lua
-!deps/submodules/minirtc/thirdparty/
-!deps/submodules/minirtc/thirdparty/**
+!deps/minirtc/
+!deps/minirtc/xmake.lua
+!deps/minirtc/thirdparty/
+!deps/minirtc/thirdparty/**

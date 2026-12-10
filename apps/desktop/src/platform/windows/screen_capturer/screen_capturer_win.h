@@ -30,7 +30,7 @@
 #include "../service/shared_capture_configuration.h"
 #include "headless_recovery.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class CapturedNv12FramePool;
 class PrivacyCursorGuard;
@@ -215,5 +215,5 @@ class ScreenCapturerWin : public ScreenCapturer {
                                     std::string* error_out);
   void CloseSecureDesktopSharedFrame();
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

@@ -10,7 +10,7 @@
 #include <Carbon/Carbon.h>
 #include <IOKit/hidsystem/IOLLEvent.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct MacModifierSide {
   CGKeyCode key;
@@ -35,6 +35,6 @@ inline constexpr MacModifierPair kMacModifierPairs[] = {
                                   {kVK_RightCommand, NX_DEVICERCMDKEYMASK, 0x5C}}},
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

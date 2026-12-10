@@ -1,6 +1,6 @@
 # 迁移决策记录（ADR）
 
-本文件记录 CrossDesk 迁移到 Rust + Tauri 的关键决策。每条决策一旦确定，后续单元必须遵守；
+本文件记录 CaCrRemote 迁移到 Rust + Tauri 的关键决策。每条决策一旦确定，后续单元必须遵守；
 如需推翻，先在此追加新的 ADR 说明原因，不得静默改变。
 
 ---
@@ -10,7 +10,7 @@
 **状态**：已接受（2026-12-09）
 
 **背景**：仓库包含 6 个应用（desktop、cli、mcp、android、ios、harmony）和 3 个共享库
-（wire、controller、terminal），另有 MiniRTC 子模块（约 7.5 万行 C++ WebRTC）。
+（wire、controller、terminal），另有仓库内的 MiniRTC 源码（约 7.5 万行 C++ WebRTC）。
 
 **决策**：本次迁移覆盖
 - `libs/wire`（协议契约）→ Rust crate
@@ -63,7 +63,7 @@ FFI 边界必须：
 风险不可控。
 
 **决策**：MiniRTC 保持为 C++ 依赖，Rust 侧通过其 C ABI（`minirtc.h`）调用。
-新增一个 `crossdesk-minirtc-sys` 绑定层，用 `bindgen` 或手写 `extern "C"` 声明，
+新增一个 `cacrremote-minirtc-sys` 绑定层，用 `bindgen` 或手写 `extern "C"` 声明，
 再包一层安全 Rust API。
 
 **后果**：桌面端二进制仍链接 C++ MiniRTC 静态库。构建系统需同时驱动 Cargo 与
@@ -217,7 +217,7 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 
 ---
 
-## ADR-010 `crossdesk-core` 的依赖：getrandom、libc、serde_json
+## ADR-010 `cacrremote-core` 的依赖：getrandom、libc、serde_json
 
 **状态**：已接受（2026-12-09）
 
@@ -230,7 +230,7 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 - `serde_json`：配置里的设备映射与窗口尺寸按 JSON 存储，格式必须与
   nlohmann::json 的数组/对象输出一致（`Map` 默认有序）。
 - `ed25519-dalek`、`sha2`：更新信封签名与安装包摘要，与 ADR-005 的
-  `crossdesk-controller` 使用同一实现，验证结果与 OpenSSL 逐字节一致。
+  `cacrremote-controller` 使用同一实现，验证结果与 OpenSSL 逐字节一致。
 
 **后果**：三者都是工作区常用 crate；不引入新的传递依赖风险。
 
@@ -244,7 +244,7 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 规则必须能在没有 MiniRTC 的单元测试里验证，而桌面窗口需要真实 peer。
 
 **决策**：
-- `crossdesk-controller::controller_session` 持有 `Transport` trait 对象
+- `cacrremote-controller::controller_session` 持有 `Transport` trait 对象
   （`join`/`leave`/`send`/`request_video_keyframe`）。Tauri 侧用
   `PeerTransport` 包住 `Arc<Mutex<Peer>>`；单测用记录器。
 - 库回调只把有界事件放进 `Mutex<VecDeque>`，`tick` 在所有者线程处理，
@@ -272,8 +272,8 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 
 **决策**：
 - `apps/desktop-tauri` 用 Tauri 2 承载纯 HTML/CSS/JS（`ui/`，无打包步骤），
-  窗口动作只通过 `#[tauri::command]` 调用 `crossdesk-core` /
-  `crossdesk-controller`；平台差异留在 `crossdesk-platform`。
+  窗口动作只通过 `#[tauri::command]` 调用 `cacrremote-core` /
+  `cacrremote-controller`；平台差异留在 `cacrremote-platform`。
 - 本地化仍以 `localization/catalog.json` 为唯一来源，编译期嵌入，
   Rust 与 Web 侧共享键；新增文案只改 catalog 并运行生成脚本校验。
 - 文件浏览、诊断导出、登录项与断线锁屏以独立命令接入；需要系统对话框时

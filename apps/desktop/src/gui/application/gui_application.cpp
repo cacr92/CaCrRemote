@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 #include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
 #include "features/feedback/diagnostic_export.h"
@@ -119,13 +119,13 @@
 #include "ui/release_notes_text.h"
 #include "ui/ui_localization.h"
 #include "update_checker.h"
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
 #include "updater/update_controller.h"
 #endif
 #include "window_geometry.h"
 #include "window_presentation.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 using namespace std::chrono_literals;
@@ -1603,7 +1603,7 @@ GuiApplication::GuiApplication(std::unique_ptr<ConfigCenter> config) {
 }
 GuiApplication::~GuiApplication() {
 #if defined(__linux__) && !defined(__OHOS__)
-  crossdesk_set_wayland_keyboard_observer(nullptr, nullptr);
+  cacrremote_set_wayland_keyboard_observer(nullptr, nullptr);
 #endif
 }
 
@@ -1616,7 +1616,7 @@ int GuiApplication::Run(bool login_launch) {
   std::string activation_error;
   activation_receiver->Start(activation_error);
 #endif
-  path_manager_ = std::make_unique<PathManager>("CrossDesk");
+  path_manager_ = std::make_unique<PathManager>("CaCrRemote");
   if (!path_manager_) {
     return -1;
   }
@@ -1636,7 +1636,7 @@ int GuiApplication::Run(bool login_launch) {
     config_center_ = std::make_unique<ConfigCenter>(path_manager_->GetCachePath() / "config.ini");
 #if defined(__linux__) && !defined(__OHOS__)
   if (config_center_->IsIpDirectOnly() &&
-      (HeadlessConsole::Instance().active() || std::getenv("CROSSDESK_HEADLESS_ACTIVE"))) {
+      (HeadlessConsole::Instance().active() || std::getenv("CACRREMOTE_HEADLESS_ACTIVE"))) {
     auto& console = HeadlessConsole::Instance();
     console.SetLanguage(static_cast<int>(config_center_->GetLanguage()));
     const auto message = console.Text("console_ip_only_unsupported");
@@ -1662,7 +1662,7 @@ int GuiApplication::Run(bool login_launch) {
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
       if (!login_launch) {
         std::wstring text =
-            L"CrossDesk could not attach to the shared machine identity.\n\n";
+            L"CaCrRemote could not attach to the shared machine identity.\n\n";
         if (!identity_error.empty()) {
           const int needed = MultiByteToWideChar(
               CP_UTF8, 0, identity_error.data(),
@@ -1675,8 +1675,8 @@ int GuiApplication::Run(bool login_launch) {
             text += L"Reason: " + wide_error + L"\n\n";
           }
         }
-        text += L"Correct the reported problem, then open CrossDesk again.";
-        MessageBoxW(nullptr, text.c_str(), L"CrossDesk",
+        text += L"Correct the reported problem, then open CaCrRemote again.";
+        MessageBoxW(nullptr, text.c_str(), L"CaCrRemote",
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
       }
       return -1;
@@ -1688,7 +1688,7 @@ int GuiApplication::Run(bool login_launch) {
   StartMacPermissionMigration(false);
 #endif
 
-  LOG_INFO("CrossDesk version: {} (Slint UI)", CROSSDESK_VERSION);
+  LOG_INFO("CaCrRemote version: {} (Slint UI)", CACRREMOTE_VERSION);
 
   strncpy(signal_server_ip_self_, config_center_->GetSignalServerHost().c_str(),
           sizeof(signal_server_ip_self_) - 1);
@@ -1750,9 +1750,9 @@ int GuiApplication::Run(bool login_launch) {
   LOG_INFO("Slint backend: {}; {}", backend.backend, backend.diagnostic);
 #endif
   InitializeModules();
-  update_checker_ = std::make_unique<UpdateChecker>(CROSSDESK_VERSION,
+  update_checker_ = std::make_unique<UpdateChecker>(CACRREMOTE_VERSION,
       [this] { return CheckUpdateViaProxy(config_center_->GetUpdateProxy()); });
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif
   InitializeUi();
@@ -1848,7 +1848,7 @@ bool GuiApplication::InitializeSDL() {
 #ifdef _WIN32
   // Slint owns the visible windows. SDL needs a window of its own to take
   // ownership of the Win32 clipboard. SDL_Quit destroys it with the video driver.
-  if (!SDL_CreateWindow("CrossDesk Clipboard", 1, 1, SDL_WINDOW_HIDDEN)) {
+  if (!SDL_CreateWindow("CaCrRemote Clipboard", 1, 1, SDL_WINDOW_HIDDEN)) {
     LOG_WARN("Failed to create clipboard owner window: {}", SDL_GetError());
   }
 #endif
@@ -1880,7 +1880,7 @@ void GuiApplication::InitializeModules() {
 
 void GuiApplication::InitializeUi() {
 #if defined(__linux__) && !defined(__OHOS__)
-  crossdesk_set_wayland_keyboard_observer(
+  cacrremote_set_wayland_keyboard_observer(
       [](void* context, uint64_t surface, uint32_t seat, WaylandKeyEvent kind,
          uint32_t value, uint64_t order) {
         static_cast<KeyboardController*>(context)->ObserveWaylandKey(
@@ -1922,14 +1922,14 @@ void GuiApplication::InitializeUi() {
     wayland_display_guard.emplace("WAYLAND_DISPLAY");
     wayland_socket_guard.emplace("WAYLAND_SOCKET");
   }
-  // Match crossdesk.desktop even when the Debian launcher runs crossdesk-bin.
+  // Match cacrremote.desktop even when the Debian launcher runs cacrremote-bin.
   // Set this before creating any windows so X11 and Wayland share the same id.
-  slint::set_xdg_app_id("crossdesk");
+  slint::set_xdg_app_id("cacrremote");
 #endif
   ui_ = std::make_unique<SlintUi>();
 #if defined(__linux__) && !defined(__OHOS__)
   // Headless sessions already report the corrections in the log.
-  if (!HeadlessConsole::Instance().active() && !std::getenv("CROSSDESK_HEADLESS_ACTIVE"))
+  if (!HeadlessConsole::Instance().active() && !std::getenv("CACRREMOTE_HEADLESS_ACTIVE"))
 #endif
   {
     std::string details;
@@ -1972,7 +1972,7 @@ void GuiApplication::InitializeUi() {
 #endif
   const auto last_presented = config_center_->GetLastPresentedRelease();
   ui_->main->set_release_welcome_pending(
-      last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+      last_presented.empty() || IsNewerVersion(last_presented, CACRREMOTE_VERSION));
 #if defined(__APPLE__)
   SetMacStreamImmersiveFullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
   ui_->video_scheduler.Start([this](double queued_ms) {
@@ -2157,19 +2157,19 @@ void GuiApplication::InitializeSystemTray() {
   ui_->tray = std::make_unique<WinTray>(
       std::move(show_window), std::move(hide_window),
       std::move(open_settings), std::move(exit_app), LoadSlintTrayIcon(),
-      L"CrossDesk", localization_language_index_);
+      L"CaCrRemote", localization_language_index_);
 #elif defined(__APPLE__)
   ui_->tray = std::make_unique<MacTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
-      std::move(exit_app), "CrossDesk", localization_language_index_);
+      std::move(exit_app), "CaCrRemote", localization_language_index_);
 #elif defined(__OHOS__)
   ui_->tray = std::make_unique<HarmonyTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
-      std::move(exit_app), "CrossDesk", localization_language_index_);
+      std::move(exit_app), "CaCrRemote", localization_language_index_);
 #elif (defined(__linux__) && !defined(__OHOS__))
   ui_->tray = std::make_unique<LinuxTray>(
       std::move(show_window), std::move(hide_window),
-      std::move(open_settings), std::move(exit_app), "CrossDesk",
+      std::move(open_settings), std::move(exit_app), "CaCrRemote",
       localization_language_index_);
 #endif
 #endif
@@ -2807,17 +2807,17 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
                                    : slint::SharedString{});
   });
   main->on_cancel_update([this] {
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
     if (updater_ && updater_->busy()) updater_->Cancel();
 #endif
   });
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://crossdesk.cn");
+                                                   : "https://github.com/cacr92/CaCrRemote");
   });
   main->on_open_download([this, main] {
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
     const auto& latest = update_checker_->latest();
     if (updater_ && updater_->busy()) return;
     if (updater_ && latest && updater_->Available(latest->update_envelope)) {
@@ -2833,7 +2833,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!main->get_update_confirm_open()) return;
     for (const auto& window : {ui_->main, ui_->wall})
       window->set_update_confirm_open(false);
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
     const auto& latest = update_checker_->latest();
     if (!updater_ || updater_->busy() || !latest ||
         !updater_->Available(latest->update_envelope)) return;
@@ -2852,7 +2852,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
-  main->on_open_website([this] { OpenUrl("https://crossdesk.cn"); });
+  main->on_open_website([this] { OpenUrl("https://github.com/cacr92/CaCrRemote"); });
   main->on_prepare_vb_cable([this] {
 #ifdef _WIN32
     std::lock_guard lock(incoming_microphone_mutex_);
@@ -2884,8 +2884,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
     // Retry if the initial write failed while the dialog was on screen.
-    if (config_center_->GetLastPresentedRelease() != CROSSDESK_VERSION &&
-        config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
+    if (config_center_->GetLastPresentedRelease() != CACRREMOTE_VERSION &&
+        config_center_->SetLastPresentedRelease(CACRREMOTE_VERSION) != 0) {
       LOG_WARN("Could not persist the displayed release version");
     }
   });
@@ -2969,7 +2969,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_open_portable_service([this] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
     if (portable_service_install_state_.load(std::memory_order_acquire) ==
         PortableServiceInstallState::installing) return;
     JoinPortableWindowsServiceInstallThread();
@@ -2984,7 +2984,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_install_portable_service([this, main] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
     portable_service_do_not_remind_ = false;
     main->set_portable_service_do_not_remind(false);
     if (main->get_gallery_mode()) ui_->main->show();
@@ -2992,7 +2992,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_cancel_portable_service([this, main] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
     if (portable_service_install_state_.load(std::memory_order_acquire) ==
         PortableServiceInstallState::installing) {
       return;
@@ -3008,7 +3008,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_acknowledge_portable_service([this] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
     show_portable_service_install_window_ = false;
     portable_service_installed_ =
         portable_service_install_state_.load(std::memory_order_acquire) ==
@@ -3017,7 +3017,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_acknowledge_portable_service_suppressed([this] {
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
     show_portable_service_prompt_suppressed_window_ = false;
 #endif
   });
@@ -3779,7 +3779,7 @@ void GuiApplication::Tick() {
         ui_->main_activation_attempts = 0;
     } else {
       if (!ui_->x11_focus_display) ui_->x11_focus_display = XOpenDisplay(nullptr);
-      if (X11ActivateWindow(ui_->x11_focus_display, "CrossDesk"))
+      if (X11ActivateWindow(ui_->x11_focus_display, "CaCrRemote"))
         ui_->main_activation_attempts = 0;
     }
     if (ui_->main_activation_attempts == 0) ui_->main_activation_token.clear();
@@ -3905,7 +3905,7 @@ void GuiApplication::Tick() {
       !ui_->file_dialog_open && !HasActiveSession()) {
     ui_->main->set_release_welcome_open(true);
     ui_->main->set_release_welcome_pending(false);
-    if (config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
+    if (config_center_->SetLastPresentedRelease(CACRREMOTE_VERSION) != 0) {
       LOG_WARN("Could not persist the displayed release version");
     }
   }
@@ -3933,7 +3933,7 @@ void GuiApplication::Tick() {
 }
 
 void GuiApplication::PollUpdateCheck() {
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
   if (updater_) {
     // The event loop is running and initialization has completed.
     static bool startup_confirmed = false;
@@ -4648,7 +4648,7 @@ void GuiApplication::SyncMainWindow() {
         main->set_update_check_status(ui::UpdateCheckStatus::CertificateError);
         break;
     }
-    main->set_current_version(CROSSDESK_VERSION);
+    main->set_current_version(CACRREMOTE_VERSION);
     main->set_latest_version(UiText(latest_version_));
     main->set_release_name(UiText(release_name_));
     main->set_release_date(UiText(release_date_));
@@ -4911,7 +4911,7 @@ void GuiApplication::SyncPlatformDialogs() {
         state != VbCableSetup::installing && state != VbCableSetup::restart_required);
   }
 #endif
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
   CheckPortableWindowsService();
   const PortableServiceInstallState state =
       portable_service_install_state_.load(std::memory_order_acquire);
@@ -5008,7 +5008,7 @@ void GuiApplication::SyncXWaylandWindowActivation() {
   const auto pid = active_window ? X11GetWindowProcessId(display, active_window) : std::nullopt;
   const auto title = active_window && (!pid || *pid == static_cast<unsigned long>(getpid()))
                          ? X11WindowTitle(display, active_window) : std::string{};
-  ui_->main->set_window_active(title == "CrossDesk");
+  ui_->main->set_window_active(title == "CaCrRemote");
   const bool wall_active = title == std::string(ui_->wall->get_window_title());
   ui_->wall->set_window_active(wall_active);
   if (!wall_active && !ui_->gallery_control_id.empty()) ReleaseControl();
@@ -5354,7 +5354,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
     view.endpoint = FormatPeerId(view.session->remote_id_.c_str());
   }
 #if defined(__linux__) && !defined(__OHOS__)
-  stream->window().set_xdg_app_id("crossdesk-remote-control");
+  stream->window().set_xdg_app_id("cacrremote-remote-control");
   stream->set_custom_titlebar(ui_->main->get_custom_titlebar());
 #endif
 #if defined(_WIN32)
@@ -5483,7 +5483,7 @@ void GuiApplication::BindDisplayWindowInput(StreamView& view, int slot) {
 #if defined(_WIN32)
   window->set_windows_titlebar(true);
 #elif defined(__linux__) && !defined(__OHOS__)
-  window->window().set_xdg_app_id("crossdesk-remote-control");
+  window->window().set_xdg_app_id("cacrremote-remote-control");
   window->set_custom_titlebar(view.window->get_custom_titlebar());
   window->on_stream_title_drag([&display](int phase, float x, float y) {
     DragWindow(display.window, phase, x, y, display.drag);
@@ -5697,7 +5697,7 @@ void GuiApplication::SyncStreamDisplayTabs(StreamView& view, bool connected) {
   for (size_t index = 0; index < display_info.size(); ++index) {
     const auto& name = display_info[index].name;
     auto full_name = UiText(localization::FormatDisplayLabel(index, name, localization_language_index_));
-    const auto& type = name == kCrossDeskVirtualDisplayName
+    const auto& type = name == kCaCrRemoteVirtualDisplayName
         ? localization::Literal("虚拟屏", localization_language_index_)
         : localization::display_screen[localization_language_index_];
     auto tab_label = UiText(type + " " + std::to_string(index + 1));
@@ -5772,7 +5772,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   auto& stream = view.window;
   const auto& props = view.session;
   const auto name = SessionDisplayName(props->remote_id_);
-  auto title = "CrossDesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
+  auto title = "CaCrRemote — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
   if (view.endpoint_window_number > 1) title += " #" + std::to_string(view.endpoint_window_number);
   stream->set_session_title(UiText(title));
 #if _WIN32
@@ -7001,7 +7001,7 @@ bool GuiApplication::CanChangeIpOnlyPolicy() const {
   return QueryUnattendedEnabled(enabled) && !enabled &&
       !SharedHostIdentity::Configured() && !IsSharedIdentityServiceConfigured();
 #elif defined(__linux__)
-  return !HeadlessConsole::Instance().active() && !std::getenv("CROSSDESK_HEADLESS_ACTIVE");
+  return !HeadlessConsole::Instance().active() && !std::getenv("CACRREMOTE_HEADLESS_ACTIVE");
 #else
   return true;
 #endif
@@ -8152,7 +8152,7 @@ std::string GuiApplication::DiagnosticReport(bool failure) const {
   char report[2048]{};
   if (MiniRtcReadDiagnosticReport(DiagnosticDirectory().c_str(), host.c_str(), port,
                                   failure, report, sizeof(report)) != 0) return {};
-  return std::string("CrossDesk ") + CROSSDESK_VERSION + " (" + SDL_GetPlatform() + ")\n" + report;
+  return std::string("CaCrRemote ") + CACRREMOTE_VERSION + " (" + SDL_GetPlatform() + ")\n" + report;
 }
 
 void GuiApplication::ExportDiagnosticLogs() {
@@ -8196,7 +8196,7 @@ void GuiApplication::ExportDiagnosticLogs() {
       directories.application = exec_log_path_;
       directories.transport = dll_log_path_;
 #ifdef _WIN32
-      directories.user_profile = platform::GetLogPath("CrossDesk");
+      directories.user_profile = platform::GetLogPath("CaCrRemote");
       if (managed_host_frontend_) {
         directories.host = PathFromUtf8(local_host_status_.diagnostic_log_directory);
         directories.host_components = PathFromUtf8(local_host_status_.diagnostic_component_directory);
@@ -8206,7 +8206,7 @@ void GuiApplication::ExportDiagnosticLogs() {
 #endif
       ui_->diagnostic_export = std::async(std::launch::async,
           [directories = std::move(directories), destination] {
-            return feedback::ExportDiagnostics(directories, destination, CROSSDESK_VERSION);
+            return feedback::ExportDiagnostics(directories, destination, CACRREMOTE_VERSION);
           });
     } catch (...) {
       for (const auto& window : {ui_->main, ui_->wall}) {
@@ -9978,7 +9978,7 @@ void GuiApplication::Cleanup() {
   ui_->clipboard_notification.reset();
   ui_->timer.stop();
   ui_->video_timer.stop();
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
   JoinPortableWindowsServiceInstallThread();
 #endif
   privacy_.Disable();
@@ -10004,10 +10004,10 @@ void GuiApplication::Cleanup() {
   if (update_checker_) {
     update_checker_->Stop();
   }
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
   updater_.reset();
 #endif
   SDL_Quit();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

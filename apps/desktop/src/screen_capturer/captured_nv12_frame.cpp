@@ -12,7 +12,7 @@
 #include <new>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 bool GetNv12Size(uint32_t width, uint32_t height, size_t* size) {
@@ -162,4 +162,4 @@ int CapturedNv12Frame::CopyToNv12(void* owner, uint8_t* destination,
   return 0;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

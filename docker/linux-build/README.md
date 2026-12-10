@@ -8,21 +8,19 @@
 
 ## 生成本地构建镜像
 
-先安装 Docker，并下载包含子模块的完整源码。在仓库根目录执行与本机架构对应的一条命令。
+先安装 Docker，并下载完整源码。在仓库根目录执行与本机架构对应的一条命令。
 
 x64 / amd64：
 
 ```sh
-git submodule update --init --recursive
-docker build -f docker/linux-build/Dockerfile -t crossdesk-build:local .
+docker build -f docker/linux-build/Dockerfile -t cacrremote-build:local .
 ```
 
 arm64 使用 Ubuntu 基础镜像，不包含 CUDA SDK：
 
 ```sh
-git submodule update --init --recursive
 docker build -f docker/linux-build/Dockerfile \
-  --build-arg BASE_IMAGE=ubuntu:20.04 -t crossdesk-build:local .
+  --build-arg BASE_IMAGE=ubuntu:20.04 -t cacrremote-build:local .
 ```
 
 以上命令在当前架构构建，不自动生成两个架构的安装包。需要另一架构时，在对应环境构建。
@@ -32,15 +30,15 @@ docker build -f docker/linux-build/Dockerfile \
 从仓库根目录启动：
 
 ```sh
-docker run --rm -it -v "$PWD:/workspace" -w /workspace crossdesk-build:local
+docker run --rm -it -v "$PWD:/workspace" -w /workspace cacrremote-build:local
 ```
 
 在容器中执行：
 
 ```sh
-verify-crossdesk-build-image
+verify-cacrremote-build-image
 xmake f -c -m release --USE_CUDA=false --toolchain=gcc-10 -y
-xmake b crossdesk
+xmake b cacrremote
 ```
 
 源码目录挂载到容器中，编译输出会保留在主机的 `build/` 中。容器默认以 root 运行，Linux 主机上的产物可能归 root 所有。更换架构或工具链后需重新配置，避免使用不匹配的旧产物。
@@ -51,7 +49,7 @@ xmake b crossdesk
 
 镜像提供编译用的 PipeWire 0.3 / SPA 头文件，不会把 PipeWire 动态库打进安装包。运行 Wayland 采集需要被控主机提供 PipeWire 0.3 和桌面授权组件；没有它们时可使用 X11。
 
-构建容器不是远程桌面运行环境。要在无显示器的 Linux 主机运行 CrossDesk，请按 [无头运行指南](../../docs/HEADLESS.md) 准备现有桌面或独立虚拟桌面。
+构建容器不是远程桌面运行环境。要在无显示器的 Linux 主机运行 CaCrRemote，请按 [无头运行指南](../../docs/HEADLESS.md) 准备现有桌面或独立虚拟桌面。
 
 ## 镜像发布与维护
 
@@ -64,7 +62,7 @@ xmake b crossdesk
 全部通过后再合并为同一个 multi-arch 镜像：
 
 ```text
-crossdesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.1.1-rust1.95.0
+cacrremote/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.1.1-rust1.95.0
 ```
 
 Docker 会根据运行机器自动选择正确架构。amd64 变体以
@@ -74,7 +72,7 @@ Docker 会根据运行机器自动选择正确架构。amd64 变体以
 
 Ubuntu 20.04 仓库只提供 PipeWire 0.2。镜像通过
 `install-pipewire-sdk.sh` 安装固定版本的 PipeWire 0.3.48/SPA 头文件，但不
-安装或打包 PipeWire 动态库。CrossDesk 在运行时通过 `dlopen()` 使用宿主系统
+安装或打包 PipeWire 动态库。CaCrRemote 在运行时通过 `dlopen()` 使用宿主系统
 提供的 PipeWire 0.3：Ubuntu 20.04 没有该运行库时仍可使用 X11（以及构建时
 启用的 DRM），Ubuntu 22.04 及更高版本则可使用 Wayland 捕获。
 
@@ -85,7 +83,7 @@ Ubuntu 20.04 仓库只提供 PipeWire 0.2。镜像通过
 
 在仓库的 Actions secrets 中配置：
 
-- `DOCKERHUB_USERNAME`：有权推送 `crossdesk/ubuntu20.04` 的 Docker Hub 用户名
+- `DOCKERHUB_USERNAME`：有权推送 `cacrremote/ubuntu20.04` 的 Docker Hub 用户名
 - `DOCKERHUB_TOKEN`：该用户的 Docker Hub access token
 
 工作流文件进入默认分支后，也可以从 Actions 页面手动运行。为了避免首次发布
@@ -95,6 +93,6 @@ Ubuntu 20.04 仓库只提供 PipeWire 0.2。镜像通过
 
 ## 更新依赖
 
-修改 Dockerfile、xmake 清单、本地包配方或子模块中的包配方后，推送该分支即可。
+修改 Dockerfile、xmake 清单、本地包配方或 `deps/minirtc` 中的包配方后，推送该分支即可。
 升级工具链时应先修改 Dockerfile 的版本参数和镜像工作流中的 `STACK_TAG`，
 等两个架构的镜像发布成功后，再修改常规构建工作流引用的镜像 tag。

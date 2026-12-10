@@ -8,7 +8,7 @@
 #define _FILE_TRANSFER_SESSION_H_
 
 #include "../../../libs/controller/include/mobile_file_transfer_session.h"
-namespace crossdesk::android_controller {
+namespace cacrremote::android_controller {
 using mobile_controller::FileTransferSession;
 }
 

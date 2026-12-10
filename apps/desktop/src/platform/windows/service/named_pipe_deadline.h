@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace pipe_deadline_detail {
 struct Handle {
@@ -138,6 +138,6 @@ inline bool QueryNamedPipeWithDeadline(const std::wstring& name,
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

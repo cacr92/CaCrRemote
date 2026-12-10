@@ -180,7 +180,7 @@ async function verifyDesktopAccess() {
     return { index: selection };
   } }) };
   const access = module.DesktopAccess, context = {
-    applicationInfo: { accessTokenId: 17, name: 'com.chunkdash.crossdesk' },
+    applicationInfo: { accessTokenId: 17, name: 'com.cacr92.cacrremote' },
     startAbility: async want => {
       calls.push('settings'); routes.push(JSON.parse(JSON.stringify(want)));
       if (failSettings) throw Error('settings unavailable');
@@ -218,7 +218,7 @@ async function verifyDesktopAccess() {
   assert.deepEqual(calls, ['guide', 'settings']);
   assert.deepEqual(routes[0], {
     bundleName: 'com.huawei.hmos.settings', abilityName: 'com.huawei.hmos.settings.MainAbility',
-    uri: 'application_info_entry', parameters: { pushParams: 'com.chunkdash.crossdesk' }
+    uri: 'application_info_entry', parameters: { pushParams: 'com.cacr92.cacrremote' }
   });
   const latest = () => notifications.filter(e => e.op === 'hostPermissions').at(-1);
   // Navigating to Settings is not a grant. Only system state changes enable access.

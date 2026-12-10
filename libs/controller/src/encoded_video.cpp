@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <display_stream_id.h>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr size_t kMaxAccessUnit = 4 * 1024 * 1024;
 // NAL spans include their Annex B start code, so cached parameter sets can be
@@ -126,4 +126,4 @@ int ControllerSession::EncodedVideo(const uint8_t *data, size_t size, int64_t,
   }
   return 0;
 }
-} // namespace crossdesk
+} // namespace cacrremote

@@ -12,9 +12,9 @@
 #include <variant>
 #include "network/https_proxy.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
-inline constexpr char kUpdateServerHost[] = "version.crossdesk.cn";
+inline constexpr char kUpdateServerHost[] = "raw.githubusercontent.com/cacr92/CaCrRemote/main";
 enum class UpdateCheckError { Failed, CertificateVerification };
 using UpdateCheckResult = std::variant<UpdateCheckError, VersionInfo>;
 
@@ -22,6 +22,6 @@ std::optional<VersionInfo> ParseVersionInfo(const nlohmann::json& json);
 UpdateCheckResult CheckUpdate();
 UpdateCheckResult CheckUpdateViaProxy(const HttpProxyRoute& proxy);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

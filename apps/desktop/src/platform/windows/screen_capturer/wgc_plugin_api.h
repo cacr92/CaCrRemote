@@ -9,32 +9,32 @@
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 class ScreenCapturer;
 }
 
-#if defined(_WIN32) && defined(CROSSDESK_WGC_PLUGIN_BUILD)
-#define CROSSDESK_WGC_PLUGIN_API __declspec(dllexport)
+#if defined(_WIN32) && defined(CACRREMOTE_WGC_PLUGIN_BUILD)
+#define CACRREMOTE_WGC_PLUGIN_API __declspec(dllexport)
 #else
-#define CROSSDESK_WGC_PLUGIN_API
+#define CACRREMOTE_WGC_PLUGIN_API
 #endif
 
 extern "C" {
-using CrossDeskWgcReadFrameRate = int (*)(const void* context);
-CROSSDESK_WGC_PLUGIN_API crossdesk::ScreenCapturer*
-CrossDeskCreateWgcCapturer();
-CROSSDESK_WGC_PLUGIN_API void CrossDeskDestroyWgcCapturer(
-    crossdesk::ScreenCapturer* capturer);
+using CaCrRemoteWgcReadFrameRate = int (*)(const void* context);
+CACRREMOTE_WGC_PLUGIN_API cacrremote::ScreenCapturer*
+CaCrRemoteCreateWgcCapturer();
+CACRREMOTE_WGC_PLUGIN_API void CaCrRemoteDestroyWgcCapturer(
+    cacrremote::ScreenCapturer* capturer);
 // Optional extensions; they do not change ScreenCapturer's virtual ABI.
-CROSSDESK_WGC_PLUGIN_API crossdesk::ScreenCapturer*
-CrossDeskCreateWgcCapturerWithFrameRate(CrossDeskWgcReadFrameRate read_rate,
+CACRREMOTE_WGC_PLUGIN_API cacrremote::ScreenCapturer*
+CaCrRemoteCreateWgcCapturerWithFrameRate(CaCrRemoteWgcReadFrameRate read_rate,
                                         const void* context);
-CROSSDESK_WGC_PLUGIN_API int CrossDeskSetWgcCursorCapture(
-    crossdesk::ScreenCapturer* capturer, bool enabled);
-CROSSDESK_WGC_PLUGIN_API bool CrossDeskWgcFrameCapturesCursor();
-CROSSDESK_WGC_PLUGIN_API bool CrossDeskWgcFrameIsRepeat();
-CROSSDESK_WGC_PLUGIN_API void CrossDeskSetWgcPointerRefresh(
-    crossdesk::ScreenCapturer* capturer, bool enabled);
+CACRREMOTE_WGC_PLUGIN_API int CaCrRemoteSetWgcCursorCapture(
+    cacrremote::ScreenCapturer* capturer, bool enabled);
+CACRREMOTE_WGC_PLUGIN_API bool CaCrRemoteWgcFrameCapturesCursor();
+CACRREMOTE_WGC_PLUGIN_API bool CaCrRemoteWgcFrameIsRepeat();
+CACRREMOTE_WGC_PLUGIN_API void CaCrRemoteSetWgcPointerRefresh(
+    cacrremote::ScreenCapturer* capturer, bool enabled);
 }
 
 #endif

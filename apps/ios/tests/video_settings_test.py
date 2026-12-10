@@ -11,7 +11,7 @@ import unittest
 class VideoSettingsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-video-settings-tests-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="cacrremote-video-settings-tests-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "VideoSettingsTests.swift"
@@ -105,7 +105,7 @@ enum VideoSettingsTests {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RemoteVideoSettings.swift"
+        source = Path(__file__).resolve().parents[1] / "CaCrRemoteMobile/RemoteVideoSettings.swift"
         cls.binary = root / "video-settings-tests"
         subprocess.run(["xcrun", "swiftc", str(source), str(harness),
                         "-o", str(cls.binary)], check=True, capture_output=True, text=True)

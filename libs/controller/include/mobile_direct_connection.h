@@ -13,7 +13,7 @@
 
 #include "minirtc.h"
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 
 // A controller borrows the platform's stream-configured peer for one outgoing
 // session. Start/Stop run on the platform RTC queue. Status is callback-safe.
@@ -37,6 +37,6 @@ class DirectConnection {
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

@@ -2,7 +2,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 ScreenCapturerSck::ScreenCapturerSck() {}
 ScreenCapturerSck::~ScreenCapturerSck() {}
@@ -102,4 +102,4 @@ bool ScreenCapturerSck::RefreshIdleDisplays(const std::function<bool(size_t)>& a
 void ScreenCapturerSck::OnFrame() {}
 
 void ScreenCapturerSck::CleanUp() {}
-}  // namespace crossdesk
+}  // namespace cacrremote

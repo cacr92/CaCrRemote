@@ -20,7 +20,7 @@
 #include "service_host.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 constexpr auto kPresenceProbeTimeout = std::chrono::seconds(5);
@@ -427,7 +427,7 @@ int GuiRuntime::ForceSignalReconnect(bool register_device) {
       // retry for the next authenticated pipe and keep SCM calls off the UI.
       local_reconnect_on_attach_ = true;
       local_host_->Reconnect();
-      session_cleanup_queue_.PostTask([] { StartCrossDeskService(); });
+      session_cleanup_queue_.PostTask([] { StartCaCrRemoteService(); });
     }
     local_reconnect_deadline_ = GetTickCount64() + 10000;
     return 0;
@@ -939,4 +939,4 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
 
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

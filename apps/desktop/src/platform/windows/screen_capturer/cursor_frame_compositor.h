@@ -15,7 +15,7 @@
 #include "capture_dib.h"
 #include "cursor_draw.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Keep the source texture free of cursors. Each draw starts from the original
 // pixels, including when a static desktop is replayed after a cursor toggle.
@@ -40,6 +40,6 @@ class CursorFrameCompositor {
   CaptureDib surface_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

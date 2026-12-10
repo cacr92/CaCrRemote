@@ -11,7 +11,7 @@
 #include <array>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr std::array<int, 4> kVideoFrameRates{30, 60, 120, 144};
 
@@ -20,6 +20,6 @@ inline bool IsVideoFrameRate(int64_t fps) {
          kVideoFrameRates.end();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

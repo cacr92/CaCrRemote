@@ -16,7 +16,7 @@ async function connect(client: TerminalClient) {
   try {
     const { devices, defaults } = await client.call("devices");
     const status = await client.call("status");
-    process.stdout.write("CrossDesk MCP · 终端画面\n");
+    process.stdout.write("CaCrRemote MCP · 终端画面\n");
     for (const d of devices)
       process.stdout.write(`${d.device_alias} (${d.device_id})\n`);
     const selected = (await ask(`设备别名或 9 位 ID${status.device_alias ? ` [${status.device_alias}]` : ""}：`)) || status.device_alias;

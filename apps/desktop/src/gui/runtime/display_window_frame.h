@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_DISPLAY_WINDOW_FRAME_H_
-#define CROSSDESK_DISPLAY_WINDOW_FRAME_H_
+#ifndef CACRREMOTE_DISPLAY_WINDOW_FRAME_H_
+#define CACRREMOTE_DISPLAY_WINDOW_FRAME_H_
 
 #include <atomic>
 #include <chrono>
@@ -11,7 +11,7 @@
 #include "platform/video_renderer.h"
 #include "rendering/slint_video_presenter.h"
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 struct DisplayWindowFrame {
   using Presenter = SlintVideoPresenter<ui::DisplayWindow>;
@@ -34,6 +34,6 @@ struct DisplayWindowFrame {
   std::shared_ptr<std::vector<unsigned char>> scratch_;
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

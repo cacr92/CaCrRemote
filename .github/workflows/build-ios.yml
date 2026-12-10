@@ -32,7 +32,7 @@ on:
       - ".gitmodules"
       - "LICENSE"
       - "apps/ios/**"
-      - "deps/submodules/minirtc"
+      - "deps/minirtc"
       - "libs/wire/**"
       - "xmake.lua"
 
@@ -40,7 +40,42 @@ permissions:
   contents: read
 
 jobs:
+  version-check:
+    name: Check client version change
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Compare client version with the pull request base
+        id: check
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "${BASE}" || "${BASE}" =~ ^0+$ ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git worktree add --detach "${RUNNER_TEMP}/previous" "${BASE}"
+          previous=$(cd "${RUNNER_TEMP}/previous" && python3 scripts/version.py show client --field version)
+          current=$(python3 scripts/version.py show client --field version)
+          git worktree remove --force "${RUNNER_TEMP}/previous"
+          if [[ "${previous}" == "${current}" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
     name: Build on iOS (arm64)
     runs-on: xcode-27
     timeout-minutes: 120
@@ -48,7 +83,7 @@ jobs:
       version: ${{ steps.ios_version.outputs.version }}
     env:
       GITHUB_TOKEN: ${{ github.token }}
-      CROSSDESK_SOURCE_TAG: ${{ inputs.source_tag || '' }}
+      CACRREMOTE_SOURCE_TAG: ${{ inputs.source_tag || '' }}
       IOS_DEPLOYMENT_TARGET: "16.0"
       EXPECTED_IOS_SDK: "27.1"
       # Exercise the minimum supported version; local builds may use newer Xmake.
@@ -60,7 +95,7 @@ jobs:
         env:
           PATCH_NUMBER: ${{ inputs.patch || '0' }}
         run: |
-          VERSION_REF="${CROSSDESK_SOURCE_TAG:-${GITHUB_REF##*/}}"
+          VERSION_REF="${CACRREMOTE_SOURCE_TAG:-${GITHUB_REF##*/}}"
           VERSION_REF="${VERSION_REF#ios-}"
           VERSION_BASE="${VERSION_REF#v}"
           BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
@@ -110,32 +145,31 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.source_tag || github.ref }}
-          submodules: recursive
           persist-credentials: false
 
       - name: Select corresponding source tag
         shell: bash
         run: |
-          if [[ -n "${CROSSDESK_SOURCE_TAG}" ]]; then
-            echo "CROSSDESK_RELEASE_BUILD=YES" >> "${GITHUB_ENV}"
+          if [[ -n "${CACRREMOTE_SOURCE_TAG}" ]]; then
+            echo "CACRREMOTE_RELEASE_BUILD=YES" >> "${GITHUB_ENV}"
           elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "CROSSDESK_SOURCE_TAG=${GITHUB_REF_NAME}" >> "${GITHUB_ENV}"
-            echo "CROSSDESK_RELEASE_BUILD=YES" >> "${GITHUB_ENV}"
+            echo "CACRREMOTE_SOURCE_TAG=${GITHUB_REF_NAME}" >> "${GITHUB_ENV}"
+            echo "CACRREMOTE_RELEASE_BUILD=YES" >> "${GITHUB_ENV}"
           fi
 
       - name: Resolve iOS version
         id: ios_version
         shell: bash
         run: |
-          if [[ "${CROSSDESK_SOURCE_TAG}" == v* ]]; then
+          if [[ "${CACRREMOTE_SOURCE_TAG}" == v* ]]; then
             # Combined releases share the desktop version, including the date
             # and optional hotfix suffix in the artifact filename.
             IOS_VERSION_BASE="${VERSION_NUM#v}"
             IOS_VERSION_BASE="${IOS_VERSION_BASE%%-*}"
           else
             IOS_VERSION_BASE="$(xcodebuild \
-              -project apps/ios/CrossDeskMobile.xcodeproj \
-              -scheme CrossDeskMobile \
+              -project apps/ios/CaCrRemoteMobile.xcodeproj \
+              -scheme CaCrRemoteMobile \
               -configuration Release \
               -destination 'generic/platform=iOS' \
               -showBuildSettings CODE_SIGNING_ALLOWED=NO | \
@@ -146,8 +180,8 @@ jobs:
             echo "Invalid iOS marketing version: ${IOS_VERSION_BASE}" >&2
             exit 1
           fi
-          if [[ "${CROSSDESK_SOURCE_TAG}" == ios-v* && "${CROSSDESK_SOURCE_TAG#ios-}" != "${VERSION_NUM}" ]]; then
-            echo "iOS source tag does not match the app version: ${CROSSDESK_SOURCE_TAG} vs ${VERSION_NUM}" >&2
+          if [[ "${CACRREMOTE_SOURCE_TAG}" == ios-v* && "${CACRREMOTE_SOURCE_TAG#ios-}" != "${VERSION_NUM}" ]]; then
+            echo "iOS source tag does not match the app version: ${CACRREMOTE_SOURCE_TAG} vs ${VERSION_NUM}" >&2
             exit 1
           fi
           echo "IOS_VERSION_BASE=${IOS_VERSION_BASE}" >> "${GITHUB_ENV}"
@@ -180,8 +214,8 @@ jobs:
         shell: bash
         env:
           CACHE_ENVIRONMENT: ${{ runner.os }}-${{ runner.arch }}-ios-arm64-source-v3-xcode27.1-min16-xmake${{ env.XMAKE_MIN_VERSION }}-python${{ steps.python.outputs.python-version }}
-          RECIPE_HASH: ${{ hashFiles('apps/ios/scripts/build_minirtc_ios.sh', 'deps/submodules/minirtc/thirdparty/**') }}
-          DEPENDENCY_HASH: ${{ hashFiles('xmake.lua', 'deps/submodules/minirtc/xmake.lua') }}
+          RECIPE_HASH: ${{ hashFiles('apps/ios/scripts/build_minirtc_ios.sh', 'deps/minirtc/thirdparty/**') }}
+          DEPENDENCY_HASH: ${{ hashFiles('xmake.lua', 'deps/minirtc/xmake.lua') }}
         run: |
           image="${ImageVersion:?Missing GitHub runner image version}"
           prefix="${CACHE_ENVIRONMENT}-image${image}-${RECIPE_HASH}-"
@@ -196,7 +230,7 @@ jobs:
         uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: "${{ env.XMAKE_MIN_VERSION }}"
-          actions-cache-folder: ${{ runner.temp }}/crossdesk-ios-xmake-toolchain
+          actions-cache-folder: ${{ runner.temp }}/cacrremote-ios-xmake-toolchain
           actions-cache-key: ios-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-image${{ steps.native-cache-key.outputs.image }}-xcode27.1
 
       # Keep recipe/patch and toolchain changes outside the fallback boundary.
@@ -223,7 +257,7 @@ jobs:
           CONFIGURATION: Release
           PLATFORM_NAME: iphoneos
           CURRENT_ARCH: arm64
-          CROSSDESK_NATIVE_VERBOSE: "1"
+          CACRREMOTE_NATIVE_VERBOSE: "1"
         run: |
           set -o pipefail
           apps/ios/scripts/build_minirtc_ios.sh --configure-only 2>&1 | \
@@ -246,7 +280,7 @@ jobs:
           CONFIGURATION: Release
           PLATFORM_NAME: iphoneos
           CURRENT_ARCH: arm64
-          CROSSDESK_NATIVE_VERBOSE: "1"
+          CACRREMOTE_NATIVE_VERBOSE: "1"
         run: |
           set -o pipefail
           (
@@ -272,15 +306,15 @@ jobs:
           path: apps/ios/.xmake/packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
 
-      - name: Build CrossDesk Mobile
+      - name: Build CaCrRemote Mobile
         timeout-minutes: 30
         shell: bash
         run: |
-          DERIVED_DATA="${RUNNER_TEMP}/CrossDeskMobileDerivedData"
+          DERIVED_DATA="${RUNNER_TEMP}/CaCrRemoteMobileDerivedData"
           echo "DERIVED_DATA=${DERIVED_DATA}" >> "${GITHUB_ENV}"
           xcodebuild \
-            -project apps/ios/CrossDeskMobile.xcodeproj \
-            -scheme CrossDeskMobile \
+            -project apps/ios/CaCrRemoteMobile.xcodeproj \
+            -scheme CaCrRemoteMobile \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "${DERIVED_DATA}" \
@@ -305,15 +339,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
-      - name: Verify CrossDesk Mobile
+      - name: Verify CaCrRemote Mobile
         shell: bash
         run: |
-          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/CrossDeskMobile.app"
-          EXECUTABLE_PATH="${APP_PATH}/CrossDeskMobile"
+          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/CaCrRemoteMobile.app"
+          EXECUTABLE_PATH="${APP_PATH}/CaCrRemoteMobile"
           INFO_PLIST="${APP_PATH}/Info.plist"
 
           if [[ ! -x "${EXECUTABLE_PATH}" ]]; then
-            echo "CrossDeskMobile executable is missing from ${APP_PATH}" >&2
+            echo "CaCrRemoteMobile executable is missing from ${APP_PATH}" >&2
             exit 1
           fi
 
@@ -330,7 +364,7 @@ jobs:
           fi
 
           VERIFY_FLAGS=()
-          if [[ "${CROSSDESK_RELEASE_BUILD:-NO}" == "YES" ]]; then
+          if [[ "${CACRREMOTE_RELEASE_BUILD:-NO}" == "YES" ]]; then
             VERIFY_FLAGS+=(--require-release)
           fi
           python3 apps/ios/scripts/verify_app_bundle.py "${APP_PATH}" \
@@ -338,12 +372,12 @@ jobs:
           xcrun lipo -info "${EXECUTABLE_PATH}"
           echo "Minimum iOS version: ${MINIMUM_OS}"
 
-      - name: Package CrossDesk Mobile
+      - name: Package CaCrRemote Mobile
         shell: bash
         run: |
-          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/CrossDeskMobile.app"
-          PACKAGE_DIR="${RUNNER_TEMP}/crossdesk-ios-arm64-unsigned-${VERSION_NUM}"
-          PACKAGE_FILE="${GITHUB_WORKSPACE}/crossdesk-ios-arm64-unsigned-${VERSION_NUM}.zip"
+          APP_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/CaCrRemoteMobile.app"
+          PACKAGE_DIR="${RUNNER_TEMP}/cacrremote-ios-arm64-unsigned-${VERSION_NUM}"
+          PACKAGE_FILE="${GITHUB_WORKSPACE}/cacrremote-ios-arm64-unsigned-${VERSION_NUM}.zip"
 
           mkdir -p "${PACKAGE_DIR}"
           cp -R "${APP_PATH}" "${PACKAGE_DIR}/"
@@ -351,7 +385,7 @@ jobs:
           cp apps/ios/licenses/OPEN_SOURCE_NOTICE.txt "${PACKAGE_DIR}/OPEN_SOURCE_NOTICE.txt"
           cp "${APP_PATH}/SourceMetadata.json" "${PACKAGE_DIR}/SourceMetadata.json"
 
-          for DSYM_NAME in CrossDeskMobile.app.dSYM OpenSSL.framework.dSYM; do
+          for DSYM_NAME in CaCrRemoteMobile.app.dSYM OpenSSL.framework.dSYM; do
             DSYM_PATH="${DERIVED_DATA}/Build/Products/Release-iphoneos/${DSYM_NAME}"
             cp -R "${DSYM_PATH}" "${PACKAGE_DIR}/"
           done
@@ -362,6 +396,6 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-ios-arm64-unsigned-${{ env.VERSION_NUM }}
+          name: cacrremote-ios-arm64-unsigned-${{ env.VERSION_NUM }}
           path: ${{ env.PACKAGE_FILE }}
           if-no-files-found: error

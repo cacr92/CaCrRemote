@@ -13,7 +13,7 @@
 #include <cmath>
 #include <optional>
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 
 struct WindowState {
   bool wall_fullscreen = false;
@@ -182,6 +182,6 @@ private:
   }
 };
 
-} // namespace crossdesk::gallery
+} // namespace cacrremote::gallery
 
 #endif

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 RemoteInputDispatcher::RemoteInputDispatcher(Apply apply, Release release,
                                              Report report,
@@ -372,4 +372,4 @@ void RemoteInputDispatcher::Run() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

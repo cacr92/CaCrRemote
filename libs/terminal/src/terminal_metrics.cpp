@@ -2,7 +2,7 @@
 #include <charconv>
 #include <cmath>
 
-namespace crossdesk::terminal {
+namespace cacrremote::terminal {
 void TerminalMetrics::BeginQuery() {
   queried_ = true;
   direct_reply_ = false;
@@ -64,4 +64,4 @@ void TerminalMetrics::Apply(Viewport &viewport) const {
   viewport.pixel_width = int(std::lround(cell_width_ * viewport.columns));
   viewport.pixel_height = int(std::lround(cell_height_ * viewport.rows));
 }
-} // namespace crossdesk::terminal
+} // namespace cacrremote::terminal

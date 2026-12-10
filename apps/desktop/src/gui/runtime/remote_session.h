@@ -43,16 +43,16 @@
 #include "runtime/unlock_exchange.h"
 #include "runtime/confirmed_video_frame_rate.h"
 
-namespace crossdesk {
+namespace cacrremote {
 class PeerEventHandler;
 class Thumbnail;
 class VideoRenderer;
 namespace lan {
 struct Session;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 struct FileTransferState {
   std::atomic<bool> file_sending_ = false;
@@ -337,6 +337,6 @@ struct RemoteSession {
 
 using RemoteSessionPtr = std::shared_ptr<RemoteSession>;
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

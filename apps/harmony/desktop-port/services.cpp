@@ -14,12 +14,12 @@
 #include <mutex>
 #include <thread>
 
-using namespace crossdesk::harmony::desktop;
+using namespace cacrremote::harmony::desktop;
 namespace {
 std::mutex event_mutex;
 std::deque<SDL_Event> events;
 thread_local std::string service_error;
-std::atomic<crossdesk::HarmonyAutostartStatus> autostart_status{crossdesk::HarmonyAutostartStatus::checking};
+std::atomic<cacrremote::HarmonyAutostartStatus> autostart_status{cacrremote::HarmonyAutostartStatus::checking};
 bool SetKeepScreenOn(bool active) {
   const auto result = Request({{"op", "keepScreenOn"}, {"active", active}});
   if (result.value("ok", false)) return true;
@@ -130,7 +130,7 @@ uint32_t SDL_GetGlobalMouseState(float* x, float* y) {
   return env.value("buttons", 0u);
 }
 bool SDL_OpenURL(const char* url) { return Request({{"op", "openUrl"}, {"url", url}}).value("ok", false); }
-struct SDL_AudioStream { crossdesk::harmony::AudioPlayer player; };
+struct SDL_AudioStream { cacrremote::harmony::AudioPlayer player; };
 uint32_t SDL_OpenAudioDevice(uint32_t, const SDL_AudioSpec* spec) {
   if (AudioFormat(spec)) return 1;
   service_error = "Harmony playback requires 48 kHz mono PCM16"; return 0;
@@ -161,7 +161,7 @@ const char* tinyfd_openFileDialog(const char* title, const char*, int, const cha
   result = Request({{"op", "selectFile"}, {"title", title ? title : ""}}).value("path", "");
   return result.empty() ? nullptr : result.c_str();
 }
-namespace crossdesk {
+namespace cacrremote {
 HarmonyAutostartStatus GetHarmonyAutostartStatus() { return autostart_status.load(); }
 void SetHarmonyAutostartStatus(HarmonyAutostartStatus status) { autostart_status = status; }
 void RefreshHarmonyAutostartStatus() {

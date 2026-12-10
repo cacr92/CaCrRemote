@@ -12,7 +12,7 @@
 #include <optional>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Winit registers raw keyboard input for the process. Windows bypasses this
 // process's WH_KEYBOARD_LL hook while that registration is active. Temporarily
@@ -82,6 +82,6 @@ class WindowsRawKeyboardGuard {
   std::optional<RAWINPUTDEVICE> saved_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

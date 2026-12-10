@@ -7,7 +7,7 @@
 #ifndef _INPUT_OUTCOME_H_
 #define _INPUT_OUTCOME_H_
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Applied means the native/service API accepted the operation. It does not
 // assert that the foreground application has consumed the injected event.
@@ -25,5 +25,5 @@ inline const char* InputOutcomeName(InputOutcome outcome) {
   return "failed";
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

@@ -64,7 +64,7 @@ int main() {
     return 1;
   }
 
-  crossdesk::PathManager path_manager("CrossDesk");
+  cacrremote::PathManager path_manager("CaCrRemote");
   const std::filesystem::path expected_data = exe_dir / "data";
   const std::filesystem::path expected_logs = exe_dir / "logs";
 

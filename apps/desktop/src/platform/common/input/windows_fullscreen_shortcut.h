@@ -11,7 +11,7 @@
 
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class WindowsFullscreenShortcut {
  public:
@@ -53,6 +53,6 @@ class WindowsFullscreenShortcut {
   bool owns_f_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

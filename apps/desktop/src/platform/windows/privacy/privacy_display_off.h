@@ -11,7 +11,7 @@
 
 #include "privacy_backend.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class WindowsPrivacyDisplayOff {
  public:
@@ -32,6 +32,6 @@ PrivacyOutputState GetWindowsPrivacyOutputState();
 
 int RunWindowsPrivacyDisplayGuard(int argc, char** argv);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -11,7 +11,7 @@ std::filesystem::path FindRepoRoot() {
   while (!current.empty()) {
     if (std::filesystem::exists(current / "xmake.lua") &&
         std::filesystem::exists(
-            current / "deps/submodules/minirtc/src/transport/ice_transport_controller.cpp")) {
+            current / "deps/minirtc/src/transport/ice_transport_controller.cpp")) {
       return current;
     }
     current = current.parent_path();
@@ -74,7 +74,7 @@ int main() {
 
   const std::string controller = ReadFile(
       repo_root /
-      "deps/submodules/minirtc/src/transport/ice_transport_controller.cpp");
+      "deps/minirtc/src/transport/ice_transport_controller.cpp");
   const std::string destroy = ExtractSection(
       controller, "void IceTransportController::Destroy()",
       "uint32_t IceTransportController::AddVideoSendChannel");

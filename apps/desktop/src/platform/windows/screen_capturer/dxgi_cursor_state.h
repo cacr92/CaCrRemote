@@ -1,10 +1,10 @@
-#ifndef CROSSDESK_DXGI_CURSOR_STATE_H_
-#define CROSSDESK_DXGI_CURSOR_STATE_H_
+#ifndef CACRREMOTE_DXGI_CURSOR_STATE_H_
+#define CACRREMOTE_DXGI_CURSOR_STATE_H_
 
 #include <cstdint>
 #include <mutex>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Cursor suppression applies to the entire desktop. Pointer-plane metadata
 // belongs to each output duplication and is tracked by its capture thread.
@@ -76,6 +76,6 @@ inline DxgiCursorState& SharedDxgiCursorState() {
   return state;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-#endif  // CROSSDESK_DXGI_CURSOR_STATE_H_
+#endif  // CACRREMOTE_DXGI_CURSOR_STATE_H_

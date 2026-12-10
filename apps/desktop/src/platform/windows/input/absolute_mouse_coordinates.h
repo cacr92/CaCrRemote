@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // The wire coordinate spans the full display. Its upper endpoint still
 // belongs to the last pixel of the selected monitor.
@@ -27,6 +27,6 @@ inline int NormalizeAbsoluteMouseCoordinate(int value, int origin, int size) {
   return static_cast<int>((std::min<int64_t>)(65535, (pixel * 65536 + size - 1) / size));
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

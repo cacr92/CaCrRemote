@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class Clipboard {
  public:
@@ -55,6 +55,6 @@ class Clipboard {
   static bool IsMonitoring();
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

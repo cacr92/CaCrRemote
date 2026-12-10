@@ -11,8 +11,8 @@ namespace {
 void InitializePluginLogger() {
   static std::once_flag once;
   std::call_once(once, []() {
-    crossdesk::PathManager path_manager("CrossDesk");
-    crossdesk::InitLogger(path_manager.GetLogPath(), "crossdesk-wgc");
+    cacrremote::PathManager path_manager("CaCrRemote");
+    cacrremote::InitLogger(path_manager.GetLogPath(), "cacrremote-wgc");
   });
 }
 
@@ -20,33 +20,33 @@ void InitializePluginLogger() {
 
 extern "C" {
 
-crossdesk::ScreenCapturer* CrossDeskCreateWgcCapturer() {
-  return CrossDeskCreateWgcCapturerWithFrameRate(nullptr, nullptr);
+cacrremote::ScreenCapturer* CaCrRemoteCreateWgcCapturer() {
+  return CaCrRemoteCreateWgcCapturerWithFrameRate(nullptr, nullptr);
 }
 
-crossdesk::ScreenCapturer* CrossDeskCreateWgcCapturerWithFrameRate(
-    CrossDeskWgcReadFrameRate read_rate, const void* context) {
+cacrremote::ScreenCapturer* CaCrRemoteCreateWgcCapturerWithFrameRate(
+    CaCrRemoteWgcReadFrameRate read_rate, const void* context) {
   InitializePluginLogger();
-  return new crossdesk::ScreenCapturerWgc(read_rate, context);
+  return new cacrremote::ScreenCapturerWgc(read_rate, context);
 }
 
-void CrossDeskDestroyWgcCapturer(crossdesk::ScreenCapturer* capturer) {
+void CaCrRemoteDestroyWgcCapturer(cacrremote::ScreenCapturer* capturer) {
   delete capturer;
 }
 
-int CrossDeskSetWgcCursorCapture(crossdesk::ScreenCapturer* capturer, bool enabled) {
-  return static_cast<crossdesk::ScreenCapturerWgc*>(capturer)->SetCursorCapture(enabled);
+int CaCrRemoteSetWgcCursorCapture(cacrremote::ScreenCapturer* capturer, bool enabled) {
+  return static_cast<cacrremote::ScreenCapturerWgc*>(capturer)->SetCursorCapture(enabled);
 }
 
-void CrossDeskSetWgcPointerRefresh(crossdesk::ScreenCapturer* capturer, bool enabled) {
-  static_cast<crossdesk::ScreenCapturerWgc*>(capturer)->SetPointerRefresh(enabled);
+void CaCrRemoteSetWgcPointerRefresh(cacrremote::ScreenCapturer* capturer, bool enabled) {
+  static_cast<cacrremote::ScreenCapturerWgc*>(capturer)->SetPointerRefresh(enabled);
 }
 
-bool CrossDeskWgcFrameIsRepeat() {
-  return crossdesk::current_capture_frame.repeated;
+bool CaCrRemoteWgcFrameIsRepeat() {
+  return cacrremote::current_capture_frame.repeated;
 }
 
-bool CrossDeskWgcFrameCapturesCursor() {
-  return crossdesk::current_capture_frame.cursor_embedded;
+bool CaCrRemoteWgcFrameCapturesCursor() {
+  return cacrremote::current_capture_frame.cursor_embedded;
 }
 }

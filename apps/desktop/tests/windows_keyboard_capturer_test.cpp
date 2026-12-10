@@ -24,7 +24,7 @@ bool old_hook_expired = false;
 bool leave_during_install = false;
 bool ok = true;
 std::string scenario;
-std::vector<crossdesk::KeyboardInput> forwarded;
+std::vector<cacrremote::KeyboardInput> forwarded;
 std::vector<std::function<void(MSG&)>> steps;
 size_t next_step = 0;
 std::promise<void> finished;
@@ -147,15 +147,15 @@ void Reset(int key, const std::string& name) {
 #define LOG_WARN(...) ((void)0)
 #include "../src/platform/windows/input/keyboard/keyboard_capturer.cpp"
 
-namespace crossdesk {
+namespace cacrremote {
 UINT SendInputOnUserDesktop(const INPUT&) { std::abort(); }
 UINT SendInputOnUserDesktop(INPUT*, UINT) { std::abort(); }
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 namespace {
 
 void Run(int key) {
-  crossdesk::PlatformKeyboardCapturer capturer;
+  cacrremote::PlatformKeyboardCapturer capturer;
   auto finished = mock::finished.get_future();
   const int result = capturer.Hook(&mock::Forward, nullptr);
   mock::Expect(result == 0, "capture must start");

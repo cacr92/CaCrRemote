@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 class ConfigCenter;
 
 enum class SettingEffect { none, immediate, reconnect, next_connection, next_file,
@@ -31,6 +31,6 @@ struct SettingResult {
 std::vector<ConsoleSetting> GetConsoleSettings(const ConfigCenter& config);
 SettingResult ApplyConsoleSetting(ConfigCenter& config, const std::string& key,
                                   const std::string& value, bool connection_busy);
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

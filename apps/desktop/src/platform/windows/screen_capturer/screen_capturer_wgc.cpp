@@ -17,7 +17,7 @@
 #include "libyuv.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 BOOL CALLBACK CollectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM context) {
@@ -35,7 +35,7 @@ BOOL CALLBACK CollectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM context) {
 }
 }  // namespace
 
-ScreenCapturerWgc::ScreenCapturerWgc(CrossDeskWgcReadFrameRate read_rate, const void* context)
+ScreenCapturerWgc::ScreenCapturerWgc(CaCrRemoteWgcReadFrameRate read_rate, const void* context)
     : read_rate_(read_rate), rate_context_(context) {}
 
 int ScreenCapturerWgc::SetCursorCapture(bool enabled) {
@@ -465,4 +465,4 @@ void ScreenCapturerWgc::CleanUp() {
   display_info_list_.clear();
   inited_ = false;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

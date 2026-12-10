@@ -2,6 +2,6 @@
   "name": "entry",
   "version": "0.1.0",
   "dependencies": {
-    "libcrossdesk.so": "file:./src/main/cpp/types/libcrossdesk"
+    "libcacrremote.so": "file:./src/main/cpp/types/libcacrremote"
   }
 }

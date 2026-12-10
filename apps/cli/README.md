@@ -1,6 +1,6 @@
-# CrossDesk CLI
+# CaCrRemote CLI
 
-CrossDesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通过真实 MiniRTC ID 会话观看远程桌面；默认只读、静音。包含 ANSI 象限字符画面、局部放大和平移、Kitty / Sixel 图形后端，以及 Pi 自定义 TUI 扩展。
+CaCrRemote 的终端主控客户端，源码位于本仓库的 `apps/cli`。通过真实 MiniRTC ID 会话观看远程桌面；默认只读、静音。包含 ANSI 象限字符画面、局部放大和平移、Kitty / Sixel 图形后端，以及 Pi 自定义 TUI 扩展。
 
 ## 画面预览
 
@@ -10,8 +10,8 @@ CrossDesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通�
     <th width="50%">Kitty 协议像素画面</th>
   </tr>
   <tr>
-    <td><img src="../../docs/images/cli-ansi-overview.png" width="480" alt="CrossDesk CLI 的 ANSI 全景输出，包含只读状态栏与快捷键提示" /></td>
-    <td><img src="../../docs/images/cli-kitty-overview.png" width="480" alt="CrossDesk CLI 的 Kitty 像素全景输出，显示同一远程桌面" /></td>
+    <td><img src="../../docs/images/cli-ansi-overview.png" width="480" alt="CaCrRemote CLI 的 ANSI 全景输出，包含只读状态栏与快捷键提示" /></td>
+    <td><img src="../../docs/images/cli-kitty-overview.png" width="480" alt="CaCrRemote CLI 的 Kitty 像素全景输出，显示同一远程桌面" /></td>
   </tr>
 </table>
 
@@ -21,12 +21,12 @@ CrossDesk 的终端主控客户端，源码位于本仓库的 `apps/cli`。通�
 
 ### 通过 npm 安装
 
-需要 **Node.js 22 或以上**和 npm。统一入口为 [@chunkdash/crossdesk-cli](https://www.npmjs.com/package/@chunkdash/crossdesk-cli)，分发目标为 macOS / Linux（x64、arm64）和 Windows（x64）。安装时自动选择对应的原生程序，无需 Xmake 或 C++ 编译工具链：
+需要 **Node.js 22 或以上**和 npm。统一入口为 [@cacr92/cacrremote-cli](https://www.npmjs.com/package/@cacr92/cacrremote-cli)，分发目标为 macOS / Linux（x64、arm64）和 Windows（x64）。安装时自动选择对应的原生程序，无需 Xmake 或 C++ 编译工具链：
 
 ```sh
-npm install -g @chunkdash/crossdesk-cli@latest
-crossdesk-cli doctor --json
-crossdesk-cli 123456789
+npm install -g @cacr92/cacrremote-cli@latest
+cacrremote-cli doctor --json
+cacrremote-cli 123456789
 ```
 
 将示例 ID 替换为被控电脑的 9 位 ID，按提示隐藏输入密码。`doctor` 仅检查本机环境，不发起连接。更新到最新版时重新执行上述安装命令。
@@ -34,39 +34,39 @@ crossdesk-cli 123456789
 无需全局安装时，使用 `npx`，首次运行会下载对应平台包：
 
 ```sh
-npx @chunkdash/crossdesk-cli@latest doctor --json
-npx @chunkdash/crossdesk-cli@latest 123456789
+npx @cacr92/cacrremote-cli@latest doctor --json
+npx @cacr92/cacrremote-cli@latest 123456789
 ```
 
 请安装统一入口并保留 npm 的可选依赖，不要使用 `--omit=optional`。仅安装平台包不会注册命令。运行要求、旧包迁移及安装排障见 [安装指南](docs/npm-distribution.md)。
 
 ### 从源码构建
 
-在 CrossDesk 仓库根目录执行以下命令构建 CLI：
+在 CaCrRemote 仓库根目录执行以下命令构建 CLI：
 
 ```sh
 ./apps/cli/scripts/prepare-deps.sh
-xmake f -y --CROSSDESK_BUILD_DESKTOP=n --CROSSDESK_BUILD_CLI=y --USE_CUDA=n -m release
-xmake build crossdesk-cli
-xmake run crossdesk-cli doctor --json
-xmake run crossdesk-cli 123456789 --quality high --zoom native
+xmake f -y --CACRREMOTE_BUILD_DESKTOP=n --CACRREMOTE_BUILD_CLI=y --USE_CUDA=n -m release
+xmake build cacrremote-cli
+xmake run cacrremote-cli doctor --json
+xmake run cacrremote-cli 123456789 --quality high --zoom native
 ```
 
-构建后可直接运行 `build/<platform>/<arch>/release/crossdesk-cli`，也可将对应目录加入 PATH；Windows 的文件名为 `crossdesk-cli.exe`。
+构建后可直接运行 `build/<platform>/<arch>/release/cacrremote-cli`，也可将对应目录加入 PATH；Windows 的文件名为 `cacrremote-cli.exe`。
 
 ### 常用连接命令
 
-以下示例适用于 npm 全局安装，或已将原生程序加入 PATH 的环境。`crossdesk-cli <设备ID> [选项]` 为默认连接方式，`view <设备ID>` 保留为兼容别名。设备 ID 是格式示例，使用时替换为你有权访问的设备，密码通过隐藏提示输入：
+以下示例适用于 npm 全局安装，或已将原生程序加入 PATH 的环境。`cacrremote-cli <设备ID> [选项]` 为默认连接方式，`view <设备ID>` 保留为兼容别名。设备 ID 是格式示例，使用时替换为你有权访问的设备，密码通过隐藏提示输入：
 
 ```sh
-crossdesk-cli 123456789 --renderer kitty
-crossdesk-cli 123456789 --renderer sixel --fps 8
-crossdesk-cli 123456789 --renderer ansi --zoom native
-crossdesk-cli 123456789 --quality balanced --fps 8
-crossdesk-cli 123456789 --display 1
+cacrremote-cli 123456789 --renderer kitty
+cacrremote-cli 123456789 --renderer sixel --fps 8
+cacrremote-cli 123456789 --renderer ansi --zoom native
+cacrremote-cli 123456789 --quality balanced --fps 8
+cacrremote-cli 123456789 --display 1
 ```
 
-在只能通过代理出网的终端上，可使用 `crossdesk-cli 123456789 --proxy http://proxy.example:8080`。也可以通过环境变量 `CROSSDESK_NETWORK_PROXY` 提供 HTTP 或 SOCKS5 地址。需要认证时，分别使用 `CROSSDESK_PROXY_USERNAME` 和 `CROSSDESK_PROXY_PASSWORD`，避免把密码放在地址或命令行中。MCP 会将这些变量传给原生客户端。代理需允许 ID 信令服务和 TURN 中继。
+在只能通过代理出网的终端上，可使用 `cacrremote-cli 123456789 --proxy http://proxy.example:8080`。也可以通过环境变量 `CACRREMOTE_NETWORK_PROXY` 提供 HTTP 或 SOCKS5 地址。需要认证时，分别使用 `CACRREMOTE_PROXY_USERNAME` 和 `CACRREMOTE_PROXY_PASSWORD`，避免把密码放在地址或命令行中。MCP 会将这些变量传给原生客户端。代理需允许 ID 信令服务和 TURN 中继。
 
 默认请求 `high` 画质（最高 1920 × 1080）和清晰度优先策略，`--display` 的索引从 `0` 开始。交互 CLI 默认本地输出目标为 30 FPS，远端供帧会随输出耗时自适应；显式 `--fps` 固定目标和相应预览请求，各帧率下均优先保持分辨率，实际画质与帧率仍取决于设备、终端与链路。更多参数见 [主 README](../../README_ZH.md#cli) 和 [终端使用指南](docs/terminal-client.md)。
 

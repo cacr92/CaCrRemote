@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // All times use one monotonic millisecond clock. The owning session's cursor
 // mutex protects this policy from the transport and UI threads.
@@ -103,6 +103,6 @@ class CursorPresentation {
   RemoteCursorShape last_visible_shape_ = RemoteCursorShape::default_cursor;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

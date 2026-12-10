@@ -10,7 +10,7 @@
 #include <Carbon/Carbon.h>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class MacFullscreenShortcut {
  public:
@@ -57,6 +57,6 @@ class MacFullscreenShortcut {
   std::optional<CGKeyCode> owned_key_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

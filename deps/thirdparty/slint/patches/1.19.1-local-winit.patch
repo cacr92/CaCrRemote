@@ -21,4 +21,4 @@ index 2c6a55c..c6e61ba 100644
  lsp-types = "0.95.0"
 +
 +[patch.crates-io]
-+winit = { path = "crossdesk-winit" }
++winit = { path = "cacrremote-winit" }

@@ -129,17 +129,17 @@ package("slint")
         local cmake = import("package.tools.cmake")
         local envs
         if package:is_plat("windows", "linux") then
-            if not os.isfile("crossdesk-winit/Cargo.toml") then
-                os.cp(path.join(package:resourcedir("winit"), "winit-0.30.13"), "crossdesk-winit")
+            if not os.isfile("cacrremote-winit/Cargo.toml") then
+                os.cp(path.join(package:resourcedir("winit"), "winit-0.30.13"), "cacrremote-winit")
             end
         end
-        if package:is_plat("linux") and not os.isfile("crossdesk-winit/src/platform_impl/linux/wayland/event_loop/keyboard_observer.rs") then
-            os.vrunv("git", {"apply", "--directory=crossdesk-winit", wayland_keyboard_patch})
+        if package:is_plat("linux") and not os.isfile("cacrremote-winit/src/platform_impl/linux/wayland/event_loop/keyboard_observer.rs") then
+            os.vrunv("git", {"apply", "--directory=cacrremote-winit", wayland_keyboard_patch})
         end
         if package:is_plat("windows") then
             -- Winit 0.30.13 tests the zero-valued MOUSE_MOVE_RELATIVE flag. Absolute
             -- tablet / virtual-desktop coordinates would become large camera deltas.
-            local raw_input = "crossdesk-winit/src/platform_impl/windows/event_loop.rs"
+            local raw_input = "cacrremote-winit/src/platform_impl/windows/event_loop.rs"
             io.replace(raw_input, "use windows_sys::Win32::Devices::HumanInterfaceDevice::MOUSE_MOVE_RELATIVE;",
                 "use windows_sys::Win32::Devices::HumanInterfaceDevice::MOUSE_MOVE_ABSOLUTE;", {plain = true})
             io.replace(raw_input, "if util::has_flag(mouse.usFlags as u32, MOUSE_MOVE_RELATIVE)",

@@ -9,11 +9,11 @@
 #include <fstream>
 #include <iterator>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
-constexpr const char* kInstalledExecutable = "/usr/lib/crossdesk/crossdesk-bin";
-constexpr const char* kInstalledLauncher = "/usr/bin/crossdesk";
+constexpr const char* kInstalledExecutable = "/usr/lib/cacrremote/cacrremote-bin";
+constexpr const char* kInstalledLauncher = "/usr/bin/cacrremote";
 
 std::string LoginCommand(const std::string& executable) {
   std::string command = "Exec=\"";
@@ -150,4 +150,4 @@ bool IsAutostartEnabled(const std::string& app_name) {
   return !path.empty() && std::filesystem::is_regular_file(path);
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

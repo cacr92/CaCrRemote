@@ -4,8 +4,8 @@
  * Copyright (c) 2025 by DI JUNKUN, All Rights Reserved.
  */
 
-#ifndef CROSSDESK_SPEAKER_CAPTURER_LINUX_H_
-#define CROSSDESK_SPEAKER_CAPTURER_LINUX_H_
+#ifndef CACRREMOTE_SPEAKER_CAPTURER_LINUX_H_
+#define CACRREMOTE_SPEAKER_CAPTURER_LINUX_H_
 
 #include <pulse/pulseaudio.h>
 
@@ -21,7 +21,7 @@
 
 #include "speaker_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 class SpeakerCapturerLinux : public SpeakerCapturer {
  public:
   enum class Input { speaker_monitor, microphone };
@@ -77,5 +77,5 @@ class SpeakerCapturerLinux : public SpeakerCapturer {
   alignas(int16_t) std::array<uint8_t, 480 * sizeof(int16_t)> frame_{};
   size_t filled_bytes_ = 0;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

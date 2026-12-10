@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Wakes the display on the first admitted controller and holds idle-sleep
 // inhibitors until the last one leaves. Call on the UI thread.
@@ -28,6 +28,6 @@ class ScreenSharingPower {
   bool sharing_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

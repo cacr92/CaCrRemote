@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <chrono>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Poll on the session owner thread. Give the initial keyframe one second to
 // arrive, then request at 2, 4 and at most 8 second intervals.
@@ -36,6 +36,6 @@ class FirstFrameRetry {
   std::chrono::seconds delay_{1};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

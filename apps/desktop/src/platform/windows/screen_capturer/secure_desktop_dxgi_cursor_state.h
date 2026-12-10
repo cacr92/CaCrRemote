@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Owned by one secure-desktop duplication instance. Desktop-only frames and
 // timeouts retain the pointer mode; PointerPosition is undefined without a
@@ -33,6 +33,6 @@ class SecureDesktopDxgiCursorState {
   bool embedded_ = true;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // _SECURE_DESKTOP_DXGI_CURSOR_STATE_H_

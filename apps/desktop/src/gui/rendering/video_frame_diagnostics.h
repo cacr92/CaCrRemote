@@ -13,7 +13,7 @@
 #include "rd_log.h"
 #include "rendering/video_latency.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline void LogVideoFrameDiagnostics(
     const std::string& remote_id,
@@ -109,6 +109,6 @@ inline void LogVideoFrameDiagnostics(
             buckets(committed));
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

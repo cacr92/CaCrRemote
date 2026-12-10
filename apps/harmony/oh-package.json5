@@ -1,7 +1,7 @@
 {
   "modelVersion": "6.0.0",
-  "name": "crossdesk-harmony",
+  "name": "cacrremote-harmony",
   "version": "0.1.0",
-  "description": "CrossDesk for HarmonyOS PC and phone",
+  "description": "CaCrRemote for HarmonyOS PC and phone",
   "dependencies": {}
 }

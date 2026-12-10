@@ -17,7 +17,7 @@ inline std::vector<int> forwarded_events;
 extern "C" {
 Input_Result OH_Input_AddKeyEventHook(Input_KeyEventCallback cb) {
   ++hook_adds;
-  if (focus_during_add) crossdesk::harmony::desktop::SetKeyboardFocus(focus_during_add, true);
+  if (focus_during_add) cacrremote::harmony::desktop::SetKeyboardFocus(focus_during_add, true);
   if (hook_add_result == INPUT_SUCCESS) hook_callback = cb;
   return hook_add_result;
 }

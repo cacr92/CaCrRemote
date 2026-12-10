@@ -12,7 +12,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 // MiniRTC encodes 10 ms of mono S16 at 48 kHz per call.
 using AudioFrame = std::array<int16_t, 480>;
@@ -242,4 +242,4 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

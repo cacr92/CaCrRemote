@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace crossdesk::transfer_notification {
+namespace cacrremote::transfer_notification {
 
 constexpr float kWidth = 360;
 constexpr float kHeight = 132;
@@ -43,6 +43,6 @@ inline Position Place(const Layout& layout, float x, float y,
               (index % layout.rows) * (layout.height + kGap)};
 }
 
-}  // namespace crossdesk::transfer_notification
+}  // namespace cacrremote::transfer_notification
 
 #endif

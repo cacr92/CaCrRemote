@@ -12,7 +12,7 @@ index 905a364..fbac4fe 100644
      }
  }
 @@ -208,6 +210,16 @@ mod harmony_services {
-     pub extern "C" fn crossdesk_slint_set_os_callback(callback: HarmonyOsCallback) {
+     pub extern "C" fn cacrremote_slint_set_os_callback(callback: HarmonyOsCallback) {
          CALLBACK.set(Some(callback));
      }
 +    // Read these properties inside the normal property tracker so subsequent

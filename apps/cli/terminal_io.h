@@ -14,7 +14,7 @@
 #include <memory>
 #include <string>
 
-namespace crossdesk::cli {
+namespace cacrremote::cli {
 static_assert(std::atomic<int>::is_always_lock_free);
 extern std::atomic<int> interrupted;
 void InitializeIo();
@@ -73,6 +73,6 @@ private:
   struct State;
   std::unique_ptr<State> state_;
 };
-} // namespace crossdesk::cli
+} // namespace cacrremote::cli
 
 #endif

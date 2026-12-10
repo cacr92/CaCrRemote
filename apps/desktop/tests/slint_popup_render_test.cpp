@@ -1,4 +1,4 @@
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 #include "slint_render_test_platform.h"
 #include "ui/model_update.h"
 #include "ui/ui_localization.h"
@@ -18,16 +18,16 @@ bool Check(bool value, const char* message) {
 }
 
 auto CreateMainWindow() {
-  auto main = crossdesk::ui::MainWindow::create();
+  auto main = cacrremote::ui::MainWindow::create();
   // Text and language options now come from the application. Load them before
   // measuring or clicking layouts whose geometry depends on their labels.
-  crossdesk::ui_localization::ApplyMainWindowStrings(main, 0);
+  cacrremote::ui_localization::ApplyMainWindowStrings(main, 0);
   main->set_language_index(0);
   return main;
 }
 
 bool VerifyStreamPopups(RenderTestPlatform& platform) {
-  auto stream = crossdesk::ui::StreamWindow::create();
+  auto stream = cacrremote::ui::StreamWindow::create();
   auto& screen = *platform.adapter;
   stream->window().set_size(slint::LogicalSize({1280, 720}));
   stream->set_video_settings_enabled(true);
@@ -35,7 +35,7 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
   stream->show();
   const int top = int(stream->get_video_area_top());
   auto displays = std::make_shared<slint::VectorModel<slint::SharedString>>();
-  auto transfers = std::make_shared<slint::VectorModel<crossdesk::ui::FileTransferEntry>>();
+  auto transfers = std::make_shared<slint::VectorModel<cacrremote::ui::FileTransferEntry>>();
   stream->set_displays(displays);
   stream->set_file_transfers(transfers);
   bool file_visible = false;
@@ -43,11 +43,11 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
   slint::Timer sync;
   sync.start(slint::TimerMode::Repeated, 16ms, [&] {
     // Match the live session's model synchronization, including long clicks.
-    crossdesk::ui::UpdateModelRows(*displays,
+    cacrremote::ui::UpdateModelRows(*displays,
         std::vector<slint::SharedString>{"Display 1", "Display 2", "Display 3"});
-    crossdesk::ui::FileTransferEntry entry{};
+    cacrremote::ui::FileTransferEntry entry{};
     entry.name = "test.txt"; entry.progress = (++ticks % 100) / 100.f;
-    crossdesk::ui::UpdateModelRows(*transfers, std::vector(8, entry));
+    cacrremote::ui::UpdateModelRows(*transfers, std::vector(8, entry));
     stream->set_file_transfer_visible(file_visible);
   });
   int remote_presses = 0, remote_releases = 0, remote_scrolls = 0;
@@ -198,7 +198,7 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
 bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   auto main = CreateMainWindow();
   auto& screen = *platform.adapter;
-  using Status = crossdesk::ui::AutostartStatus;
+  using Status = cacrremote::ui::AutostartStatus;
   const float width = main->get_minimum_window_width();
   const float height = main->get_minimum_window_height();
   main->window().set_size(slint::LogicalSize({width, height}));
@@ -217,7 +217,7 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
     return screen.Region(int(toggle_x - 18), int(toggle_y - 10), 36, 20);
   };
   const auto save_snapshot = [&](const std::string& suffix) {
-    if (const char* snapshot = std::getenv("CROSSDESK_AUTOSTART_UI_SNAPSHOT")) {
+    if (const char* snapshot = std::getenv("CACRREMOTE_AUTOSTART_UI_SNAPSHOT")) {
       std::ofstream out(std::string(snapshot) + suffix, std::ios::binary);
       out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
       for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
@@ -285,16 +285,16 @@ bool VerifyGalleryPopups(RenderTestPlatform& platform) {
   wall->set_gallery_connected(8);
   wall->set_gallery_groups(std::make_shared<slint::VectorModel<slint::SharedString>>(
       std::vector<slint::SharedString>{"All", "Lab"}));
-  auto network = std::make_shared<slint::VectorModel<crossdesk::ui::GalleryNetworkDevice>>();
+  auto network = std::make_shared<slint::VectorModel<cacrremote::ui::GalleryNetworkDevice>>();
   wall->set_gallery_network_devices(network);
   wall->show();
   unsigned ticks = 0;
   slint::Timer sync;
   sync.start(slint::TimerMode::Repeated, 16ms, [&] {
-    crossdesk::ui::GalleryNetworkDevice row{};
+    cacrremote::ui::GalleryNetworkDevice row{};
     row.id = "123456789"; row.name = "Test device";
     row.inbound = slint::SharedString(std::to_string(++ticks) + " kbps");
-    crossdesk::ui::UpdateModelRows(*network, std::vector(8, row));
+    cacrremote::ui::UpdateModelRows(*network, std::vector(8, row));
   });
   screen.Settle();
   const auto baseline = screen.Region(75, 100, 740, 400);
@@ -341,8 +341,8 @@ bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
   };
   const auto install_label = action_pixels();
   main->set_update_install_failed(true);
-  main->set_update_install_status(crossdesk::ui_localization::Text(
-      crossdesk::localization::update_install_failed[0] + "\nDownload failed"));
+  main->set_update_install_status(cacrremote::ui_localization::Text(
+      cacrremote::localization::update_install_failed[0] + "\nDownload failed"));
   screen.Settle();
   if (!Check(action_pixels() != install_label,
              "A failed update must visibly replace Install update with Retry update")) return false;
@@ -362,8 +362,8 @@ bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
              "Recovery buttons must reject repeated clicks while an update is running")) return false;
   main->set_update_install_busy(false);
   main->set_update_install_available(false);
-  main->set_update_install_status(crossdesk::ui_localization::Text(
-      crossdesk::localization::update_install_failed_manual[0]));
+  main->set_update_install_status(cacrremote::ui_localization::Text(
+      cacrremote::localization::update_install_failed_manual[0]));
   // The application's primary action falls back to manual download when the
   // current installation or signed manifest no longer supports automatic updates.
   main->on_open_download([&] { ++manual_downloads; });
@@ -374,10 +374,10 @@ bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
 }
 
 bool VerifyServerPanel(RenderTestPlatform& platform) {
-  auto panel = crossdesk::ui::ServerWindow::create();
+  auto panel = cacrremote::ui::ServerWindow::create();
   auto& screen = *platform.adapter;
-  panel->set_controllers(std::make_shared<slint::VectorModel<crossdesk::ui::ControllerEntry>>(
-      std::vector<crossdesk::ui::ControllerEntry>{{"1", "First"}, {"2", "Second"}}));
+  panel->set_controllers(std::make_shared<slint::VectorModel<cacrremote::ui::ControllerEntry>>(
+      std::vector<cacrremote::ui::ControllerEntry>{{"1", "First"}, {"2", "Second"}}));
   panel->window().set_size(slint::LogicalSize({225, panel->get_content_height()}));
   panel->show();
   int selected = -1, disconnected = 0, picked = 0;

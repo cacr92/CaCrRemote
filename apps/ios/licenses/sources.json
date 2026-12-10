@@ -50,8 +50,8 @@
       ]
     },
     {
-      "id": "crossdesk",
-      "name": "CrossDesk",
+      "id": "cacrremote",
+      "name": "CaCrRemote",
       "version": "application source",
       "license": "GPL-3.0-only",
       "source": {
@@ -129,7 +129,7 @@
           "path": "subprojects/gvdb/COPYING"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/glib/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/glib/xmake.lua",
       "package": "glib",
       "notice_prefixes": [
         "glib/",
@@ -151,7 +151,7 @@
       },
       "documents": [
         {
-          "path": "deps/submodules/minirtc/src/inih/LICENSE"
+          "path": "deps/minirtc/src/inih/LICENSE"
         }
       ]
     },
@@ -213,7 +213,7 @@
           "path": "LICENSE"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/libdatachannel/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/libdatachannel/xmake.lua",
       "package": "libdatachannel",
       "notice_prefixes": [
         "include/",
@@ -266,7 +266,7 @@
           "path": "AUTHORS"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/libnice/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/libnice/xmake.lua",
       "package": "libnice",
       "notice_prefixes": [
         "agent/",
@@ -291,7 +291,7 @@
           "path": "LICENSE"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/libsrtp/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/libsrtp/xmake.lua",
       "package": "libsrtp",
       "notice_prefixes": [
         "srtp/",
@@ -339,7 +339,7 @@
       },
       "documents": [
         {
-          "path": "deps/submodules/minirtc/LICENSE"
+          "path": "deps/minirtc/LICENSE"
         }
       ]
     },
@@ -359,7 +359,7 @@
           "encoding": "iso-8859-1"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/openfec/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/openfec/xmake.lua",
       "package": "openfec",
       "notice_prefixes": [
         "src/lib_common/",
@@ -385,7 +385,7 @@
           "path": "LICENSE.txt"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/openssl/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/openssl/xmake.lua",
       "package": "openssl3",
       "notice_prefixes": [
         "crypto/",
@@ -581,10 +581,10 @@
       },
       "documents": [
         {
-          "path": "deps/submodules/minirtc/thirdparty/webrtc/LICENSE"
+          "path": "deps/minirtc/thirdparty/webrtc/LICENSE"
         },
         {
-          "path": "deps/submodules/minirtc/thirdparty/webrtc/PATENTS"
+          "path": "deps/minirtc/thirdparty/webrtc/PATENTS"
         }
       ]
     },
@@ -603,7 +603,7 @@
           "path": "COPYING"
         }
       ],
-      "recipe_path": "deps/submodules/minirtc/thirdparty/websocketpp/xmake.lua",
+      "recipe_path": "deps/minirtc/thirdparty/websocketpp/xmake.lua",
       "package": "websocketpp",
       "notice_prefixes": [
         "websocketpp/"

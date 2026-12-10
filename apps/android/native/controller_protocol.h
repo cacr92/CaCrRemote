@@ -8,7 +8,7 @@
 #define _CONTROLLER_PROTOCOL_H_
 
 #include "../../../libs/controller/include/mobile_controller_protocol.h"
-namespace crossdesk::android_controller {
+namespace cacrremote::android_controller {
 using mobile_controller::SecureAttentionMessage;
 using mobile_controller::PrivacyMessage;
 using mobile_controller::VideoSettingsMessage;

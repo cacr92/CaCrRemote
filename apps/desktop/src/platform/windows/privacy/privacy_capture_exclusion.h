@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // WDA_EXCLUDEFROMCAPTURE: show the opaque cover locally while capture receives
 // the desktop behind it. WDA_MONITOR would instead produce an empty/black area.
@@ -25,6 +25,6 @@ inline bool ExcludePrivacyWindowFromCapture(HWND window) {
   return false;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -14,7 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 using json = nlohmann::json;
@@ -922,4 +922,4 @@ void FreeRemoteAction(RemoteAction& action) {
   ResetHostInfo(action.i);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

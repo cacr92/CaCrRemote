@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Management-thread policy. Debounce mode changes and bound retries after a
 // failed install. Capture progress is intentionally separate from DXGI retries.
@@ -42,6 +42,6 @@ class HeadlessRecovery {
   uint64_t last_attempt_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

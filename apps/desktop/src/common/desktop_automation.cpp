@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace crossdesk {
+namespace cacrremote {
 using nlohmann::json;
 std::string DesktopText(std::string text, size_t limit) {
   if (text.size() > limit) {
@@ -84,4 +84,4 @@ DesktopSnapshot DesktopTree(int, int, int) { throw std::runtime_error("UI_AUTOMA
 json DesktopLaunch(const std::string&) { throw std::runtime_error("UI_AUTOMATION_UNSUPPORTED"); }
 json DesktopOpenUrl(const std::string&) { throw std::runtime_error("UI_AUTOMATION_UNSUPPORTED"); }
 #endif
-} // namespace crossdesk
+} // namespace cacrremote

@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk::linux_unlock {
+namespace cacrremote::linux_unlock {
 struct LockedConsole {
   std::string session, username, account;
 };
@@ -21,6 +21,6 @@ enum class Outcome { pending, accepted, rejected, expired };
 struct HostRequest;
 std::shared_ptr<HostRequest> Request(const LockedConsole& console, std::string_view password);
 Outcome Poll(const std::shared_ptr<HostRequest>& request);
-}  // namespace crossdesk::linux_unlock
+}  // namespace cacrremote::linux_unlock
 
 #endif

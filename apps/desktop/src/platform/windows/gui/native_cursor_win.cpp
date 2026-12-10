@@ -15,7 +15,7 @@
 
 #include "captured_cursor_image.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr UINT_PTR kCursorSubclassId = 1;
@@ -266,4 +266,4 @@ void ClearNativeStreamCursor(void* opaque) {
   delete state;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

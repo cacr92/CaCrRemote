@@ -27,7 +27,7 @@ typedef struct _XImage XImage;
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class ScreenCapturerX11 : public ScreenCapturer {
  public:
@@ -99,5 +99,5 @@ class ScreenCapturerX11 : public ScreenCapturer {
 
   std::vector<uint8_t> nv12_;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

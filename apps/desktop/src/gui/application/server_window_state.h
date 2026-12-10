@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk::server_window_state {
+namespace cacrremote::server_window_state {
 
 inline int ReconcileSelectedController(const std::vector<std::string> &ids,
                                        std::string *selected_id) {
@@ -31,6 +31,6 @@ inline int ReconcileSelectedController(const std::vector<std::string> &ids,
   }
   return static_cast<int>(std::distance(ids.begin(), selected));
 }
-} // namespace crossdesk::server_window_state
+} // namespace cacrremote::server_window_state
 
 #endif

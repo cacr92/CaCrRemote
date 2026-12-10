@@ -20,7 +20,7 @@
 #include "../winrt_apartment.h"
 #include "../windows_thread_dpi.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // The helper's producer consumes the latest cropped NV12 image. The plugin
 // remains responsible for WGC/WinRT and cursor exclusion, as in normal capture.
@@ -168,6 +168,6 @@ class SecureDesktopWgcCapture {
   bool pending_cursor_ = false, cursor_ = false, updated_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

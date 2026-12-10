@@ -10,7 +10,7 @@
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 FileTransferManager::FileTransferManager(GuiRuntime& owner)
     : owner_(owner), browser_(
@@ -867,4 +867,4 @@ FileTransferManager::BrowserTransfers(const std::string& remote) {
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

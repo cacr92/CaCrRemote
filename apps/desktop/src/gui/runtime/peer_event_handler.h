@@ -19,7 +19,7 @@
 #include "runtime/session_lifecycle.h"
 #include "runtime/device_login.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class GuiRuntime;
 class Thumbnail;
@@ -105,6 +105,6 @@ private:
   gui_detail::SessionCallbackGate callbacks_;
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

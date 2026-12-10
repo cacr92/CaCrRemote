@@ -24,7 +24,7 @@
 #include "windows_fullscreen_shortcut.h"
 #include "../windows_raw_keyboard_guard.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class PlatformKeyboardCapturer final : public KeyboardCapturer {
  public:
@@ -86,6 +86,6 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   std::vector<std::pair<int, DWORD>> window_key_releases_;
   std::condition_variable capture_start_condition_;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

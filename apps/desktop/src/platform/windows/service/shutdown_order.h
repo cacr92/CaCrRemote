@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 enum class WindowsShutdownRole { host, helper };
 
@@ -31,6 +31,6 @@ inline DWORD ConfigureWindowsShutdownOrder(WindowsShutdownRole role) {
   return error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class MacosModifierSwap {
  public:
@@ -102,6 +102,6 @@ class MacosModifierSwap {
   bool swap_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

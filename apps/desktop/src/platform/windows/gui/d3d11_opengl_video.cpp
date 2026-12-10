@@ -8,7 +8,7 @@
 
 #include <string_view>
 
-namespace crossdesk {
+namespace cacrremote {
 using Microsoft::WRL::ComPtr;
 
 namespace {
@@ -199,4 +199,4 @@ unsigned int D3D11OpenGlVideo::Convert(const MiniRtcNativeVideoFrame& frame) {
   return state.texture;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

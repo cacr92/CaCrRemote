@@ -11,7 +11,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Keep WinRT initialized for the lifetime of the thread's capture objects.
 // An existing STA is valid too; balance only our successful initialization.
@@ -33,6 +33,6 @@ class ScopedWinRtApartment {
   HRESULT result_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -7,7 +7,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace fs = std::filesystem;
 using nlohmann::json;
 namespace {
@@ -340,4 +340,4 @@ void ControllerFiles::Tick() {
     if (!s.send(stream.c_str(), message)) { std::lock_guard lock(s.mutex); s.state = "failed"; }
   }
 }
-} // namespace crossdesk
+} // namespace cacrremote

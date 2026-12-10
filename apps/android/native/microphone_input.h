@@ -10,7 +10,7 @@
 #include <aaudio/AAudio.h>
 #include <mobile_microphone.h>
 
-namespace crossdesk::android_controller {
+namespace cacrremote::android_controller {
 class MicrophoneInput : public mobile_controller::MicrophoneSamples {
  public:
   bool Start() {
@@ -38,6 +38,6 @@ class MicrophoneInput : public mobile_controller::MicrophoneSamples {
  private:
   AAudioStream* stream_ = nullptr;
 };
-}  // namespace crossdesk::android_controller
+}  // namespace cacrremote::android_controller
 
 #endif

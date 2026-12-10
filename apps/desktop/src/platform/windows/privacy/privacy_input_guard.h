@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // The owner controls lifecycle; the dedicated message thread owns LL hooks.
 // Rendering and session queries never run on this thread.
@@ -54,6 +54,6 @@ class PrivacyInputGuard {
   inline static thread_local PrivacyInputGuard* current_ = nullptr;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // _PRIVACY_INPUT_GUARD_H_

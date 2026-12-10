@@ -26,10 +26,10 @@ def write_pages(output, catalog, additional, revision, minirtc):
     mini_source = f'https://github.com/cacr92/minirtc/tree/{minirtc}'
     components = []
     for entry in catalog['components']:
-        if entry['id'] not in COMPONENTS | {'crossdesk'}:
+        if entry['id'] not in COMPONENTS | {'cacrremote'}:
             continue
         component = dict(entry)
-        if component['id'] == 'crossdesk':
+        if component['id'] == 'cacrremote':
             component['sourceURL'] = source
             component['documents'] = [
                 {'title': 'LICENSE', 'text': (ROOT / 'LICENSE').read_text()},
@@ -48,10 +48,10 @@ def write_pages(output, catalog, additional, revision, minirtc):
     bundled = [
         ('构建说明', ANDROID / 'README.md'),
         ('原生构建配方', ANDROID / 'native/xmake.lua'),
-        ('OpenSSL 构建配方', ROOT / 'deps/submodules/minirtc/thirdparty/openssl/xmake.lua'),
-        ('MiniRTC 构建配方', ROOT / 'deps/submodules/minirtc/xmake.lua'),
+        ('OpenSSL 构建配方', ROOT / 'deps/minirtc/thirdparty/openssl/xmake.lua'),
+        ('MiniRTC 构建配方', ROOT / 'deps/minirtc/xmake.lua'),
         ('原生构建脚本', ANDROID / 'scripts/build_native.py'),
-        ('SVT-AV1 构建配方', ROOT / 'deps/submodules/minirtc/thirdparty/svt-av1/xmake.lua'),
+        ('SVT-AV1 构建配方', ROOT / 'deps/minirtc/thirdparty/svt-av1/xmake.lua'),
     ]
     build_documents = []
     for index, (title, path) in enumerate(bundled):
@@ -74,15 +74,15 @@ def write_pages(output, catalog, additional, revision, minirtc):
     (output / 'ThirdPartyLicenses.json').write_text(json.dumps(
         {'schemaVersion': 1, 'components': components}, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     tags = git('tag', '--points-at', 'HEAD').splitlines()
-    tag = os.environ.get('CROSSDESK_SOURCE_TAG')
+    tag = os.environ.get('CACRREMOTE_SOURCE_TAG')
     if tag and tag not in tags:
         raise ValueError(f'Source tag {tag!r} does not point to the build commit')
     if not tag:
         versions = sorted(value for value in tags if value.startswith(('v', 'android-v')))
         tag = versions[0] if versions else None
     dirty = bool(git('status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'))
-    if os.environ.get('CROSSDESK_RELEASE_BUILD') == 'YES' and (dirty or not tag or not tag.startswith(('v', 'android-v'))):
-        raise ValueError('Release source must be a clean checkout of a version tag, with matching submodules')
+    if os.environ.get('CACRREMOTE_RELEASE_BUILD') == 'YES' and (dirty or not tag or not tag.startswith(('v', 'android-v'))):
+        raise ValueError('Release source must be a clean checkout of a version tag, with all vendored dependencies')
     metadata = {
         'schemaVersion': 1, 'revision': revision, 'tag': tag,
         'isModified': dirty,
@@ -97,18 +97,18 @@ def main():
     output = ANDROID / 'app/build/generated/notices'
     output.mkdir(parents=True, exist_ok=True)
     (output / 'PRIVACY.md').write_text((ROOT / 'PRIVACY.md').read_text(encoding='utf-8'), encoding='utf-8')
-    catalog = json.loads((ROOT / 'apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json').read_text())
+    catalog = json.loads((ROOT / 'apps/ios/CaCrRemoteMobile/Resources/ThirdPartyLicenses.json').read_text())
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    minirtc = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT / 'deps/submodules/minirtc', text=True).strip()
+    minirtc = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT / 'deps/minirtc', text=True).strip()
     parts = [
-        'CrossDesk Android — open-source notices\n',
-        'CrossDesk: GPL-3.0-only; MiniRTC: LGPL-3.0-only. Other components retain their own licenses.\n'
+        'CaCrRemote Android — open-source notices\n',
+        'CaCrRemote: GPL-3.0-only; MiniRTC: LGPL-3.0-only. Other components retain their own licenses.\n'
         'Open-source licenses govern use, modification and redistribution; their warranty limitations apply.\n'
         'You can rebuild/relink modified libraries and install an APK signed with your own key.\n',
         f'Application base revision: {revision}\nMiniRTC base revision: {minirtc}\n'
-        'This development build may contain local changes in CrossDesk and the MiniRTC submodule.\n'
+        'This development build may contain local changes in CaCrRemote and the vendored MiniRTC source.\n'
         'Source: https://github.com/cacr92/CaCrRemote\n'
-        'Build: apps/android/README.md; native source: deps/submodules/minirtc\n',
+        'Build: apps/android/README.md; native source: deps/minirtc\n',
         (ROOT / 'LICENSE').read_text(),
     ]
     for component in catalog['components']:

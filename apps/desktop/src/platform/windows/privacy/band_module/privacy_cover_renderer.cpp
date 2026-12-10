@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <array>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr size_t kInstructionLines = 2;
@@ -71,7 +71,7 @@ bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
   std::array<Line, kInstructionLines + 1> lines{{
       {unlock_hint, 17, FW_NORMAL, RGB(166, 174, 186)},
       {L"+", 16, FW_SEMIBOLD, RGB(229, 233, 240)},
-      {L" CrossDesk 远程控制中", 29, FW_SEMIBOLD, RGB(255, 255, 255)},
+      {L" CaCrRemote 远程控制中", 29, FW_SEMIBOLD, RGB(255, 255, 255)},
   }};
   constexpr UINT flags = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX;
   constexpr UINT brand_flags = DT_LEFT | DT_SINGLELINE | DT_NOPREFIX;
@@ -101,7 +101,7 @@ bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
       brand_width + 2 * margin > width)
     return false;
   resources.logo = static_cast<HICON>(LoadImageW(
-      module, L"IDI_CROSSDESK_LOGO", IMAGE_ICON, logo_size, logo_size, 0));
+      module, L"IDI_CACRREMOTE_LOGO", IMAGE_ICON, logo_size, logo_size, 0));
   if (!resources.logo) return false;
   const int brand_left = rect.left + margin;
   // Keep the corner branding fixed when local unlocking is toggled.
@@ -170,4 +170,4 @@ bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

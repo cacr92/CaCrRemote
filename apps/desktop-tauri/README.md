@@ -1,8 +1,8 @@
-# CrossDesk desktop (Tauri)
+# CaCrRemote desktop (Tauri)
 
 Tauri 2 shell for the Rust desktop client. The window talks to the ported
-business layer in `rust/crossdesk-core` and opens one MiniRTC signaling session
-through `rust/crossdesk-minirtc`; the controlled-host path uses the platform
+business layer in `rust/cacrremote-core` and opens one MiniRTC signaling session
+through `rust/cacrremote-minirtc`; the controlled-host path uses the platform
 capture/input backends.
 
 ## Run
@@ -10,7 +10,7 @@ capture/input backends.
 MiniRTC must be built once (its static library is linked into the shell):
 
 ```sh
-cd deps/submodules/minirtc
+cd deps/minirtc
 xmake config -P . -m release
 xmake build -P . minirtc
 cd -
@@ -21,7 +21,7 @@ cd apps/desktop-tauri/src-tauri
 cargo run
 ```
 
-Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the submodule or its
+Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the vendored MiniRTC source or its
 `build/macosx/arm64/release` output lives elsewhere. The first build compiles
 the Tauri runtime. `tauri build` (via the Tauri CLI)
 is not wired yet; `bundle.active` is off until installers are packaged.
@@ -30,13 +30,13 @@ is not wired yet; `bundle.active` is off until installers are packaged.
 
 - Main window in `ui/` (plain HTML/CSS/JS, no Node build step).
 - Settings and identity commands in `src-tauri/src/lib.rs` persist
-  `config.ini` through `crossdesk-core`.
+  `config.ini` through `cacrremote-core`.
 - UI strings come from `localization/catalog.json`, embedded at compile time.
 - `config.ini` lives in the same per-OS cache directory as the C++ client;
   the identity cache (`secure_cache*.enc`) is read and written there, and
   `identity.json` is read from the trusted-devices directory.
 - The connect panel logs in as a controller (`cli` identity), joins a remote
-  device ID and runs `crossdesk_controller::ControllerSession`: capability
+  device ID and runs `cacrremote_controller::ControllerSession`: capability
   exchange, preview subscription, clipboard and input acknowledgements, plus
   live video quality/frame-rate/policy and per-display mode changes when the
   host advertises them. Confirmed preferences are stored per device in
@@ -62,9 +62,9 @@ is not wired yet; `bundle.active` is off until installers are packaged.
 - The window shows recent connections with previews and presence, a session
   panel with display selection, remote resolution and video settings, and a
   remote file browser, and an About page that exports a bounded diagnostic ZIP.
-- The About page checks `version.crossdesk.cn`, verifies the signed envelope and
+- The About page checks `raw.githubusercontent.com/cacr92/CaCrRemote/main`, verifies the signed envelope and
   downloads the package through the configured full proxy; the relocated
-  `crossdesk_updater` helper coordinates the macOS installer (administrator
+  `cacrremote_updater` helper coordinates the macOS installer (administrator
   dialog, maintenance lock, restart) exactly like the C++ updater.
 - Saving settings applies the macOS login item; the app starts hosting when an
   identity exists and shows a tray icon (show, settings, quit), hiding the
@@ -72,11 +72,11 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   as the C++ client, and the update helper waits on them after the window
   closes.
 
-Release builds must set `CROSSDESK_VERSION` and `CROSSDESK_UPDATE_PUBLIC_KEY`
+Release builds must set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY`
 (the same variables the C++ build uses) so that the compiled signing key and
-version match the release manifest; the `crossdesk_updater` binary has to sit
+version match the release manifest; the `cacrremote_updater` binary has to sit
 next to the main executable inside the app bundle. The bundle identifier is
-`com.kunkundi.crossdesk`, the C++ client's, so macOS keeps existing screen
+`com.cacr92.cacrremote`, the C++ client's, so macOS keeps existing screen
 recording and accessibility grants.
 
 Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows and

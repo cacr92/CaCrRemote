@@ -229,7 +229,7 @@ component ControlBarButton inherits Rectangle {
             // Keep the mark at 24px while giving the white plate more room.
             width: 24px * root.logo-scale;
             height: self.width * 76 / 104;
-            source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+            source: @image-url("../../../resources/linux/cacrremote_128x128.png");
             source-clip-x: 12; source-clip-y: 26;
             source-clip-width: 104; source-clip-height: 76;
             image-fit: contain;
@@ -662,7 +662,7 @@ export component DisplayWindow inherits Window {
     callback key-input(string, bool, bool, bool, bool, bool);
     forward-focus: input;
     title: root.display-title;
-    icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
+    icon: @image-url("../../../resources/linux/cacrremote_256x256.png");
     preferred-width: 960px;
     preferred-height: 540px + root.titlebar-height;
     min-width: 240px;
@@ -749,9 +749,9 @@ export component DisplayWindow inherits Window {
 }
 
 export component StreamWindow inherits Window {
-    in property <string> session-title: "CrossDesk";
+    in property <string> session-title: "CaCrRemote";
     title: root.session-title;
-    icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
+    icon: @image-url("../../../resources/linux/cacrremote_256x256.png");
     preferred-width: 1280px;
     preferred-height: 720px + root.titlebar-height;
     min-width: 640px;
@@ -846,7 +846,7 @@ export component StreamWindow inherits Window {
     in property <bool> privacy-unsupported: false;
     // Privacy feedback stays on its toolbar button and hover tooltip.
     in property <string> privacy-status-text: "Privacy screen";
-    // Numeric values mirror crossdesk::RemoteCursorShape and Slint's MouseCursor.
+    // Numeric values mirror cacrremote::RemoteCursorShape and Slint's MouseCursor.
     in property <bool> use-remote-cursor: true;
     private property <MouseCursor> video-mouse-cursor:
         root.sensitivity-capture-active || !root.remote-cursor-over-frame

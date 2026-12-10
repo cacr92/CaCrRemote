@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "CaCrRemote utiliza la red local para descubrir y establecer conexiones nativas de control remoto P2P.";
+"NSMicrophoneUsageDescription" = "Cuando activas el uso compartido, CaCrRemote envía el audio de este micrófono al equipo conectado.";

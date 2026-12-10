@@ -7,11 +7,11 @@
 #ifndef _BUILD_IDENTITY_H_
 #define _BUILD_IDENTITY_H_
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct BuildIdentity {
-  const char* crossdesk_revision;
-  const char* crossdesk_state;
+  const char* cacrremote_revision;
+  const char* cacrremote_state;
   const char* minirtc_revision;
   const char* minirtc_state;
 };
@@ -19,6 +19,6 @@ struct BuildIdentity {
 // Immutable build metadata; unavailable source metadata is reported as unknown.
 const BuildIdentity& GetBuildIdentity();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -8,7 +8,7 @@
 #include <vector>
 
 int main() {
-  using namespace crossdesk::android_controller;
+  using namespace cacrremote::android_controller;
   using namespace std::chrono_literals;
   assert(VideoLatencyMilliseconds(1'000'000, 1'020'000, 1'050'000) == 50);
   // Reproduce a valid frame delayed in the local decode/Surface queue.

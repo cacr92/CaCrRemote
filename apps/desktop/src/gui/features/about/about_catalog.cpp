@@ -16,7 +16,7 @@
 
 #include "about_resources.h"
 
-namespace crossdesk::about {
+namespace cacrremote::about {
 namespace {
 
 const nlohmann::json& Catalog() {
@@ -128,4 +128,4 @@ void Populate(const slint::ComponentHandle<ui::MainWindow>& window) {
   window->set_about_build_url(Text(catalog, "buildURL"));
 }
 
-}  // namespace crossdesk::about
+}  // namespace cacrremote::about

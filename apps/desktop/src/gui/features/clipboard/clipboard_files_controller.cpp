@@ -7,7 +7,7 @@
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct ClipboardController::FileSession {
   std::weak_ptr<PeerEventHandler> events;
@@ -304,4 +304,4 @@ void ClipboardController::CancelFileReceive(uint64_t id) {
   if (session) session->transfer->CancelReceive(token);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

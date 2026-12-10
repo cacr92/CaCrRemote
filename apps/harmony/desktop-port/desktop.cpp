@@ -29,7 +29,7 @@
 #include <optional>
 #include <thread>
 
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 namespace {
 std::mutex bridge_mutex;
 std::condition_variable wake;
@@ -245,15 +245,15 @@ void Dispatch(const Json& command) {
     KeyboardState symbols;
     const auto text = symbols.Translate(command.value("code", 0), true);
     const int modifiers = (command.value("shift", false) ? 1 : 0) | (command.value("control", false) ? 2 : 0);
-    slint::cbindgen_private::crossdesk_slint_edit(adapter.ime_adapter,
+    slint::cbindgen_private::cacrremote_slint_edit(adapter.ime_adapter,
         reinterpret_cast<const uint8_t*>(text.data()), text.size(), modifiers);
   } else if (op == "imeSelection" && adapter.ime_adapter) {
-    slint::cbindgen_private::crossdesk_slint_selection(adapter.ime_adapter,
+    slint::cbindgen_private::cacrremote_slint_selection(adapter.ime_adapter,
         command.value("anchor", 0), command.value("cursor", 0));
   }
   else if (op == "composition" && adapter.ime_adapter) {
     const auto text = command.value("text", "");
-    slint::cbindgen_private::crossdesk_slint_composition(adapter.ime_adapter, command.value("commit", true), reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    slint::cbindgen_private::cacrremote_slint_composition(adapter.ime_adapter, command.value("commit", true), reinterpret_cast<const uint8_t*>(text.data()), text.size());
   } else if (op == "text") {
     const slint::SharedString text(command.value("text", ""));
     adapter.window().dispatch_key_press_event(text); adapter.window().dispatch_key_release_event(text);
@@ -320,12 +320,12 @@ napi_value Start(napi_env env, napi_callback_info info) {
       const auto certificates = Environment().value("certificates", "");
       if (certificates.empty()) throw std::runtime_error("Missing system CA certificate directory");
       setenv("SSL_CERT_DIR", certificates.c_str(), 1);
-      slint::cbindgen_private::crossdesk_slint_set_os_callback(OsRequest);
+      slint::cbindgen_private::cacrremote_slint_set_os_callback(OsRequest);
       slint::platform::set_platform(std::make_unique<DesktopPlatform>());
       // GuiRuntime constructs worker controllers before Run(). They may log
       // immediately, so select an app-writable directory before construction.
-      crossdesk::InitLogger(crossdesk::platform::GetLogPath("CrossDesk").string());
-      crossdesk::GuiApplication app;
+      cacrremote::InitLogger(cacrremote::platform::GetLogPath("CaCrRemote").string());
+      cacrremote::GuiApplication app;
       app.Run(Environment().value("loginLaunch", false));
       Emit({{"op", "exit"}});
     } catch (const std::exception& error) {
@@ -396,9 +396,9 @@ bool WindowActive(const slint::Window& window) {
   return false;
 }
 }
-namespace crossdesk {
+namespace cacrremote {
 bool IsHarmonyWindowActive(const slint::Window& window) {
   return harmony::desktop::WindowActive(window);
 }
 }
-extern "C" __attribute__((constructor)) void RegisterSlintDesktop() { napi_module_register(&crossdesk::harmony::desktop::module); }
+extern "C" __attribute__((constructor)) void RegisterSlintDesktop() { napi_module_register(&cacrremote::harmony::desktop::module); }

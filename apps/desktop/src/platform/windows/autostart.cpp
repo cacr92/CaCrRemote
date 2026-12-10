@@ -14,7 +14,7 @@
 #include "executable_path.h"
 #include "rd_log.h"
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -521,4 +521,4 @@ bool RemoveInstalledAutostart(const std::string& app_name) {
   return !run_entry || RemoveRunEntry(FromUtf8(app_name));
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

@@ -15,7 +15,7 @@
 
 #include "speaker_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class ProcessAudioLoopback {
  public:
@@ -29,6 +29,6 @@ class ProcessAudioLoopback {
   std::thread thread_;
   std::atomic<bool> running_{false};
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

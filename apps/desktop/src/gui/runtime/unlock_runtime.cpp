@@ -7,7 +7,7 @@
 #include "platform/linux/linux_unlock.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using json = nlohmann::json;
 using unlock::Clock;
@@ -30,7 +30,7 @@ std::string Route(const PeerEventHandler& events, const ConfigCenter& config,
   return json::array({"signal", self_hosted, host, port, host_id}).dump();
 }
 std::string Receipt(const unlock::Offer& offer, const std::string& outcome) {
-  const char* domain = offer.IsLinux() ? "crossdesk.linux-unlock.result.v1" : "crossdesk.windows-unlock.result.v2";
+  const char* domain = offer.IsLinux() ? "cacrremote.linux-unlock.result.v1" : "cacrremote.windows-unlock.result.v2";
   return json::array({domain, offer.nonce, outcome}).dump();
 }
 }  // namespace
@@ -261,4 +261,4 @@ void GuiRuntime::SubmitSessionUnlock(const std::shared_ptr<RemoteSession>& sessi
     state.notice = state.offer.IsLinux() ? "无法提交 Linux 密码。" : "无法提交 Windows 密码。";
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

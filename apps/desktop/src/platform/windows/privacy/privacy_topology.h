@@ -12,7 +12,7 @@
 
 #include "privacy_band_ipc.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool SameRect(const RECT& a, const RECT& b) {
   return a.left == b.left && a.top == b.top && a.right == b.right &&
@@ -29,6 +29,6 @@ inline bool MatchPrivacyTopology(const std::vector<RECT>& monitors,
       });
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

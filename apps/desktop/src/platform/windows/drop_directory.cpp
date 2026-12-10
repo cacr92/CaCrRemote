@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Microsoft::WRL::ComPtr;
 using Path = std::filesystem::path;
@@ -160,4 +160,4 @@ std::filesystem::path DropDirectoryAtPoint(int x, int y) {
                             &desktop) != S_OK) return {};
   return ViewDirectory(desktop.Get(), *hit, true);
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

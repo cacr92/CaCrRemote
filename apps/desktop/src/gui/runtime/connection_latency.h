@@ -12,7 +12,7 @@
 #include <mutex>
 #include <optional>
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 // Presentation-only smoothing. The transport's raw RTT remains available for
 // recovery, congestion control and diagnostics. A missing one-second report
@@ -54,6 +54,6 @@ class ConnectionLatencyStats {
   Clock::time_point updated_{};
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

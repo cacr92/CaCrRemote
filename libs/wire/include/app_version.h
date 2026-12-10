@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct VersionInfo {
   std::string version;
@@ -49,6 +49,6 @@ std::optional<std::string> CheckPlatformAppUpdate(const std::string& current,
                                                  std::string_view json,
                                                  const std::string& platform);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

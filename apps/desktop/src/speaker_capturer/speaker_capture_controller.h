@@ -13,7 +13,7 @@
 
 #include "speaker_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Serializes platform capture operations away from the UI and transport
 // threads. Stop/Shutdown revoke callbacks before returning; native teardown
@@ -47,6 +47,6 @@ class SpeakerCaptureController {
   std::shared_ptr<State> state_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

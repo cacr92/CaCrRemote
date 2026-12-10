@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace crossdesk::unlock {
+namespace cacrremote::unlock {
 namespace {
 constexpr OSSL_HPKE_SUITE suite{OSSL_HPKE_KEM_ID_X25519, OSSL_HPKE_KDF_ID_HKDF_SHA256,
                                 OSSL_HPKE_AEAD_ID_AES_GCM_128};
@@ -51,14 +51,14 @@ bool Offer::ValidAccount() const {
 
 std::string Offer::Transcript(const std::string& route) const {
   return nlohmann::json::array(
-             {IsLinux() ? "crossdesk.linux-unlock.v1" : "crossdesk.windows-unlock.v2", nonce, host_key, recipient, account, route})
+             {IsLinux() ? "cacrremote.linux-unlock.v1" : "cacrremote.windows-unlock.v2", nonce, host_key, recipient, account, route})
       .dump();
 }
 std::string VaultTarget(const Offer& offer, const std::string& device) {
   auto scope = nlohmann::json::array({device, offer.host_key, offer.account}).dump();
   unsigned char digest[SHA256_DIGEST_LENGTH];
   SHA256(reinterpret_cast<const unsigned char*>(scope.data()), scope.size(), digest);
-  return (offer.IsLinux() ? "CrossDesk/LinuxUnlock/viewer/" : "CrossDesk/WindowsUnlock/viewer/") +
+  return (offer.IsLinux() ? "CaCrRemote/LinuxUnlock/viewer/" : "CaCrRemote/WindowsUnlock/viewer/") +
          Hex(digest, sizeof(digest));
 }
 Recipient Generate() {
@@ -105,4 +105,4 @@ bool Open(const Recipient& recipient, const Offer& offer, const std::string& rou
   result.text.resize(n);
   return n && result.text.find('\0') == std::string::npos;
 }
-}  // namespace crossdesk::unlock
+}  // namespace cacrremote::unlock

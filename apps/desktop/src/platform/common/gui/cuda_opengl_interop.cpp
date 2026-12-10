@@ -6,9 +6,9 @@
 
 #include "platform/common/gui/native_video_frame_ref.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
-#if CROSSDESK_HAS_CUDA_DRIVER
+#if CACRREMOTE_HAS_CUDA_DRIVER
 
 namespace {
 
@@ -195,4 +195,4 @@ void DestroyCudaOpenGlVideoBuffer(CudaOpenGlVideoBuffer*) {}
 
 #endif
 
-}  // namespace crossdesk
+}  // namespace cacrremote

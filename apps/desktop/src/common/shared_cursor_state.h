@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_COMMON_SHARED_CURSOR_STATE_H_
-#define CROSSDESK_COMMON_SHARED_CURSOR_STATE_H_
+#ifndef CACRREMOTE_COMMON_SHARED_CURSOR_STATE_H_
+#define CACRREMOTE_COMMON_SHARED_CURSOR_STATE_H_
 
 #include <cstdint>
 #include <memory>
@@ -8,7 +8,7 @@
 
 #include <remote_action.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct SharedCursorState {
   uint64_t generation = 0;
@@ -24,6 +24,6 @@ void PublishSharedCursorState(CursorRenderMode mode, RemoteCursorShape shape,
 bool GetSharedCursorState(SharedCursorState* state);
 void ClearSharedCursorState();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-#endif  // CROSSDESK_COMMON_SHARED_CURSOR_STATE_H_
+#endif  // CACRREMOTE_COMMON_SHARED_CURSOR_STATE_H_

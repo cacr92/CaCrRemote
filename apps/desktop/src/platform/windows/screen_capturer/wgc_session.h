@@ -5,7 +5,7 @@
 
 #include <chrono>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class WgcSession {
  public:
@@ -46,5 +46,5 @@ class WgcSession {
 
   virtual ~WgcSession() {};
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

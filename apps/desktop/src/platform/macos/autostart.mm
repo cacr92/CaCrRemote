@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
 std::filesystem::path AutostartPath(const std::string& app_name) {
@@ -87,4 +87,4 @@ bool IsAutostartEnabled(const std::string& app_name) {
   return !path.empty() && std::filesystem::is_regular_file(path);
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

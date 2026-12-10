@@ -13,7 +13,7 @@ import unittest
 @unittest.skipUnless(sys.platform == "darwin", "requires Apple libtool and zsh")
 class NativeBuildTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="crossdesk-ios-build-")
+        self.temp = tempfile.TemporaryDirectory(prefix="cacrremote-ios-build-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.ios = self.root / "apps/ios"
@@ -26,7 +26,7 @@ class NativeBuildTest(unittest.TestCase):
         # Keep the version-check dependency inside the same temporary sandbox.
         (scripts / "verify_native_build.py").write_text("# Toolchain validation is outside this fixture's scope.\n")
         (self.root / "xmake.lua").write_text('-- fixture\n')
-        (self.root / "deps/submodules/minirtc").mkdir(parents=True)
+        (self.root / "deps/minirtc").mkdir(parents=True)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.library_dir = self.root / "packages/lib"
@@ -73,7 +73,7 @@ elif args[0] == "show":
                         MINIRTC_ENABLE_AOM="false",
                         CURRENT_ARCH="arm64", DEVELOPER_DIR=subprocess.check_output(
                             ["xcode-select", "-p"], text=True).strip())
-        self.output = self.ios / "Vendor/iphoneos/Release/libCrossDeskMiniRTC.a"
+        self.output = self.ios / "Vendor/iphoneos/Release/libCaCrRemoteMiniRTC.a"
 
     def write_tool(self, name, contents):
         path = self.bin / name
@@ -122,7 +122,7 @@ elif args[0] == "show":
         self.env["CONFIGURATION"] = "Debug"
         self.run_build()
         self.assertEqual(["-c" in args for args in self.config_calls()], [True] * 6)
-        self.assertTrue((self.ios / "Vendor/iphoneos/Debug/libCrossDeskMiniRTC.a").exists())
+        self.assertTrue((self.ios / "Vendor/iphoneos/Debug/libCaCrRemoteMiniRTC.a").exists())
 
     def test_failed_configuration_does_not_commit_signature(self):
         self.run_build()
@@ -141,7 +141,7 @@ elif args[0] == "show":
         device_archive = self.output.read_bytes()
         self.env["PLATFORM_NAME"] = "iphonesimulator"
         self.run_build()
-        simulator = self.ios / "Vendor/iphonesimulator/Release/libCrossDeskMiniRTC.a"
+        simulator = self.ios / "Vendor/iphonesimulator/Release/libCaCrRemoteMiniRTC.a"
         self.assertTrue(simulator.exists())
         self.assertTrue((self.ios / ".xmake/wire-work-simulator/xmake.lua").exists())
         signature = self.ios / ".xmake/minirtc-build-simulator/ios-config-signature"

@@ -10,7 +10,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 
 // Guard input while native geometry settles, without hiding the live content.
 // Driven by the existing UI tick; never pumps events or creates nested timers.
@@ -90,6 +90,6 @@ private:
   Clock::time_point phase_at_{}, stable_at_{};
 };
 
-} // namespace crossdesk::gallery
+} // namespace cacrremote::gallery
 
 #endif

@@ -13,12 +13,12 @@ fi
 SCRIPT_DIR="${0:A:h}"
 IOS_DIR="${SCRIPT_DIR:h}"
 REPO_DIR="${IOS_DIR:h:h}"
-MINIRTC_DIR="${REPO_DIR}/deps/submodules/minirtc"
+MINIRTC_DIR="${REPO_DIR}/deps/minirtc"
 CONFIG_NAME="${CONFIGURATION:-Debug}"
 MODE="${CONFIG_NAME:l}"
 MINIRTC_ENABLE_AOM="${MINIRTC_ENABLE_AOM:-false}"
 XMAKE_LOG_FLAGS=()
-if [[ "${CROSSDESK_NATIVE_VERBOSE:-0}" == "1" ]]; then
+if [[ "${CACRREMOTE_NATIVE_VERBOSE:-0}" == "1" ]]; then
   XMAKE_LOG_FLAGS=(-vD)
 fi
 if [[ "${MINIRTC_ENABLE_AOM}" != "true" && "${MINIRTC_ENABLE_AOM}" != "false" ]]; then
@@ -50,7 +50,7 @@ if [[ "${ARCH_NAME}" == "undefined_arch" ]]; then
   ARCH_NAME="arm64"
 fi
 if [[ "${ARCH_NAME}" != "arm64" ]]; then
-  print -u2 "CrossDesk Mobile supports arm64 devices and Apple Silicon simulators."
+  print -u2 "CaCrRemote Mobile supports arm64 devices and Apple Silicon simulators."
   exit 64
 fi
 
@@ -138,13 +138,13 @@ run_xmake() {
     NO_COLOR="${NO_COLOR:-}" \
     DEVELOPER_DIR="${XMAKE_DEVELOPER_DIR}" \
     XMAKE_PKG_INSTALLDIR="${XMAKE_PKG_INSTALLDIR}" \
-    CROSSDESK_SOURCE_DIR="${REPO_DIR}" \
+    CACRREMOTE_SOURCE_DIR="${REPO_DIR}" \
     "${xmake_env[@]}" \
     "${XMAKE_BIN}" "$@"
 }
 
 OUTPUT_DIR="${IOS_DIR}/Vendor/${SDK_NAME}/${CONFIG_NAME}"
-OUTPUT_LIBRARY="${OUTPUT_DIR}/libCrossDeskMiniRTC.a"
+OUTPUT_LIBRARY="${OUTPUT_DIR}/libCaCrRemoteMiniRTC.a"
 mkdir -p "${OUTPUT_DIR}"
 run_xmake --version > "${OUTPUT_DIR}/xmake-version.txt"
 PATH="${XMAKE_HOST_PATH}" python3 -B "${SCRIPT_DIR}/verify_native_build.py" \
@@ -154,8 +154,8 @@ MINIRTC_LIBRARY="${MINIRTC_BUILD_DIR}/iphoneos/arm64/${MODE}/libminirtc.a"
 WIRE_BUILD_DIR="${IOS_DIR}/.xmake/wire-build${CACHE_SUFFIX}"
 WIRE_WORK_DIR="${IOS_DIR}/.xmake/wire-work${CACHE_SUFFIX}"
 WIRE_MANIFEST_FILE="${WIRE_WORK_DIR}/xmake.lua"
-WIRE_LIBRARY="${WIRE_BUILD_DIR}/iphoneos/arm64/${MODE}/libcrossdesk_wire.a"
-TRUST_LIBRARY="${WIRE_BUILD_DIR}/iphoneos/arm64/${MODE}/libcrossdesk_mobile_trust.a"
+WIRE_LIBRARY="${WIRE_BUILD_DIR}/iphoneos/arm64/${MODE}/libcacrremote_wire.a"
+TRUST_LIBRARY="${WIRE_BUILD_DIR}/iphoneos/arm64/${MODE}/libcacrremote_mobile_trust.a"
 
 mkdir -p "${OUTPUT_DIR}" "${WIRE_WORK_DIR}"
 if ! cmp -s "${REPO_DIR}/xmake.lua" "${WIRE_MANIFEST_FILE}"; then
@@ -206,7 +206,7 @@ configure_xmake() {
 (
   cd "${WIRE_WORK_DIR}"
   configure_xmake "${WIRE_WORK_DIR}" "${WIRE_BUILD_DIR}" \
-    --CROSSDESK_BUILD_DESKTOP=false --CROSSDESK_BUILD_CLI=false
+    --CACRREMOTE_BUILD_DESKTOP=false --CACRREMOTE_BUILD_CLI=false
 )
 
 # CI can persist the installed packages before compiling either archive.
@@ -227,13 +227,13 @@ fi
 
 (
   cd "${WIRE_WORK_DIR}"
-  print "Building CrossDesk wire for ${SDK_NAME} (${MODE})"
-  run_xmake b -P "${WIRE_WORK_DIR}" "${XMAKE_LOG_FLAGS[@]}" crossdesk_wire
-  run_xmake b -P "${WIRE_WORK_DIR}" "${XMAKE_LOG_FLAGS[@]}" crossdesk_mobile_trust
+  print "Building CaCrRemote wire for ${SDK_NAME} (${MODE})"
+  run_xmake b -P "${WIRE_WORK_DIR}" "${XMAKE_LOG_FLAGS[@]}" cacrremote_wire
+  run_xmake b -P "${WIRE_WORK_DIR}" "${XMAKE_LOG_FLAGS[@]}" cacrremote_mobile_trust
 )
 
 if [[ ! -f "${WIRE_LIBRARY}" ]]; then
-  print -u2 "CrossDesk wire archive was not produced at ${WIRE_LIBRARY}."
+  print -u2 "CaCrRemote wire archive was not produced at ${WIRE_LIBRARY}."
   exit 66
 fi
 

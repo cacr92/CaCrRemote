@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 inline double VideoLatencyMilliseconds(uint64_t captured_us,
                                        uint64_t received_us,
                                        int64_t submitted_us) {
@@ -22,6 +22,6 @@ inline double VideoLatencyMilliseconds(uint64_t captured_us,
     return -1;
   return (static_cast<uint64_t>(submitted_us) - captured_us) / 1000.0;
 }
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

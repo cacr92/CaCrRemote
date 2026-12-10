@@ -1,7 +1,7 @@
 #include "terminal_renderer.h"
 #include <algorithm>
 
-namespace crossdesk::terminal {
+namespace cacrremote::terminal {
 namespace {
 std::string Clip(const std::string &text, size_t width) {
   if (text.size() <= width)
@@ -171,4 +171,4 @@ std::vector<std::string> StatusLines(const StatusBar &bar, int columns) {
   }
   return lines;
 }
-} // namespace crossdesk::terminal
+} // namespace cacrremote::terminal

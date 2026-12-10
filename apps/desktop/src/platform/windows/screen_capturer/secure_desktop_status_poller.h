@@ -17,7 +17,7 @@
 #include <thread>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct SecureDesktopServiceStatus {
   bool service_available = false;
@@ -117,6 +117,6 @@ class SecureDesktopStatusPoller {
   std::thread thread_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

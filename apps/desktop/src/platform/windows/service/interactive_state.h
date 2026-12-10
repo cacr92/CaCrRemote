@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool IsSecureDesktopInteractionRequired(
     const std::string& interactive_stage) {
@@ -37,6 +37,6 @@ inline bool ShouldNormalizeUnlockToUserDesktop(
   return last_session_event != "session-lock";
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

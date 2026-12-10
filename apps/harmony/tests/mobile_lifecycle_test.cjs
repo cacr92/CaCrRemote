@@ -33,7 +33,7 @@ function load(name){
     setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),
     setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),
     require:name=>{
-      if(name==='libcrossdesk.so')return {default:{mobileCommand:s=>commands.push(JSON.parse(s)),mobilePoll:()=>JSON.stringify(events.splice(0))}};
+      if(name==='libcacrremote.so')return {default:{mobileCommand:s=>commands.push(JSON.parse(s)),mobilePoll:()=>JSON.stringify(events.splice(0))}};
       if(name==='@kit.AbilityKit')return {bundleManager:{BundleFlag:{GET_BUNDLE_INFO_DEFAULT:0},getBundleInfoForSelfSync:()=>({versionName:'1.6.1'})}};
       if(name==='@kit.ArkUI')return {display:{getDefaultDisplaySync:()=>({width:1080,height:2400})},promptAction:{showToast(){}}};
       if(name==='@kit.ArkTS')return {util:{TextDecoder:{create:()=>({decodeWithStream:()=> 'Privacy policy'})},TextEncoder:class{encodeInto(s){return Buffer.from(s);}}}};
@@ -52,9 +52,9 @@ function feed(c,event){events.push({session:c.session,...event});c.poll();}
   assert.equal(c.state.modal,'consent');await c.consent();await flush();
   assert(commands.some(c=>c.op==='start'));const start=commands.find(c=>c.op==='start');assert.equal(start.identity,'');
   feed(c,{type:'identity',identity:'123456789@secret'});await flush();
-  assert.equal(secrets.get('identity:api.crossdesk.cn:9099'),'123456789@secret');
+  assert.equal(secrets.get('identity:127.0.0.1:9099'),'123456789@secret');
   feed(c,{type:'identity',identity:'123456789'});await flush();
-  assert.equal(secrets.get('identity:api.crossdesk.cn:9099'),'123456789@secret'); // Public reconnect report cannot erase the password.
+  assert.equal(secrets.get('identity:127.0.0.1:9099'),'123456789@secret'); // Public reconnect report cannot erase the password.
   feed(c,{type:'signal',status:1,controller:false,generation:1,id:'123456789'});
   assert.equal(c.state.signal,1);assert(commands.some(c=>c.op==='signal'&&c.message.type==='announcements_list'));
   await c.requestConnection('987654321');assert.equal(c.state.modal,'password');c.state.remember=true;c.begin('correct');

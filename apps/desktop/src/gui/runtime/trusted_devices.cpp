@@ -11,7 +11,7 @@
 #include "private_file.h"
 #include "runtime/device_identity_store.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr size_t kMaxTrustedDevices = 128;
 void Require(bool ok, const char* error = "Invalid or unavailable trusted device identity") {
@@ -44,7 +44,7 @@ bool Label(const std::string& value) {
 }
 std::string Transcript(const std::string& nonce, const TrustedDevices::Device& device) {
   // Canonical encoding and a domain tag prevent ambiguous or cross-protocol use.
-  return nlohmann::json::array({"crossdesk.device-trust.v1", nonce, device.public_key,
+  return nlohmann::json::array({"cacrremote.device-trust.v1", nonce, device.public_key,
       device.device_id, device.name}).dump();
 }
 using Context = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
@@ -157,7 +157,7 @@ std::string TrustedDevices::PairingInfo(const std::string& device_id,
   Require(Label(device_id) && Label(name));
   // Export public information only. Connection admission still requires a fresh
   // proof of private-key possession; importing this document grants no bypass.
-  return nlohmann::json{{"type", "crossdesk-pairing"}, {"version", 1},
+  return nlohmann::json{{"type", "cacrremote-pairing"}, {"version", 1},
       {"public_key", public_key_}, {"device_id", device_id}, {"name", name}}.dump();
 }
 
@@ -165,7 +165,7 @@ std::optional<TrustedDevices::Device> TrustedDevices::ParsePairingInfo(std::stri
   if (text.empty() || text.size() > kMaxPairingInfoSize) return std::nullopt;
   try {
     const auto info = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
-    if (!info.is_object() || info.size() != 5 || info.at("type") != "crossdesk-pairing" ||
+    if (!info.is_object() || info.size() != 5 || info.at("type") != "cacrremote-pairing" ||
         !info.at("version").is_number_integer() || info.at("version") != 1)
       return std::nullopt;
     Device device{info.at("public_key"), info.at("name"), info.at("device_id")};
@@ -306,4 +306,4 @@ void TrustedDevices::Replace(const std::vector<Device>& devices) {
   Save(next);
   devices_.swap(next);
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

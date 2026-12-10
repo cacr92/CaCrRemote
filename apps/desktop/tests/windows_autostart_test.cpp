@@ -17,7 +17,7 @@
 
 namespace {
 using Microsoft::WRL::ComPtr;
-namespace platform = crossdesk::platform;
+namespace platform = cacrremote::platform;
 constexpr wchar_t kRunKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
@@ -213,7 +213,7 @@ bool CheckTask(ITaskFolder* folder, BSTR task_name,
 
 int RunTests(ITaskFolder* folder) {
   const std::string app =
-      "CrossDeskAutostartTest-" + std::to_string(GetCurrentProcessId());
+      "CaCrRemoteAutostartTest-" + std::to_string(GetCurrentProcessId());
   const std::wstring name(app.begin(), app.end());
   const auto sid = UserSid();
   if (sid.empty() || !CheckUserIdentity(sid)) return 1;
@@ -225,7 +225,7 @@ int RunTests(ITaskFolder* folder) {
   const auto temporary = std::filesystem::temp_directory_path() /
                          (name + L" \u81ea\u542f & spaces");
   std::filesystem::create_directories(temporary);
-  const auto alternate = temporary / L"CrossDesk \u6d4b\u8bd5.exe";
+  const auto alternate = temporary / L"CaCrRemote \u6d4b\u8bd5.exe";
   // Registration never executes this file. Exercise XML/path handling without
   // leaving another runnable test program in the login path.
   std::ofstream(alternate) << "autostart registration test";
@@ -322,8 +322,8 @@ int RunTests(ITaskFolder* folder) {
 }  // namespace
 
 int main() {
-  crossdesk::InitLogger(std::filesystem::temp_directory_path().string(),
-                        "crossdesk-autostart-test");
+  cacrremote::InitLogger(std::filesystem::temp_directory_path().string(),
+                        "cacrremote-autostart-test");
   // Exercise the existing-STA case used by GUI settings as well as normal COM
   // cleanup: the backend must not uninitialize this caller-owned apartment.
   if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;

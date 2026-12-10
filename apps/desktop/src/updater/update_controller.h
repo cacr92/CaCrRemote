@@ -10,7 +10,7 @@
 #include "updater/update_core.h"
 #include <future>
 
-namespace crossdesk::updater {
+namespace cacrremote::updater {
 class Controller {
  public:
   enum class State { Idle, Downloading, Preparing, Ready, Failed };
@@ -38,6 +38,6 @@ class Controller {
   std::future<fs::path> pending_;
   std::chrono::steady_clock::time_point deadline_{};
 };
-}  // namespace crossdesk::updater
+}  // namespace cacrremote::updater
 
 #endif

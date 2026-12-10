@@ -1,12 +1,12 @@
-#ifndef CROSSDESK_COMMON_NV12_SCALER_H_
-#define CROSSDESK_COMMON_NV12_SCALER_H_
+#ifndef CACRREMOTE_COMMON_NV12_SCALER_H_
+#define CACRREMOTE_COMMON_NV12_SCALER_H_
 
 #include <cstdint>
 #include <vector>
 
 #include "libyuv/scale.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Scales NV12 by separating the interleaved chroma plane before filtering.
 // This avoids the downward chroma rounding bias in libyuv::NV12Scale while
@@ -18,6 +18,6 @@ int ScaleNv12ViaI420(const uint8_t* src_y, int src_stride_y,
                      int dst_height, libyuv::FilterMode filtering,
                      std::vector<uint8_t>* scratch_buffer);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-#endif  // CROSSDESK_COMMON_NV12_SCALER_H_
+#endif  // CACRREMOTE_COMMON_NV12_SCALER_H_

@@ -14,7 +14,7 @@
 #include "stream_names.h"
 #include "web_clipboard_protocol.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Both formats share the ordered native clipboard stream. A text frame has
 // an embedded NUL in its kind field, which cannot occur in legacy UTF-8 text.
@@ -97,6 +97,6 @@ class ClipboardTextChannels {
   std::unordered_map<std::string, std::shared_ptr<Peer>> peers_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

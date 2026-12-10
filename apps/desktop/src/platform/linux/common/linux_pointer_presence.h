@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Owned by the cursor sampler. Only confirmed absence permits a remote
 // locator; unavailable device information must preserve normal hiding.
@@ -25,6 +25,6 @@ class LinuxPointerPresence {
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

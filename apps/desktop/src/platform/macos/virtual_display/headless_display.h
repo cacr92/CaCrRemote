@@ -11,7 +11,7 @@
 
 #include <chrono>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Owned by the desktop device manager. All operations run on its UI thread.
 class MacHeadlessDisplay {
@@ -34,6 +34,6 @@ class MacHeadlessDisplay {
 // Caller owns the returned display until CFRelease.
 CFTypeRef CreateMacPrivacyVirtualDisplay(CGDirectDisplayID& id);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

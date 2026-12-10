@@ -6,7 +6,7 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
-import bridge from 'libcrossdesk.so';
+import bridge from 'libcacrremote.so';
 
 export interface SessionPreferences {
   relative: boolean; virtualMouseVisible: boolean; mouseBarFollowsPointer?: boolean; fixedPicture: boolean;
@@ -25,7 +25,7 @@ export class MobileStore {
   readonly previewDirectory: string;
   private previewEpoch: number = 0;
   constructor(context: common.UIAbilityContext) {
-    this.data = preferences.getPreferencesSync(context, { name: 'crossdesk_mobile' });
+    this.data = preferences.getPreferencesSync(context, { name: 'cacrremote_mobile' });
     this.directory = `${context.filesDir}/mobile`;
     this.previewDirectory = `${context.cacheDir}/mobile-previews`;
     try { fs.mkdirSync(this.previewDirectory, true); } catch {}
@@ -44,7 +44,7 @@ export class MobileStore {
   }
   private async query(key: string): Promise<asset.AssetMap> {
     const query: asset.AssetMap = new Map();
-    query.set(asset.Tag.ALIAS, new util.TextEncoder().encodeInto(await MobileStore.hash(`crossdesk-mobile:${key}`)));
+    query.set(asset.Tag.ALIAS, new util.TextEncoder().encodeInto(await MobileStore.hash(`cacrremote-mobile:${key}`)));
     return query;
   }
   async secret(key: string): Promise<string> {

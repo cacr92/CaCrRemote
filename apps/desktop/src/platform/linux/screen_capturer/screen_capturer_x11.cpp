@@ -23,7 +23,7 @@
 #include "rd_log.h"
 #include "x11_error_trap.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 void MarkOutputUnavailable(DisplayInfo& output) {
   output.width = output.height = 0;
@@ -658,4 +658,4 @@ bool ScreenCapturerX11::ProbeCapture() {
 
   return true;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

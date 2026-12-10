@@ -23,7 +23,7 @@ FORBIDDEN_APIS = {
 
 
 def package(inputs, output, platform="iphoneos"):
-    catalog = json.loads((IOS / "CrossDeskMobile/Resources/ThirdPartyLicenses.json").read_text())
+    catalog = json.loads((IOS / "CaCrRemoteMobile/Resources/ThirdPartyLicenses.json").read_text())
     component = next(c for c in catalog["components"] if c["id"] == "openssl3")
     archives = {}
     for line in inputs.read_text().splitlines():
@@ -66,7 +66,7 @@ def package(inputs, output, platform="iphoneos"):
             "OpenSSL": binary.read_bytes(),
             "PrivacyInfo.xcprivacy": PRIVACY.read_bytes(),
             "Info.plist": plistlib.dumps({
-                "CFBundleIdentifier": "cn.crossdesk.OpenSSL",
+                "CFBundleIdentifier": "com.cacr92.cacrremote.OpenSSL",
                 "CFBundleName": "OpenSSL",
                 "CFBundleExecutable": "OpenSSL",
                 "CFBundlePackageType": "FMWK",

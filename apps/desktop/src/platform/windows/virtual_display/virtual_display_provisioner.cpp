@@ -18,7 +18,7 @@
 #include "session_helper_shared.h"
 #include "usbmmidd_virtual_display.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
@@ -53,7 +53,7 @@ struct HelperVirtualDisplayStatus {
 std::wstring OwnSessionHelperPipeName() {
   DWORD session_id = 0xFFFFFFFF;
   if (!ProcessIdToSessionId(GetCurrentProcessId(), &session_id)) return {};
-  return GetCrossDeskSessionHelperPipeName(session_id);
+  return GetCaCrRemoteSessionHelperPipeName(session_id);
 }
 
 bool QueryHelper(const std::wstring& pipe, const std::string& command,
@@ -80,7 +80,7 @@ bool QueryHelper(const std::wstring& pipe, const std::string& command,
 HelperVirtualDisplayStatus QueryHelperStatus(const std::wstring& pipe) {
   HelperVirtualDisplayStatus status;
   Json json;
-  if (!QueryHelper(pipe, kCrossDeskVirtualDisplayStatusCommand,
+  if (!QueryHelper(pipe, kCaCrRemoteVirtualDisplayStatusCommand,
                    kHelperStatusTimeoutMs, &json, &status.error)) {
     return status;
   }
@@ -171,7 +171,7 @@ bool VirtualDisplayProvisioner::AcquireViaHelper(VirtualDisplayMode mode,
   if (!QueryHelper(pipe, command, kHelperCommandTimeoutMs, &json, error)) {
     if (!for_privacy || *error != "invalid_virtual_display_mode") return false;
     error->clear();
-    if (!QueryHelper(pipe, kCrossDeskPrivacyDisplayPlugCommand,
+    if (!QueryHelper(pipe, kCaCrRemotePrivacyDisplayPlugCommand,
                      kHelperCommandTimeoutMs, &json, error)) {
       // Helpers predating privacy ownership can only provision a missing display.
       if (*error != "invalid_virtual_display_mode" || CountConnectedUsbmmiddTargets() != 0)
@@ -275,8 +275,8 @@ void VirtualDisplayProvisioner::Release() {
     const std::wstring pipe = OwnSessionHelperPipeName();
     Json json;
     HelperVirtualDisplayStatus status;
-    const char* command = privacy_helper_ ? kCrossDeskPrivacyDisplayUnplugCommand
-                                          : kCrossDeskVirtualDisplayUnplugCommand;
+    const char* command = privacy_helper_ ? kCaCrRemotePrivacyDisplayUnplugCommand
+                                          : kCaCrRemoteVirtualDisplayUnplugCommand;
     ok = !pipe.empty() &&
          QueryHelper(pipe, command,
                      kHelperCommandTimeoutMs, &json, &error);
@@ -303,4 +303,4 @@ void VirtualDisplayProvisioner::Release() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

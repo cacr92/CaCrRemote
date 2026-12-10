@@ -24,10 +24,10 @@ metadata = load_script("prepare_source_metadata")
 
 class NativeValidationTest(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="crossdesk-ios-licenses-")
+        temporary = tempfile.TemporaryDirectory(prefix="cacrremote-ios-licenses-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.mini = self.root / "deps/submodules/minirtc"
+        self.mini = self.root / "deps/minirtc"
         self.mini.mkdir(parents=True)
         self.notice = self.mini / "LICENSE"
         self.notice.write_text("Reviewed license text\n")
@@ -137,7 +137,7 @@ class ComponentSourceTest(unittest.TestCase):
             self.assertEqual(sources[name], {"version": revision, "sourceURL": base})
         self.assertEqual(sources["openssl3"], {"buildSourceURL": base + "/thirdparty/openssl"})
         self.assertNotIn("asio", sources)
-        self.assertNotIn("crossdesk", sources)
+        self.assertNotIn("cacrremote", sources)
         self.assertEqual(lock, reviewed)
 
 

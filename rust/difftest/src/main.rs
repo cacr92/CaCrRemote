@@ -7,72 +7,72 @@
 use std::io::{self, BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
-use crossdesk_cli::automation::{
+use cacrremote_cli::automation::{
     build_input_sequence, build_input_steps, build_unlock_steps, ImageRegion, InputGeometry, Step,
     StepKind,
 };
-use crossdesk_controller::controller_files::ControllerFiles;
-use crossdesk_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
-use crossdesk_controller::device_trust::DeviceTrustIdentity;
-use crossdesk_controller::file_browser::{
+use cacrremote_controller::controller_files::ControllerFiles;
+use cacrremote_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
+use cacrremote_controller::device_trust::DeviceTrustIdentity;
+use cacrremote_controller::file_browser::{
     destination as fb_destination, directory as fb_directory_fn, page as fb_page,
     parse_cursor as fb_parse_cursor, text as fb_text, wire_directory as fb_wire_directory,
 };
-use crossdesk_controller::file_transfer_core::{
+use cacrremote_controller::file_transfer_core::{
     Options as TransferOptions, ReceiveState as TransferReceiveState, Session as TransferSession,
 };
-use crossdesk_controller::game_input::{GameInput, GamePointer};
-use crossdesk_controller::game_layout::update_game_layout;
-use crossdesk_controller::protocol::{
+use cacrremote_controller::game_input::{GameInput, GamePointer};
+use cacrremote_controller::game_layout::update_game_layout;
+use cacrremote_controller::protocol::{
     display_resolution_message, privacy_message, relative_mouse_message, secure_attention_message,
     video_settings_message,
 };
-use crossdesk_controller::relative_mouse::RelativeMouseMotion;
-use crossdesk_controller::video_timing::video_latency_milliseconds;
-use crossdesk_terminal::input::{Input as TermInput, Session as TermSession};
-use crossdesk_terminal::render::{
+use cacrremote_controller::relative_mouse::RelativeMouseMotion;
+use cacrremote_controller::video_timing::video_latency_milliseconds;
+use cacrremote_terminal::input::{Input as TermInput, Session as TermSession};
+use cacrremote_terminal::render::{
     convert as term_convert, difference as term_difference, image_pixels as term_image_pixels,
     lines as term_lines, map_pointer as term_map_pointer, DecodedFrame,
 };
-use crossdesk_terminal::Viewport as TermViewport;
-use crossdesk_terminal::{
+use cacrremote_terminal::Viewport as TermViewport;
+use cacrremote_terminal::{
     kitty as term_kitty, kitty_present, kitty_reply, kitty_shared_upload, parse_kitty_ack,
     sixel as term_sixel, sixel_reply,
 };
-use crossdesk_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
-use crossdesk_wire::app_version::{
+use cacrremote_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
+use cacrremote_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
     extract_numeric_part, is_newer_date, is_newer_version_with_metadata, is_valid_app_version,
     parse_version_info_json, VersionInfo,
 };
-use crossdesk_wire::cursor::{
+use cacrremote_wire::cursor::{
     CursorHiddenReason, CursorPresentation, CursorRenderMode, CursorState, HostPlatform,
     RemoteCursorShape,
 };
-use crossdesk_wire::display_resolution::{
+use cacrremote_wire::display_resolution::{
     DisplayResolution, DisplayResolutionChange, DisplayResolutionInfo, DisplayResolutionPreference,
 };
-use crossdesk_wire::display_stream_id::{
+use cacrremote_wire::display_stream_id::{
     is_registered_display_stream_id, resolve_display_stream_id,
 };
-use crossdesk_wire::file_transfer::{
+use cacrremote_wire::file_transfer::{
     decode_file_chunk, decode_file_transfer_ack, encode_file_cancel, encode_file_chunk,
     encode_file_transfer_ack, FileTransferAck,
 };
-use crossdesk_wire::first_frame_retry::FirstFrameRetry;
-use crossdesk_wire::nlohmann_float::to_json_string;
-use crossdesk_wire::preview_subscription::PreviewSubscription;
-use crossdesk_wire::remote_action::{
+use cacrremote_wire::first_frame_retry::FirstFrameRetry;
+use cacrremote_wire::nlohmann_float::to_json_string;
+use cacrremote_wire::preview_subscription::PreviewSubscription;
+use cacrremote_wire::remote_action::{
     host_supports_relative_mouse, make_host_information, ControlType, CursorImage, HostDisplay,
     HostInfo, Key, KeyFlag, KeyboardState, KeyboardStateKey, MicrophoneControl, MicrophoneState,
     Mouse, MouseFlag, Payload, PenSample, PrivacyCommand, PrivacyCommandFlag, PrivacyState,
     PrivacyStatus, RemoteAction, ServiceCommand, ServiceCommandFlag, ServiceStatus, TouchContact,
     TouchPhase, VideoCodecStatus, VideoSettings, MAX_KEYBOARD_STATE_KEYS,
 };
-use crossdesk_wire::resolution_prefs::{
+use cacrremote_wire::resolution_prefs::{
     display_resolution_preferences_json, parse_display_resolution_preferences,
 };
-use crossdesk_wire::web_clipboard::{self, Assembler};
+use cacrremote_wire::web_clipboard::{self, Assembler};
 use serde_json::{json, Value};
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -165,8 +165,8 @@ fn ft_relative(root: &std::path::Path, path: &std::path::Path) -> String {
 fn ft_normalize(path: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     for part in path.split('/') {
-        if part.starts_with(".crossdesk-") {
-            parts.push(".crossdesk-staging".to_string());
+        if part.starts_with(".cacrremote-") {
+            parts.push(".cacrremote-staging".to_string());
             continue;
         }
         let token = !part.is_empty()
@@ -351,9 +351,9 @@ fn read_terminal_viewport(source: &Value) -> TermViewport {
         utf8: value_bool(source, "utf8", true),
         colors: value_i64(source, "colors", 24) as i32,
         detail: if value_i64(source, "detail", 0) != 0 {
-            crossdesk_terminal::AnsiDetail::Quadrant
+            cacrremote_terminal::AnsiDetail::Quadrant
         } else {
-            crossdesk_terminal::AnsiDetail::Half
+            cacrremote_terminal::AnsiDetail::Half
         },
         zoom: value_f64(source, "zoom", 1.0),
         center_x: value_f64(source, "center_x", 0.5),
@@ -1382,7 +1382,7 @@ fn handle(command: &Value) -> Value {
         "ft_session" => {
             use std::sync::{Arc, Mutex};
             let root = std::env::temp_dir().join(format!(
-                "crossdesk-ftrust-{}-{}",
+                "cacrremote-ftrust-{}-{}",
                 std::process::id(),
                 ft_counter()
             ));
@@ -1607,7 +1607,7 @@ fn handle(command: &Value) -> Value {
                 Ok(grid) => grid,
                 Err(message) => return json!({ "error": message }),
             };
-            let rect = |r: crossdesk_terminal::Rect| json!({"x": r.x, "y": r.y, "width": r.width, "height": r.height});
+            let rect = |r: cacrremote_terminal::Rect| json!({"x": r.x, "y": r.y, "width": r.width, "height": r.height});
             let mut cells = Vec::with_capacity(grid.cells.len() * 12);
             for cell in &grid.cells {
                 cells.extend_from_slice(&cell.top.to_le_bytes());

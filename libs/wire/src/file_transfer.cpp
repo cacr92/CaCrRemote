@@ -3,7 +3,7 @@
 #include <cstring>
 #include <limits>
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::vector<char> EncodeFileChunk(uint32_t file_id, uint64_t offset,
                                   uint64_t total_size, const char* data,
@@ -89,4 +89,4 @@ bool DecodeFileTransferAck(const char* data, std::size_t size,
          output->acked_offset <= output->total_size;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

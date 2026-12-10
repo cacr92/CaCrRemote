@@ -11,7 +11,7 @@
 #include <mutex>
 #include <unordered_set>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Metadata belongs to the frame callback, not to the requested capture mode.
 // WGC's DLL adapter copies its frame metadata into this executable-local scope.
@@ -66,6 +66,6 @@ inline CapturedCursorState& SharedCapturedCursorState() {
   return state;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

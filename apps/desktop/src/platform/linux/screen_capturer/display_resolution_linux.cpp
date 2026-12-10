@@ -12,7 +12,7 @@
 #include "platform.h"
 #include "x11_error_trap.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 template <typename T, auto Free>
@@ -388,4 +388,4 @@ std::function<bool()> CaptureLinuxDisplayResolution(
   };
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

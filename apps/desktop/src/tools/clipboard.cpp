@@ -9,7 +9,7 @@
 #include "platform/clipboard_backend.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 std::atomic<bool> g_monitoring{false};
@@ -83,4 +83,4 @@ void Clipboard::StopMonitoring() {
 
 bool Clipboard::IsMonitoring() { return g_monitoring.load(); }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

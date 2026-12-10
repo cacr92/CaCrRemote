@@ -23,7 +23,7 @@
 #include "rd_log.h"
 #include "windows_key_metadata.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 static KeyCode ResolveX11Keycode(Display* display, int key_code,
                                  uint32_t scan_code, bool extended) {
@@ -560,4 +560,4 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
   XSync(display_, False);
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

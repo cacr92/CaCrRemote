@@ -5,8 +5,8 @@
 #if __has_include("build_identity_generated.h")
 #include "build_identity_generated.h"
 #else
-#define CROSSDESK_BUILD_REVISION "unknown"
-#define CROSSDESK_BUILD_STATE "unknown"
+#define CACRREMOTE_BUILD_REVISION "unknown"
+#define CACRREMOTE_BUILD_STATE "unknown"
 #define MINIRTC_BUILD_REVISION "unknown"
 #define MINIRTC_BUILD_STATE "unknown"
 #endif
@@ -22,7 +22,7 @@
 #include "spdlog/sinks/base_sink.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
@@ -34,7 +34,7 @@ class HarmonyLogSink final : public spdlog::sinks::base_sink<std::mutex> {
     const std::string text(formatted.data(), formatted.size());
     const auto level = message.level >= spdlog::level::err ? LOG_ERROR :
         message.level >= spdlog::level::warn ? LOG_WARN : LOG_INFO;
-    OH_LOG_Print(LOG_APP, level, 0, "CrossDeskDesktop", "%{public}s", text.c_str());
+    OH_LOG_Print(LOG_APP, level, 0, "CaCrRemoteDesktop", "%{public}s", text.c_str());
   }
   void flush_() override {}
 };
@@ -56,8 +56,8 @@ std::filesystem::path NormalizeLogDirectory(const std::filesystem::path& log_dir
 }  // namespace
 
 const BuildIdentity& GetBuildIdentity() {
-  static constexpr BuildIdentity identity{CROSSDESK_BUILD_REVISION,
-                                           CROSSDESK_BUILD_STATE,
+  static constexpr BuildIdentity identity{CACRREMOTE_BUILD_REVISION,
+                                           CACRREMOTE_BUILD_STATE,
                                            MINIRTC_BUILD_REVISION,
                                            MINIRTC_BUILD_STATE};
   return identity;
@@ -111,8 +111,8 @@ std::shared_ptr<spdlog::logger> get_logger() {
     spdlog::register_logger(logger);
     logger->info("Logger initialized");
     const auto& identity = GetBuildIdentity();
-    logger->info("Build identity: CrossDesk={} ({}) MiniRTC={} ({})",
-                 identity.crossdesk_revision, identity.crossdesk_state,
+    logger->info("Build identity: CaCrRemote={} ({}) MiniRTC={} ({})",
+                 identity.cacrremote_revision, identity.cacrremote_state,
                  identity.minirtc_revision, identity.minirtc_state);
     SPDLOG_LOGGER_DEBUG(logger, "Log file: {}", file_sink->filename());
     g_logger = std::move(logger);
@@ -120,4 +120,4 @@ std::shared_ptr<spdlog::logger> get_logger() {
 
   return g_logger;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

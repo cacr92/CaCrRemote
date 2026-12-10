@@ -7,7 +7,7 @@
 #include <chrono>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct MacVideoFrameScheduler::State {
   std::atomic<bool> enabled{false};
@@ -71,4 +71,4 @@ void MacVideoFrameScheduler::Request(std::shared_ptr<State> state) {
   });
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -7,7 +7,7 @@
 #include <cstring>
 #include <hilog/log.h>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 Renderer::Renderer(Presented presented) : presented_(std::move(presented)), thread_([this] { Run(); }) {}
 Renderer::~Renderer() {
   { std::lock_guard lock(mutex_); stop_ = true; ready_.notify_one(); }
@@ -18,7 +18,7 @@ void Renderer::Surface(uint64_t id, uint64_t generation) {
   generation_ = generation;
   surface_ = id; changed_ = true; ++revision_; latest_.clear(); latest_codec_ = {}; ready_.notify_one();
   rendered_ = 0;
-  OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "Video surface attached=%{public}d", id != 0);
+  OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CaCrRemote", "Video surface attached=%{public}d", id != 0);
 }
 void Renderer::Clear(uint64_t generation) {
   std::lock_guard lock(mutex_);
@@ -127,7 +127,7 @@ void Renderer::Run() {
       }
       if (presented_) presented_(nullptr, width, height, captured, received, generation, id);
       if (rendered_.fetch_add(1) == 0)
-        OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "First video frame presented via OHCodec Surface: %{public}dx%{public}d", width, height);
+        OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CaCrRemote", "First video frame presented via OHCodec Surface: %{public}dx%{public}d", width, height);
       continue;
     }
     bound_codec.Detach();
@@ -135,12 +135,12 @@ void Renderer::Run() {
     if (surface == EGL_NO_SURFACE && context != EGL_NO_CONTEXT)
       surface = eglCreateWindowSurface(display, config, reinterpret_cast<EGLNativeWindowType>(window), nullptr);
     if (surface == EGL_NO_SURFACE || !eglMakeCurrent(display, surface, surface, context)) {
-      if (!reported_error) OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CrossDesk", "Cannot bind video surface: %{public}x", eglGetError());
+      if (!reported_error) OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CaCrRemote", "Cannot bind video surface: %{public}x", eglGetError());
       reported_error = true; continue;
     }
     if (shader_failed) continue;
     if (!program) {
-      OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "GL version: %{public}s", glGetString(GL_VERSION));
+      OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CaCrRemote", "GL version: %{public}s", glGetString(GL_VERSION));
       const char* vs = "#version 300 es\nlayout(location=0) in vec2 position; layout(location=1) in vec2 uv; out vec2 coord; void main(){coord=uv;gl_Position=vec4(position,0.,1.);}";
       const char* fs = "#version 300 es\nprecision mediump float; in vec2 coord; uniform sampler2D yTex; uniform sampler2D uvTex; out vec4 color; void main(){float y=1.164383*(texture(yTex,coord).r-0.062745);vec2 c=texture(uvTex,coord).rg-vec2(0.5);color=vec4(y+1.596027*c.y,y-0.391762*c.x-0.812968*c.y,y+2.017232*c.x,1.);}";
       auto shader = [](GLenum type, const char* src) {
@@ -148,7 +148,7 @@ void Renderer::Run() {
         GLint compiled = GL_FALSE; glGetShaderiv(s, GL_COMPILE_STATUS, &compiled);
         if (!s || !compiled) {
           char info[1024]{}; glGetShaderInfoLog(s, sizeof(info), nullptr, info);
-          OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CrossDesk", "Video shader compilation failed: id=%{public}u %{public}s", s, info);
+          OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CaCrRemote", "Video shader compilation failed: id=%{public}u %{public}s", s, info);
           glDeleteShader(s); return GLuint(0);
         }
         return s;
@@ -163,7 +163,7 @@ void Renderer::Run() {
       GLint linked = GL_FALSE; glGetProgramiv(program, GL_LINK_STATUS, &linked);
       if (!program || !linked) {
         char info[1024]{}; glGetProgramInfoLog(program, sizeof(info), nullptr, info);
-        OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CrossDesk", "Video shader link failed: %{public}s", info);
+        OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CaCrRemote", "Video shader link failed: %{public}s", info);
         glDeleteProgram(program); program = 0; shader_failed = true; continue;
       }
       const GLfloat vertices[] = {-1,-1,0,1, 1,-1,1,1, -1,1,0,0, 1,1,1,0};
@@ -215,10 +215,10 @@ void Renderer::Run() {
     if (draw_error == GL_NO_ERROR && swapped && sw > 0 && sh > 0) {
       if (presented_) presented_(pixels.data(), width, height, captured, received, generation, id);
       if (rendered_.fetch_add(1) == 0)
-        OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "First video frame presented: %{public}dx%{public}d on %{public}dx%{public}d",
+        OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CaCrRemote", "First video frame presented: %{public}dx%{public}d on %{public}dx%{public}d",
                      width, height, sw, sh);
     } else if (!reported_error) {
-      OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CrossDesk", "Video presentation failed: gl=%{public}x egl=%{public}x size=%{public}dx%{public}d",
+      OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CaCrRemote", "Video presentation failed: gl=%{public}x egl=%{public}x size=%{public}dx%{public}d",
                    draw_error, eglGetError(), sw, sh);
       reported_error = true;
     }

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <initializer_list>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline int LinuxEvdevKeycodeFromWindowsScanCode(uint32_t scan_code,
                                                 bool extended) {
@@ -301,6 +301,6 @@ inline int ResolveLinuxEvdevKeycodeFromWindowsKey(int key_code,
   return LinuxEvdevKeycodeFromWindowsVk(key_code);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

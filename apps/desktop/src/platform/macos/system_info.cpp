@@ -20,7 +20,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::string GetMac() {
   struct ifaddrs* addresses = nullptr;
@@ -61,7 +61,7 @@ std::string GetHostName() {
 
 bool IsWaylandSession() { return false; }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 
 #endif

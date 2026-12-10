@@ -11,7 +11,7 @@
 
 #include "wgc_session.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class HdrToneMapper;
 
@@ -136,5 +136,5 @@ class WgcSessionImpl : public WgcSession {
 //       access->GetInterface(winrt::guid_of<T>(), result.put_void()));
 //   return result;
 // }
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

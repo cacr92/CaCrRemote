@@ -7,10 +7,10 @@
 #include <iostream>
 #include <string_view>
 
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 #include "platform/windows/gui/slint_backend.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 bool NeedsRadeonFlickerWorkaround() {
@@ -86,4 +86,4 @@ int RunSlintRendererProbe() {
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -16,7 +16,7 @@
 #include <ohaudio/native_audiocapturer.h>
 #include <mobile_microphone.h>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 class MicrophoneInput : public mobile_controller::MicrophoneSamples {
  public:
   bool Start();

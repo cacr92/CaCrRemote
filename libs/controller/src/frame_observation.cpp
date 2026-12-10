@@ -1,7 +1,7 @@
 #include "frame_image.h"
 #include <stdexcept>
 
-namespace crossdesk {
+namespace cacrremote {
 uint64_t FrameSignature(const DecodedFrame &frame, ImageRegion region) {
   if (!frame.width || !frame.height || (frame.width & 1) || (frame.height & 1) ||
       region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
@@ -25,4 +25,4 @@ uint64_t FrameSignature(const DecodedFrame &frame, ImageRegion region) {
         chroma_end - chroma_x);
   return hash;
 }
-} // namespace crossdesk
+} // namespace cacrremote

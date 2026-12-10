@@ -23,7 +23,7 @@
 #include <optional>
 #include <utility>
 
-namespace crossdesk::file_transfer {
+namespace cacrremote::file_transfer {
 
 // UI, RTC peers and platform permissions stay in the adapters. Only mobile
 // adapters transfer ownership of disposable picker copies to this engine.
@@ -310,7 +310,7 @@ class Session {
       for (int attempt = 0; attempt < 100; ++attempt) {
         const auto token = std::to_string(h.file_id) + "-" +
             std::to_string(Clock::now().time_since_epoch().count()) + "-" + std::to_string(++serial);
-        file.folder = file.directory / (options_.receive_subdirectory ? token : ".crossdesk-" + token);
+        file.folder = file.directory / (options_.receive_subdirectory ? token : ".cacrremote-" + token);
         if (std::filesystem::create_directory(file.folder, ec)) break;
         if (ec || attempt == 99) return reject();
       }
@@ -479,6 +479,6 @@ class Session {
   std::map<uint32_t, Clock::time_point> cancelled_incoming_;
 };
 
-}  // namespace crossdesk::file_transfer
+}  // namespace cacrremote::file_transfer
 
 #endif

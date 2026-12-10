@@ -7,7 +7,7 @@
 
 #include "thumbnail/stb_image_write.h"
 
-namespace crossdesk {
+namespace cacrremote {
 uint64_t CursorImageId(const CapturedCursorImage& image) {
   uint64_t hash = 14695981039346656037ull;
   const auto add = [&](uint8_t byte) { hash = (hash ^ byte) * 1099511628211ull; };
@@ -54,4 +54,4 @@ std::string EncodeCursorImage(const CapturedCursorImage& image, uint64_t id) {
   return action.to_json();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

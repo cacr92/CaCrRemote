@@ -1,14 +1,14 @@
-#ifndef CROSSDESK_WINDOWS_WINDOW_ICONS_H_
-#define CROSSDESK_WINDOWS_WINDOW_ICONS_H_
+#ifndef CACRREMOTE_WINDOWS_WINDOW_ICONS_H_
+#define CACRREMOTE_WINDOWS_WINDOW_ICONS_H_
 
 #include <windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Call on the window's UI thread once its native handle exists. Repeated calls
 // are harmless. Icons follow DPI changes and are released with the window.
 bool ConfigureWindowsWindowIcons(HWND window);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-#endif  // CROSSDESK_WINDOWS_WINDOW_ICONS_H_
+#endif  // CACRREMOTE_WINDOWS_WINDOW_ICONS_H_

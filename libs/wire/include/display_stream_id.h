@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // MiniRTC stream identifiers are wire-facing logical identifiers. Keep
 // them independent from platform display handles and user-visible names, both
@@ -60,6 +60,6 @@ inline std::string ResolveDisplayStreamId(
   return {};
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

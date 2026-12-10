@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace crossdesk::release_notes_text {
+namespace cacrremote::release_notes_text {
 
 struct Block {
   slint::StyledText content;
@@ -85,6 +85,6 @@ inline std::vector<Block> Parse(std::string_view markdown) {
   return blocks;
 }
 
-}  // namespace crossdesk::release_notes_text
+}  // namespace cacrremote::release_notes_text
 
 #endif

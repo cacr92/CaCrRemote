@@ -9,7 +9,7 @@
 
 #include <windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class WindowsStreamFullscreen {
  public:
@@ -21,6 +21,6 @@ class WindowsStreamFullscreen {
   RECT clipped_bounds_{};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

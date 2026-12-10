@@ -8,7 +8,7 @@
 
 ## 构建依赖
 
-默认只构建桌面客户端。终端主控可通过 `--CROSSDESK_BUILD_DESKTOP=n --CROSSDESK_BUILD_CLI=y` 单独构建；同时开启两个选项可构建两个客户端。CLI 的依赖准备、运行和安装见 [终端客户端](../apps/cli/README.md)。
+默认只构建桌面客户端。终端主控可通过 `--CACRREMOTE_BUILD_DESKTOP=n --CACRREMOTE_BUILD_CLI=y` 单独构建；同时开启两个选项可构建两个客户端。CLI 的依赖准备、运行和安装见 [终端客户端](../apps/cli/README.md)。
 
 - Git、[Xmake](https://xmake.io/guide/quick-start.html)（桌面端和移动端均要求 3.1.1 或更新版本）及下文对应平台的编译工具链。
 - 构建脚本通过 Xmake 管理 **CMake 3.x（≥ 3.21、< 4.0）**、**Rust 1.95.0** 等依赖；首次构建需要下载工具与源码。具体约束见 [Slint 包配置](../deps/thirdparty/slint/xmake.lua)。
@@ -20,7 +20,7 @@
 `apps/desktop-tauri` 是用 Rust + Tauri 2 重写的桌面端，业务层与平台后端位于 `rust/`，迁移进度见 [`rust/MAP.md`](../rust/MAP.md)。它复用 MiniRTC 静态库，首次构建需先编译：
 
 ```bash
-cd deps/submodules/minirtc
+cd deps/minirtc
 xmake config -P . -m release
 xmake build -P . minirtc
 cd -
@@ -34,18 +34,18 @@ cargo build
 cargo run
 ```
 
-当 MiniRTC 子模块或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。发布构建还需设置 `CROSSDESK_VERSION` 与 `CROSSDESK_UPDATE_PUBLIC_KEY`（与 C++ 构建相同的变量），并将 `crossdesk_updater` 与主程序一起放入应用包，更新检查与签名校验才能生效。Windows/Linux 平台后端、Windows 隐私覆盖、麦克风采集与安装包打包仍在平台单元中；当前 macOS 被控端可采集屏幕、注入输入并支持隐私屏（覆盖、纯黑、关闭实体显示器），更新器可下载并调用系统安装器。
+当仓库内的 MiniRTC 源码或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。发布构建还需设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`（与 C++ 构建相同的变量），并将 `cacrremote_updater` 与主程序一起放入应用包，更新检查与签名校验才能生效。Windows/Linux 平台后端、Windows 隐私覆盖、麦克风采集与安装包打包仍在平台单元中；当前 macOS 被控端可采集屏幕、注入输入并支持隐私屏（覆盖、纯黑、关闭实体显示器），更新器可下载并调用系统安装器。
 
 ## Windows
 
 安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和“适用于 Windows 的 C++ Clang 编译器”组件，并安装 Xmake。Windows x64 的 libyuv 使用 clang-cl 编译，以启用 SIMD 图像转换和缩放；主程序仍使用 MSVC。在开发者 PowerShell 中执行：
 
 ```powershell
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
-xmake f -c -p windows -a x64 -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy crossdesk
-xmake r crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
+xmake f -c -p windows -a x64 -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
+xmake b -vy cacrremote
+xmake r cacrremote
 ```
 
 性能复测应使用 `release`；`debug` 保留调试信息并关闭主程序编译优化。
@@ -53,9 +53,9 @@ xmake r crossdesk
 在 x64 构建机上生成适用于 32 位 Windows 10 的 x86 便携版：
 
 ```powershell
-xmake f -c -p windows -a x86 -m release --CROSSDESK_PORTABLE=true --USE_CUDA=false -y
-xmake b crossdesk
-.\build\windows\x86\release\crossdesk.exe
+xmake f -c -p windows -a x86 -m release --CACRREMOTE_PORTABLE=true --USE_CUDA=false -y
+xmake b cacrremote
+.\build\windows\x86\release\cacrremote.exe
 ```
 
 分发时从同一输出目录复制 EXE、DLL 和 `usbmmidd_v2` 文件夹。x86 进程不支持高层级隐私遮罩。
@@ -63,14 +63,14 @@ xmake b crossdesk
 制作安装版需要 NSIS，确保 `makensis` 在 `PATH` 中。以下命令将 x86 非便携版本编译到单独的目录，生成包含更新程序和 Windows 服务的安装包：
 
 ```powershell
-xmake f -c -p windows -a x86 -m release -o build/installer --CROSSDESK_VERSION=1.7.8 --CROSSDESK_PORTABLE=false --USE_CUDA=false -y
-xmake b crossdesk
+xmake f -c -p windows -a x86 -m release -o build/installer --CACRREMOTE_VERSION=1.7.8 --CACRREMOTE_PORTABLE=false --USE_CUDA=false -y
+xmake b cacrremote
 .\apps\desktop\scripts\windows\pkg.ps1 -Arch x86 -Version v1.7.8 -BuildRoot build/installer
 ```
 
-产物为 `apps/desktop/scripts/windows/crossdesk-win-x86-v1.7.8.exe`。构建 x64 安装版时，将上述两处 `x86` 改为 `x64`。完整流程见 [Windows 打包脚本](../apps/desktop/scripts/windows/pkg.ps1) 和 [CI 工作流](../.github/workflows/build.yml)。手动部署时需保留运行库、两个服务辅助程序以及 `usbmmidd_v2` 驱动文件夹（构建后由 xmake 复制到输出目录），见 [Windows 服务说明](../README_ZH.md#windows-service)。
+产物为 `apps/desktop/scripts/windows/cacrremote-win-x86-v1.7.8.exe`。构建 x64 安装版时，将上述两处 `x86` 改为 `x64`。完整流程见 [Windows 打包脚本](../apps/desktop/scripts/windows/pkg.ps1) 和 [CI 工作流](../.github/workflows/build.yml)。手动部署时需保留运行库、两个服务辅助程序以及 `usbmmidd_v2` 驱动文件夹（构建后由 xmake 复制到输出目录），见 [Windows 服务说明](../README_ZH.md#windows-service)。
 
-便携构建完成后，使用 `pkg.ps1 -Arch x86 -Version v1.7.8 -Portable` 生成 ZIP。构建工作流分别上传 x86 和 x64 的安装包与便携包，只有 x64 启用 CUDA。桌面版本标签会将四个文件一并发布到 GitHub Release 和下载服务器，并更新 `version.json`。
+便携构建完成后，使用 `pkg.ps1 -Arch x86 -Version v1.7.8 -Portable` 生成 ZIP。构建工作流分别上传 x86 和 x64 的安装包与便携包，只有 x64 启用 CUDA。桌面版本标签会将四个文件一并发布到 GitHub Release，并把更新后的 `version.json` 提交回默认分支。
 
 手动勾选 `sign_windows_test` 会分别提交两个安装程序进行测试签名。首次使用双架构签名时，将 SignPath 项目的制品配置同步为[仓库中的 XML](../apps/desktop/scripts/windows/signpath-installer.xml)，以接受 `arch` 和 `version` 参数。
 
@@ -79,11 +79,11 @@ xmake b crossdesk
 安装 Xcode 及其命令行工具、Xmake，然后执行：
 
 ```bash
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
-xmake f -c -m release --target_minver=14.0 --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy crossdesk
-xmake r crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
+xmake f -c -m release --target_minver=14.0 --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
+xmake b -vy cacrremote
+xmake r cacrremote
 ```
 
 当前 CI 对 Intel 与 Apple Silicon 均设置 macOS 14.0 为最低目标版本，使用的 Xcode/SDK 版本见 [CI 工作流](../.github/workflows/build.yml)。打包时按本机架构执行一个脚本：
@@ -97,21 +97,21 @@ xmake r crossdesk
 
 打包脚本会生成包含 Slint 运行库的 `.app` 和 `.pkg`。正式版本持续使用同一团队的 Developer ID 签名、相同 Bundle ID 及兼容的签名要求时，正常升级通常可以沿用录屏、辅助功能等授权。测试被控能力时请使用固定路径下的应用包。
 
-Developer ID 安装包通过 `preinstall` 检查覆盖前的旧应用。检测到未签名或 ad-hoc 的 CrossDesk 时，原子保存迁移标记到目标卷的 `/Library/Application Support/CrossDesk/permission-migration.json`。安装完成后退出旧版并启动新版，正式签名的新版会在后台按当前用户分别迁移辅助功能与录屏授权。迁移标记支持离线卷安装和稍后登录的其他用户。
+Developer ID 安装包通过 `preinstall` 检查覆盖前的旧应用。检测到未签名或 ad-hoc 的 CaCrRemote 时，原子保存迁移标记到目标卷的 `/Library/Application Support/CaCrRemote/permission-migration.json`。安装完成后退出旧版并启动新版，正式签名的新版会在后台按当前用户分别迁移辅助功能与录屏授权。迁移标记支持离线卷安装和稍后登录的其他用户。
 
-每项权限的处理进度保存在当前用户的 `~/Library/Application Support/cn.crossdesk.app/PermissionMigration/progress.json`。首次使用新路径时会读取旧目录中的已有进度。已处理或已有效授权的项目会跳过，失败或中断的项目可在“设置 → 系统权限”中点击“重试权限迁移”。迁移处理中及失败时均可选择“稍后”，受影响的被控功能在获得授权后启用。安装器记录迁移状态失败时会写入安装日志并继续安装。已完成安装后遗留的异常授权、更换证书签名身份等情况，参照 [macOS 权限排查](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
+每项权限的处理进度保存在当前用户的 `~/Library/Application Support/com.cacr92.cacrremote/PermissionMigration/progress.json`。首次使用新路径时会读取旧目录中的已有进度。已处理或已有效授权的项目会跳过，失败或中断的项目可在“设置 → 系统权限”中点击“重试权限迁移”。迁移处理中及失败时均可选择“稍后”，受影响的被控功能在获得授权后启用。安装器记录迁移状态失败时会写入安装日志并继续安装。已完成安装后遗留的异常授权、更换证书签名身份等情况，参照 [macOS 权限排查](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
 
 ### Developer ID 签名与公证
 
 默认打包对应用使用 ad-hoc 签名，不签名安装包，适用于本地开发。对外分发时，需要在钥匙串安装同一团队的 `Developer ID Application`、`Developer ID Installer` 证书及对应私钥，并设置以下环境变量（替换证书名称与团队 ID）：
 
 ```bash
-export CROSSDESK_MACOS_SIGN_IDENTITY='Developer ID Application: Your Organization (TEAMID)'
-export CROSSDESK_MACOS_INSTALLER_IDENTITY='Developer ID Installer: Your Organization (TEAMID)'
+export CACRREMOTE_MACOS_SIGN_IDENTITY='Developer ID Application: Your Organization (TEAMID)'
+export CACRREMOTE_MACOS_INSTALLER_IDENTITY='Developer ID Installer: Your Organization (TEAMID)'
 
 # 仅首次配置：按提示输入 Apple ID 和 App 专用密码，保存到本机钥匙串。
-xcrun notarytool store-credentials crossdesk-notary --team-id TEAMID
-export CROSSDESK_MACOS_NOTARY_PROFILE=crossdesk-notary
+xcrun notarytool store-credentials cacrremote-notary --team-id TEAMID
+export CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary
 
 # 先完成上面的 release 编译；Intel 改用 pkg_x64.sh。
 ./apps/desktop/scripts/macos/pkg_arm64.sh 1.4.3
@@ -122,21 +122,21 @@ export CROSSDESK_MACOS_NOTARY_PROFILE=crossdesk-notary
 已有签名安装包可以单独提交公证：
 
 ```bash
-CROSSDESK_MACOS_NOTARY_PROFILE=crossdesk-notary \
-  bash apps/desktop/scripts/macos/notarize_pkg.sh crossdesk-macos-arm64-1.4.3.pkg
+CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary \
+  bash apps/desktop/scripts/macos/notarize_pkg.sh cacrremote-macos-arm64-1.4.3.pkg
 ```
 
-上传成功后会立即显示提交 ID，并保存 `.notary-submit.json`；公证结果及日志保存在安装包旁的 `.notary.json`、`.notary-log.json` 文件中。失败或超时会终止打包并保留产物及提交 ID。默认等待 30 分钟，可用 `CROSSDESK_MACOS_NOTARY_TIMEOUT` 调整。超时后可用 `xcrun notarytool wait <提交ID> --keychain-profile crossdesk-notary` 继续等待，确认 `Accepted` 后执行 `xcrun stapler staple <安装包>`、`xcrun stapler validate <安装包>` 和 `spctl --assess --type install --verbose=2 <安装包>`。
+上传成功后会立即显示提交 ID，并保存 `.notary-submit.json`；公证结果及日志保存在安装包旁的 `.notary.json`、`.notary-log.json` 文件中。失败或超时会终止打包并保留产物及提交 ID。默认等待 30 分钟，可用 `CACRREMOTE_MACOS_NOTARY_TIMEOUT` 调整。超时后可用 `xcrun notarytool wait <提交ID> --keychain-profile cacrremote-notary` 继续等待，确认 `Accepted` 后执行 `xcrun stapler staple <安装包>`、`xcrun stapler validate <安装包>` 和 `spctl --assess --type install --verbose=2 <安装包>`。
 
-若加速上传出现连接超时，可设置 `CROSSDESK_MACOS_NOTARY_S3_ACCELERATION=false`，使用普通 S3 上传通道重试；默认值为 `true`。上传失败也可能已在 Apple 端创建记录，重试前先用 `xcrun notarytool history --keychain-profile crossdesk-notary` 检查提交历史。
+若加速上传出现连接超时，可设置 `CACRREMOTE_MACOS_NOTARY_S3_ACCELERATION=false`，使用普通 S3 上传通道重试；默认值为 `true`。上传失败也可能已在 Apple 端创建记录，重试前先用 `xcrun notarytool history --keychain-profile cacrremote-notary` 检查提交历史。
 
-自定义钥匙串可通过 `CROSSDESK_MACOS_KEYCHAIN` 指定，证书私钥与公证 Profile 都需要存放在该钥匙串。不要将私钥、P12 文件或密码提交到仓库。苹果说明：[Developer ID 证书](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)、[公证要求](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
+自定义钥匙串可通过 `CACRREMOTE_MACOS_KEYCHAIN` 指定，证书私钥与公证 Profile 都需要存放在该钥匙串。不要将私钥、P12 文件或密码提交到仓库。苹果说明：[Developer ID 证书](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)、[公证要求](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 
 ### GitHub Actions 自动签名与公证
 
-[Build and Release 工作流](../.github/workflows/build.yml) 对 `v*` 发布标签自动启用 macOS 签名、公证与票据附加；手动运行时可勾选 `sign_macos`。普通分支推送及未勾选的手动构建沿用 ad-hoc 签名。两种架构均在各自 runner 上完成处理，只有公证及 Gatekeeper 校验成功的签名构建才上传正式产物；缺少 Secrets 或公证失败会阻止发布。
+[Build and Release 工作流](../.github/workflows/build.yml) 对 `v*` 发布标签自动启用 macOS 签名、公证与票据附加；手动运行时可勾选 `sign_macos`。版本号变化引起的分支构建及未勾选的手动构建沿用 ad-hoc 签名。两种架构均在各自 runner 上完成处理，只有公证及 Gatekeeper 校验成功的签名构建才上传正式产物；缺少 Secrets 或公证失败会阻止发布。
 
-先在本机“钥匙串访问 → 我的证书”中，分别将 `Developer ID Application` 和 `Developer ID Installer` **连同对应私钥**导出为两个 `.p12` 文件，并为这两个文件设置相同的导出密码。只有 `.cer` 证书文件不能用于 CI 签名。文件保存在工程之外，例如 `~/Downloads/crossdesk-application.p12` 和 `~/Downloads/crossdesk-installer.p12`。
+先在本机“钥匙串访问 → 我的证书”中，分别将 `Developer ID Application` 和 `Developer ID Installer` **连同对应私钥**导出为两个 `.p12` 文件，并为这两个文件设置相同的导出密码。只有 `.cer` 证书文件不能用于 CI 签名。文件保存在工程之外，例如 `~/Downloads/cacrremote-application.p12` 和 `~/Downloads/cacrremote-installer.p12`。
 
 在 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret** 中配置：
 
@@ -152,11 +152,11 @@ CROSSDESK_MACOS_NOTARY_PROFILE=crossdesk-notary \
 在本机分别执行以下命令，将剪贴板内容粘贴到对应的 Base64 Secret。先保存第一项，再执行第二条命令：
 
 ```bash
-base64 -i "$HOME/Downloads/crossdesk-application.p12" | pbcopy
-base64 -i "$HOME/Downloads/crossdesk-installer.p12" | pbcopy
+base64 -i "$HOME/Downloads/cacrremote-application.p12" | pbcopy
+base64 -i "$HOME/Downloads/cacrremote-installer.p12" | pbcopy
 ```
 
-本机保存的 `crossdesk-notary` 钥匙串 Profile 不会同步到 GitHub runner。工作流使用上述 Secrets 在临时钥匙串中重建 Profile，自动选择与团队 ID 匹配的有效证书，配置签名工具无需交互访问这些临时私钥，并在任务结束时删除证书和公证凭据。无需额外设置钥匙串密码 Secret，也无需为当前 Developer ID 分发流程配置 provisioning profile。
+本机保存的 `cacrremote-notary` 钥匙串 Profile 不会同步到 GitHub runner。工作流使用上述 Secrets 在临时钥匙串中重建 Profile，自动选择与团队 ID 匹配的有效证书，配置签名工具无需交互访问这些临时私钥，并在任务结束时删除证书和公证凭据。无需额外设置钥匙串密码 Secret，也无需为当前 Developer ID 分发流程配置 provisioning profile。
 
 配置后先手动运行工作流：填写 `desktop_version`，勾选 `sign_macos`，确认 ARM64、Intel 的 `Notarize and staple macOS installer` 步骤均成功，再推送发布标签。需要先将工作流和配套脚本提交、推送到 GitHub，新的开关和步骤才会生效。
 
@@ -186,24 +186,21 @@ CMake 3.x，无需手动替换系统 CMake。
 Ubuntu 20.04 默认的 GCC 9 缺少 Slint C++ API 所需的部分 C++20 标准库，
 因此上述命令同时安装并在后续配置中指定 GCC 10。
 
-下载子模块并编译 Release 版本：
+下载源码并编译 Release 版本：
 
 ```bash
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
 
-# 已经克隆过仓库时执行这一行
-git submodule update --init --recursive
-
-xmake f -c -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
-xmake b -vy crossdesk
+xmake f -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
+xmake b -vy cacrremote
 ```
 
-这里应使用 `--toolchain=gcc-10`，以确保 CrossDesk 及 xmake 在配置阶段构建的
+这里应使用 `--toolchain=gcc-10`，以确保 CaCrRemote 及 xmake 在配置阶段构建的
 libyuv 等第三方包都使用 GCC 10。只指定 `--cc`/`--cxx` 时，依赖安装可能仍回退到
 系统默认的 `/bin/cc` 和 `/bin/c++`。`-c` 会清除旧配置，切换编译器时必须保留。
 
-amd64 构建结果位于 `build/linux/x86_64/release/crossdesk`，arm64 构建结果位于 `build/linux/arm64/release/crossdesk`。
+amd64 构建结果位于 `build/linux/x86_64/release/cacrremote`，arm64 构建结果位于 `build/linux/arm64/release/cacrremote`。
 
 基础的 X11 构建也使用 D-Bus 管理屏幕共享期间的电源状态。启用 DRM 采集还需要 `libdrm-dev`，启用 Wayland 采集需要 PipeWire 开发头文件。Ubuntu 20.04 使用仓库提供的 PipeWire 头文件 SDK，Ubuntu 22.04 及以上可改用系统的 `libpipewire-0.3-dev` 和 `libspa-0.2-dev` 包。
 
@@ -213,8 +210,8 @@ sudo apt-get install -y libdrm-dev
 sudo ./docker/linux-build/install-pipewire-sdk.sh
 
 xmake f -c -m release --USE_WAYLAND=true --USE_DRM=true --USE_CUDA=false \
-  --CROSSDESK_VERSION=1.4.3 --toolchain=gcc-10 -y
-xmake b -vy crossdesk
+  --CACRREMOTE_VERSION=1.4.3 --toolchain=gcc-10 -y
+xmake b -vy cacrremote
 ```
 
 生成 Debian 安装包（必须在对应架构上先完成 Release 编译）：
@@ -227,9 +224,9 @@ xmake b -vy crossdesk
 ./apps/desktop/scripts/linux/pkg_arm64.sh 1.4.3
 ```
 
-每次打包从同一份编译产物生成普通版 `crossdesk-linux-<arch>-<version>.deb` 和虚拟桌面版 `crossdesk-virtual-desktop-xfce-linux-<arch>-<version>.deb`。两者都包含完整程序，只有后者强依赖 Xvfb、Xfce 和 D-Bus 会话工具；编译和打包本身不需要安装这些组件。源码运行时如需创建完整虚拟桌面，请按 [无头运行说明](HEADLESS.md) 准备可选依赖。项目构建镜像和 CI 可保留这些组件用于测试。
+每次打包从同一份编译产物生成普通版 `cacrremote-linux-<arch>-<version>.deb` 和虚拟桌面版 `cacrremote-virtual-desktop-xfce-linux-<arch>-<version>.deb`。两者都包含完整程序，只有后者强依赖 Xvfb、Xfce 和 D-Bus 会话工具；编译和打包本身不需要安装这些组件。源码运行时如需创建完整虚拟桌面，请按 [无头运行说明](HEADLESS.md) 准备可选依赖。项目构建镜像和 CI 可保留这些组件用于测试。
 
-打包脚本会将 Slint 共享运行库安装到软件包私有目录 `/usr/lib/crossdesk`，无需用户另外安装 `libslint_cpp.so`。同目录的 `package-name` 标记由安装包管理，用于选择更新下载，不写入用户配置。
+打包脚本会将 Slint 共享运行库安装到软件包私有目录 `/usr/lib/cacrremote`，无需用户另外安装 `libslint_cpp.so`。同目录的 `package-name` 标记由安装包管理，用于选择更新下载，不写入用户配置。
 PipeWire 不属于强制运行时依赖：程序在运行时检测宿主系统的 PipeWire 0.3，
 没有该运行库时仍可使用 X11（以及构建时启用的 DRM）捕获。
 
@@ -239,43 +236,43 @@ PipeWire 不属于强制运行时依赖：程序在运行时检测宿主系统�
 --USE_CUDA=true/false: 启用 CUDA 硬件编解码，默认不启用
 --USE_WAYLAND=true/false: 在 Linux 上启用 Wayland/PipeWire 捕获，默认不启用
 --USE_DRM=true/false: 在 Linux 上启用 DRM 捕获，默认不启用
---CROSSDESK_PORTABLE=true/false: 构建便携版本，默认不启用
---CROSSDESK_VERSION=xxx: 指定 CrossDesk 的版本
---CROSSDESK_UPDATE_PUBLIC_KEY=xxx: 可选的 Ed25519 更新验签公钥，64 个小写十六进制字符；默认为空，不启用自动安装更新
+--CACRREMOTE_PORTABLE=true/false: 构建便携版本，默认不启用
+--CACRREMOTE_VERSION=xxx: 指定 CaCrRemote 的版本
+--CACRREMOTE_UPDATE_PUBLIC_KEY=xxx: 可选的 Ed25519 更新验签公钥，64 个小写十六进制字符；默认为空，不启用自动安装更新
 --MINIRTC_ENABLE_AOM=true/false: 编译可选 libaom 后端，默认不启用；AV1 软件回退使用 SVT-AV1 / dav1d
 
 # 示例
-xmake f --CROSSDESK_VERSION=1.4.3 --USE_CUDA=true
+xmake f --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true
 ```
 
 运行：
 
 ```bash
-xmake r crossdesk
+xmake r cacrremote
 ```
 
 <a id="update-public-key"></a>
 
 ### 更新公钥（可选）
 
-`CROSSDESK_UPDATE_PUBLIC_KEY` 在编译时嵌入桌面客户端，用于验证升级清单的 Ed25519 签名。自行构建可以省略：程序仍可正常编译、运行和检查新版本，但只提供手动下载入口，不执行应用内自动安装。
+`CACRREMOTE_UPDATE_PUBLIC_KEY` 在编译时嵌入桌面客户端，用于验证升级清单的 Ed25519 签名。自行构建可以省略：程序仍可正常编译、运行和检查新版本，但只提供手动下载入口，不执行应用内自动安装。
 
 需要应用内自动安装更新时，在对应平台的 `xmake f` 配置命令中加入此参数，再编译。例如，已完成平台配置后执行（将占位符替换为实际公钥）：
 
 ```sh
-xmake f --CROSSDESK_UPDATE_PUBLIC_KEY="<64位小写十六进制公钥>"
-xmake b crossdesk
+xmake f --CACRREMOTE_UPDATE_PUBLIC_KEY="<64位小写十六进制公钥>"
+xmake b cacrremote
 ```
 
 也可以在构建前设置同名环境变量；Xmake 配置值优先于环境变量。公钥必须是 32 字节 Ed25519 公钥的十六进制表示，共 64 个小写字符；非空但格式不正确时，构建配置会报错。发布清单必须由对应私钥签名，并满足安装位置等升级条件；便携版始终使用手动下载。
 
-GitHub Actions 从仓库变量 `CROSSDESK_UPDATE_PUBLIC_KEY` 读取公钥；对应私钥仅用于签署发布清单。密钥生成、清单签名和安装条件见 [升级器构建与发布](UPDATER.md#升级器构建与发布)。
+GitHub Actions 从仓库变量 `CACRREMOTE_UPDATE_PUBLIC_KEY` 读取公钥；对应私钥仅用于签署发布清单。密钥生成、清单签名和安装条件见 [升级器构建与发布](UPDATER.md#升级器构建与发布)。
 
 <a id="不使用-cuda-构建"></a>
 
 ## 本机未安装 CUDA 时构建 CUDA 版本
 
-对于**未安装 CUDA 环境的 Linux 开发者，如果希望编译后的成果物拥有硬件编解码能力**，这里提供了预配置的 [Ubuntu 20.04 兼容构建镜像](https://hub.docker.com/r/crossdesk/ubuntu20.04)。该镜像内置必要的构建依赖，可生成兼容 glibc 2.31 的两种 Linux 安装包。
+对于**未安装 CUDA 环境的 Linux 开发者，如果希望编译后的成果物拥有硬件编解码能力**，这里提供了预配置的 [Ubuntu 20.04 兼容构建镜像](https://hub.docker.com/r/cacrremote/ubuntu20.04)。该镜像内置必要的构建依赖，可生成兼容 glibc 2.31 的两种 Linux 安装包。
 
 镜像版本和 amd64 / arm64 差异见 [构建镜像说明](../docker/linux-build/README.md)。以下 CUDA 示例适用于 amd64 镜像；进入容器、下载工程后执行：
 
@@ -283,8 +280,8 @@ GitHub Actions 从仓库变量 `CROSSDESK_UPDATE_PUBLIC_KEY` 读取公钥；对�
 export CUDA_PATH=/usr/local/cuda
 export XMAKE_GLOBALDIR=/data
 
-xmake f --root -c -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=true --toolchain=gcc-10 -y
-xmake b --root -vy crossdesk
+xmake f --root -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true --toolchain=gcc-10 -y
+xmake b --root -vy cacrremote
 ```
 
 对于**未安装 CUDA 环境的 Windows 开发者**，执行下面的命令安装 CUDA 编译环境：
@@ -311,7 +308,7 @@ $env:CUDA_PATH = "C:\path\to\cuda_installdir"
 
 ```powershell
 xmake f --USE_CUDA=true
-xmake b -vy crossdesk
+xmake b -vy cacrremote
 ```
 
 ### 运行时连接问题
@@ -352,14 +349,14 @@ xmake f -m debug
 -y ：自动确认提示
 
 # 示例
-xmake b -vy crossdesk
+xmake b -vy cacrremote
 ```
 
 ### 运行选项
 
 ```bash
 # 使用调试器启动当前构建；不会自动切换为 Debug 编译模式
-xmake r -d crossdesk
+xmake r -d cacrremote
 ```
 
 更多使用方法可参考 [Xmake 官方文档](https://xmake.io/guide/quick-start.html)。

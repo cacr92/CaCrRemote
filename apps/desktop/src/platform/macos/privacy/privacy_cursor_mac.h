@@ -10,7 +10,7 @@
 #include <memory>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 // Main-thread resource. Hides only for the lifetime of a local privacy cover;
 // does not take focus, move the pointer, or suppress remote input.
 class MacPrivacyCursor {

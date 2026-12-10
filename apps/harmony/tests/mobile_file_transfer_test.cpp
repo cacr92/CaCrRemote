@@ -3,10 +3,10 @@
 #include <deque>
 #include <iostream>
 #include <unistd.h>
-using namespace crossdesk;
+using namespace cacrremote;
 using mobile_controller::FileTransferSession;
 int main() {
-  char pattern[] = "/tmp/crossdesk-mobile-files-XXXXXX";
+  char pattern[] = "/tmp/cacrremote-mobile-files-XXXXXX";
   const std::filesystem::path root = mkdtemp(pattern);
   std::deque<std::string> chunks, acks;
   std::string received; bool complete = false, rejected = false;

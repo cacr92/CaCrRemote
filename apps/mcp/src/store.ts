@@ -43,7 +43,7 @@ const configSchema = z.strictObject({
   version: z.literal(1),
   panel: panel.default("auto"),
   video: videoOptions.prefault({}),
-  server: host.default("api.crossdesk.cn"),
+  server: host.default("127.0.0.1"),
   port: z.int().min(1).max(65535).default(9099),
   devices: z.array(deviceSchema).max(256),
 });
@@ -53,7 +53,7 @@ export class DeviceStore {
   readonly file: string;
   constructor(directory?: string) {
     this.directory = resolve(
-      directory ?? join(homedir(), ".config", "crossdesk", "mcp"),
+      directory ?? join(homedir(), ".config", "cacrremote", "mcp"),
     );
     this.file = join(this.directory, "devices.json");
   }
@@ -97,7 +97,7 @@ export class DeviceStore {
   private async entry(d: Device, purpose: "connection" | "unlock" = "connection") {
     try {
       const { AsyncEntry } = await import("@napi-rs/keyring");
-      return new AsyncEntry("crossdesk-mcp", this.account(d, purpose), {
+      return new AsyncEntry("cacrremote-mcp", this.account(d, purpose), {
         linux: { store: "secret-service" },
       });
     } catch {

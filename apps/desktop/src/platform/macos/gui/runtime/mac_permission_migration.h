@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct MacPermissionMigrationResult {
   bool needs_repair = false;
@@ -20,6 +20,6 @@ struct MacPermissionMigrationResult {
 // retries may resume failed/interrupted services, while completed ones persist.
 MacPermissionMigrationResult MigrateMacPermissions(bool retry);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

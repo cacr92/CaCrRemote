@@ -9,8 +9,8 @@ ARG XMAKE_VERSION=3.1.1
 ARG RUST_VERSION=1.95.0
 ARG RUSTUP_VERSION=1.28.2
 
-LABEL org.opencontainers.image.title="CrossDesk Linux build environment" \
-      org.opencontainers.image.description="Ubuntu 20.04 compatibility build environment for CrossDesk" \
+LABEL org.opencontainers.image.title="CaCrRemote Linux build environment" \
+      org.opencontainers.image.description="Ubuntu 20.04 compatibility build environment for CaCrRemote" \
       org.opencontainers.image.source="https://github.com/cacr92/CaCrRemote" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 
@@ -109,15 +109,15 @@ RUN python3 -m pip install --no-cache-dir "cmake==${CMAKE_VERSION}" \
     && cmake --version | grep -F "cmake version ${CMAKE_VERSION}"
 
 # Ubuntu 20.04 only ships PipeWire 0.2. Install the Ubuntu 22.04-era 0.3.48
-# headers as a build-only SDK. CrossDesk loads the host's PipeWire 0.3 runtime
+# headers as a build-only SDK. CaCrRemote loads the host's PipeWire 0.3 runtime
 # with dlopen(), so no PipeWire shared library is copied into release packages.
 COPY docker/linux-build/install-pipewire-sdk.sh \
-    /usr/local/bin/install-crossdesk-pipewire-sdk
+    /usr/local/bin/install-cacrremote-pipewire-sdk
 
-RUN chmod 0755 /usr/local/bin/install-crossdesk-pipewire-sdk \
-    && install-crossdesk-pipewire-sdk \
+RUN chmod 0755 /usr/local/bin/install-cacrremote-pipewire-sdk \
+    && install-cacrremote-pipewire-sdk \
     && grep -F "#define PW_MICRO 48" \
-        /opt/crossdesk-pipewire-sdk/include/pipewire-0.3/pipewire/version.h
+        /opt/cacrremote-pipewire-sdk/include/pipewire-0.3/pipewire/version.h
 
 RUN export GITHUB_ACTIONS=true \
     && curl -fsSL https://xmake.io/shget.text \
@@ -147,34 +147,33 @@ RUN case "${TARGETARCH}" in \
     && rustc --version \
     && cargo --version
 
-WORKDIR /tmp/crossdesk-dependencies
+WORKDIR /tmp/cacrremote-dependencies
 
 COPY xmake.lua ./xmake.lua
 COPY apps/desktop/xmake ./apps/desktop/xmake
 COPY deps/thirdparty ./deps/thirdparty
-COPY deps/submodules/xmake.lua ./deps/submodules/xmake.lua
-COPY deps/submodules/minirtc/xmake.lua ./deps/submodules/minirtc/xmake.lua
-COPY deps/submodules/minirtc/thirdparty ./deps/submodules/minirtc/thirdparty
+COPY deps/minirtc/xmake.lua ./deps/minirtc/xmake.lua
+COPY deps/minirtc/thirdparty ./deps/minirtc/thirdparty
 
 # Configure the real project manifests so the image cache stays aligned with
-# CrossDesk's exact dependency graph. Source files are intentionally excluded
+# CaCrRemote's exact dependency graph. Source files are intentionally excluded
 # from the Docker context; source-only changes therefore reuse this layer.
 RUN xmake repo -u --root \
     && xmake f -vD -m release --USE_CUDA=true --USE_WAYLAND=true \
         --cc=gcc-10 --cxx=g++-10 --root -y \
-    && rm -rf /data/.xmake/cache /tmp/crossdesk-dependencies \
+    && rm -rf /data/.xmake/cache /tmp/cacrremote-dependencies \
     && mkdir -p /workspace
 
 WORKDIR /workspace
 
 COPY docker/linux-build/verify-build-image.sh \
-    /usr/local/bin/verify-crossdesk-build-image
+    /usr/local/bin/verify-cacrremote-build-image
 COPY docker/linux-build/verify-glibc-baseline.sh \
-    /usr/local/bin/verify-crossdesk-glibc-baseline
+    /usr/local/bin/verify-cacrremote-glibc-baseline
 
 RUN chmod 0755 \
-        /usr/local/bin/verify-crossdesk-build-image \
-        /usr/local/bin/verify-crossdesk-glibc-baseline \
-    && verify-crossdesk-build-image
+        /usr/local/bin/verify-cacrremote-build-image \
+        /usr/local/bin/verify-cacrremote-glibc-baseline \
+    && verify-cacrremote-build-image
 
 CMD ["bash"]

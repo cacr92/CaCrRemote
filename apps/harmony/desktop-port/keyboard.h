@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 // Remember the symbol chosen on key-down. Releasing Shift before a letter must
 // not turn the matching key-up into a different remote key.
 class KeyboardState {

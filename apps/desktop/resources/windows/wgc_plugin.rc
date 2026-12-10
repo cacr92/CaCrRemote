@@ -1,5 +1,5 @@
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Windows Graphics Capture Plugin"
-#define CROSSDESK_ORIGINAL_FILENAME "wgc_plugin.dll"
-#define CROSSDESK_FILE_TYPE VFT_DLL
+#define CACRREMOTE_FILE_DESCRIPTION "CaCrRemote Windows Graphics Capture Plugin"
+#define CACRREMOTE_ORIGINAL_FILENAME "wgc_plugin.dll"
+#define CACRREMOTE_FILE_TYPE VFT_DLL
 
 #include "version_info.rcinc"

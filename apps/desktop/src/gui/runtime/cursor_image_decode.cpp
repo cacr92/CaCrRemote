@@ -8,7 +8,7 @@
 
 // Desktop links stb from its thumbnail library. Mobile builds only the PNG
 // reader and keeps its symbols private to this translation unit.
-#ifdef CROSSDESK_MOBILE_CURSOR_DECODER
+#ifdef CACRREMOTE_MOBILE_CURSOR_DECODER
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #define STBI_MAX_DIMENSIONS 256
@@ -17,7 +17,7 @@
 #endif
 #include "../../thumbnail/stb_image.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 bool CursorPngInflatesWithinBounds(const std::vector<uint8_t>& png,
@@ -90,4 +90,4 @@ std::shared_ptr<const CapturedCursorImage> DecodeCursorImage(const CursorImage& 
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

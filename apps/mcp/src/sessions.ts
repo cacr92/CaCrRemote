@@ -166,12 +166,12 @@ export class Sessions {
       ...(v.connectionError ? { error: v.connectionError } : {}),
       device_alias: v.alias ?? null,
       next_step: v.session
-        ? "Call crossdesk_get_session with view_id."
+        ? "Call cacrremote_get_session with view_id."
         : v.disconnected || v.connectionError
           ? "The session was disconnected. Do not automatically reconnect."
           : v.panel === "off"
-            ? "Use setup to configure credentials and authorization, then crossdesk_connect with the saved device alias. Never send passwords in chat."
-            : "The user selects and authorizes a device in the panel. To continue a pending remote task, immediately call crossdesk_get_session with this view_id and wait_ms: 25000; repeat on wait_timed_out. Do not ask the user to send a connection confirmation message.",
+            ? "Use setup to configure credentials and authorization, then cacrremote_connect with the saved device alias. Never send passwords in chat."
+            : "The user selects and authorizes a device in the panel. To continue a pending remote task, immediately call cacrremote_get_session with this view_id and wait_ms: 25000; repeat on wait_timed_out. Do not ask the user to send a connection confirmation message.",
     };
   }
   private session(id: string): Session {
@@ -203,7 +203,7 @@ export class Sessions {
       ...(view ? this.describe(view) : {}), session_id: s.id, device_alias: s.device.alias,
       state: "reconnecting", control: false, reconnect_enabled: s.recoveryEnabled,
       recovery_attempt: s.recoveryAttempt,
-      next_step: "Authorized connection recovery is running. Wait with crossdesk_get_session. Use the returned session_id and a fresh screenshot after recovery. Query uncertain task outcomes without replaying input.",
+      next_step: "Authorized connection recovery is running. Wait with cacrremote_get_session. Use the returned session_id and a fresh screenshot after recovery. Query uncertain task outcomes without replaying input.",
     };
     // A panel connection may still be performing the native hello handshake.
     // Reading native status here would race initialization and could close it.
@@ -396,7 +396,7 @@ export class Sessions {
     const timedOut = () => ({
       ...result,
       wait_timed_out: true,
-      next_step: "Still waiting for the user to connect in the panel. Call crossdesk_get_session again with the same view_id and wait_ms: 25000 while the remote task is pending. Do not ask the user to type a connection confirmation.",
+      next_step: "Still waiting for the user to connect in the panel. Call cacrremote_get_session again with the same view_id and wait_ms: 25000 while the remote task is pending. Do not ask the user to type a connection confirmation.",
     });
     const timeout = new AbortController();
     const timer = waitMs > 0 ? setTimeout(() => timeout.abort(), waitMs) : undefined;
@@ -988,9 +988,9 @@ export class Sessions {
       ...(request.persistenceError ? { persistence_error: request.persistenceError } : {}),
       ...(request.saved ? { credential_saved: true } : {}),
       next_step: request.state === "verifying"
-        ? "The remote system is verifying unlock completion. Wait with crossdesk_get_session and unlock_request_id."
+        ? "The remote system is verifying unlock completion. Wait with cacrremote_get_session and unlock_request_id."
         : this.unlockPending(request)
-        ? "The user enters the system lock-screen password in the local panel. Never request it in chat. Wait with crossdesk_get_session and unlock_request_id."
+        ? "The user enters the system lock-screen password in the local panel. Never request it in chat. Wait with cacrremote_get_session and unlock_request_id."
         : ["submitted", "verified"].includes(request.state)
           ? "Take a fresh screenshot to verify that the desktop is unlocked, then continue the pending task. If the password was rejected, request user entry with use_saved: false; never automatically replay an unlock."
           : "Unlock stopped. Inspect the error and current screen before starting another request. Never automatically replay an uncertain submission.",

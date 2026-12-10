@@ -10,7 +10,7 @@
 #include "device_controller.h"
 #include <multimodalinput/oh_input_manager.h>
 
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 // Process-wide OS hook; the shared SessionDeviceManager owns when it runs.
 // ArkUI updates focus immediately, even while the Slint thread waits for an OS
 // service. A late callback must never capture input for another application.

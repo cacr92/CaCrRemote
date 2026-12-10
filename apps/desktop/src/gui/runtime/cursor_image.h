@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_GUI_CURSOR_IMAGE_H_
-#define CROSSDESK_GUI_CURSOR_IMAGE_H_
+#ifndef CACRREMOTE_GUI_CURSOR_IMAGE_H_
+#define CACRREMOTE_GUI_CURSOR_IMAGE_H_
 
 #include <string>
 
@@ -7,11 +7,11 @@
 
 #include <remote_cursor_bitmap.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 uint64_t CursorImageId(const CapturedCursorImage& image);
 std::string EncodeCursorImage(const CapturedCursorImage& image, uint64_t id);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

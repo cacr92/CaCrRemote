@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 struct DesktopSnapshot;
 struct DesktopItem {
   nlohmann::json data;
@@ -45,6 +45,6 @@ class DesktopAutomation {
   std::deque<Snapshot> snapshots_;
   uint64_t sequence_ = 0;
 };
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

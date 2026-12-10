@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline nlohmann::json BuildDevicePresenceRequest(
     const std::string& client_id, const std::vector<std::string>& recent_ids,
@@ -42,6 +42,6 @@ inline nlohmann::json BuildDevicePresenceRequest(
           {"subscribe", subscribe}};
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

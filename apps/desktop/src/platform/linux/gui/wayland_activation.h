@@ -9,13 +9,13 @@
 
 #include <string>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 
 // Uses Slint's native handles and xdg-activation-v1 when the compositor offers
 // it. A successful request still leaves the focus decision to the compositor.
 bool ActivateWaylandWindow(void* display, void* surface,
                            const std::string& activation_token);
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform
 
 #endif

@@ -11,25 +11,25 @@
 #include "platform.h"
 #include "privacy_controller.h"
 #include "rd_log.h"
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
 #include "screen_capturer_drm.h"
 #endif
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 #include "screen_capturer_wayland.h"
 #endif
 #include "screen_capturer_x11.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
 constexpr bool kDrmBuildEnabled = true;
 #else
 constexpr bool kDrmBuildEnabled = false;
 #endif
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 constexpr bool kWaylandBuildEnabled = true;
 #else
 constexpr bool kWaylandBuildEnabled = false;
@@ -79,10 +79,10 @@ int ScreenCapturerLinux::Init(const int fps, cb_desktop_data cb) {
     }
   };
 
-  const char* force_backend = getenv("CROSSDESK_SCREEN_BACKEND");
+  const char* force_backend = getenv("CACRREMOTE_SCREEN_BACKEND");
   if (force_backend && force_backend[0] != '\0') {
     if (strcmp(force_backend, "drm") == 0) {
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
       LOG_INFO("Linux screen capturer forced backend: DRM");
       return InitDrm();
 #else
@@ -97,7 +97,7 @@ int ScreenCapturerLinux::Init(const int fps, cb_desktop_data cb) {
       return InitX11();
     }
     if (strcmp(force_backend, "wayland") == 0) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
       LOG_INFO("Linux screen capturer forced backend: Wayland");
       return InitWayland();
 #else
@@ -108,7 +108,7 @@ int ScreenCapturerLinux::Init(const int fps, cb_desktop_data cb) {
 #endif
     }
 
-    LOG_WARN("Unknown CROSSDESK_SCREEN_BACKEND={}, using auto strategy",
+    LOG_WARN("Unknown CACRREMOTE_SCREEN_BACKEND={}, using auto strategy",
              force_backend);
   }
 
@@ -175,7 +175,7 @@ int ScreenCapturerLinux::Destroy() {
 }
 
 bool ScreenCapturerLinux::WaylandWorkerExited() const {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   return UsesWaylandPortal() &&
          static_cast<ScreenCapturerWayland*>(impl_.get())->WorkerExited();
 #else
@@ -293,7 +293,7 @@ void ScreenCapturerLinux::SetCaptureFrameRate(int fps) {
 }
 
 void ScreenCapturerLinux::SetVideoWanted(bool wanted) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   if (UsesWaylandPortal()) {
     static_cast<ScreenCapturerWayland*>(impl_.get())->SetVideoWanted(wanted);
     return;
@@ -363,7 +363,7 @@ bool ScreenCapturerLinux::RefreshIdleDisplays(const std::function<bool(size_t)>&
   bool changed = false;
   if (backend_ == BackendType::kX11)
     changed = static_cast<ScreenCapturerX11*>(impl_.get())->RefreshDisplays(publish);
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
   if (backend_ == BackendType::kDrm)
     changed = static_cast<ScreenCapturerDrm*>(impl_.get())->RefreshIdleOutputs(publish);
 #endif
@@ -404,7 +404,7 @@ int ScreenCapturerLinux::InitX11() {
 }
 
 int ScreenCapturerLinux::InitDrm() {
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
   auto backend = std::make_unique<ScreenCapturerDrm>();
   const int ret = backend->Init(fps_, callback_);
   if (ret != 0) {
@@ -425,7 +425,7 @@ int ScreenCapturerLinux::InitDrm() {
 }
 
 int ScreenCapturerLinux::InitWayland() {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   auto backend = std::make_unique<ScreenCapturerWayland>();
   const int ret = backend->Init(fps_, callback_);
   if (ret != 0) {
@@ -454,7 +454,7 @@ int ScreenCapturerLinux::RefreshCurrentBackend() {
       backend_name = "X11";
       break;
     case BackendType::kDrm:
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
       backend = std::make_unique<ScreenCapturerDrm>();
       backend_name = "DRM";
       break;
@@ -462,7 +462,7 @@ int ScreenCapturerLinux::RefreshCurrentBackend() {
       return -1;
 #endif
     case BackendType::kWayland:
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
       backend = std::make_unique<ScreenCapturerWayland>();
       backend_name = "Wayland";
       break;
@@ -495,7 +495,7 @@ int ScreenCapturerLinux::RefreshCurrentBackend() {
 }
 
 bool ScreenCapturerLinux::TryFallbackToDrm(bool show_cursor) {
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM
   return StartFallback(std::make_unique<ScreenCapturerDrm>(), BackendType::kDrm, "DRM", show_cursor);
 #else
   return false;
@@ -507,7 +507,7 @@ bool ScreenCapturerLinux::TryFallbackToX11(bool show_cursor) {
 }
 
 bool ScreenCapturerLinux::TryFallbackToWayland(bool show_cursor) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   return StartFallback(std::make_unique<ScreenCapturerWayland>(), BackendType::kWayland,
                        "Wayland", show_cursor);
 #else
@@ -612,4 +612,4 @@ std::string ScreenCapturerLinux::MapStreamId(const char* reported_stream_id) con
   return it == stream_id_alias_.end() ? std::string{} : it->second;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

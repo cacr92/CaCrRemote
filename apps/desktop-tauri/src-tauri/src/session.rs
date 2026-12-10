@@ -11,21 +11,21 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossdesk_controller::controller_session::{
+use cacrremote_controller::controller_session::{
     ControllerSession, FilePushProgress, SessionOptions,
 };
-use crossdesk_controller::device_trust::DeviceTrustIdentity;
-use crossdesk_controller::frame_image::nv12_to_rgba;
-use crossdesk_controller::macos_modifier_swap;
-use crossdesk_core::clipboard_controller::ClipboardController;
-use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
-use crossdesk_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
-use crossdesk_core::recent_connection_ids::is_remote_id;
-use crossdesk_core::recent_connections_store;
-use crossdesk_core::remote_display_settings_store::RemoteDisplaySettingsStore;
-use crossdesk_core::scroll_accumulator::ScrollAccumulator;
-use crossdesk_core::thumbnail_image;
-use crossdesk_wire::cursor::HostPlatform;
+use cacrremote_controller::device_trust::DeviceTrustIdentity;
+use cacrremote_controller::frame_image::nv12_to_rgba;
+use cacrremote_controller::macos_modifier_swap;
+use cacrremote_core::clipboard_controller::ClipboardController;
+use cacrremote_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use cacrremote_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
+use cacrremote_core::recent_connection_ids::is_remote_id;
+use cacrremote_core::recent_connections_store;
+use cacrremote_core::remote_display_settings_store::RemoteDisplaySettingsStore;
+use cacrremote_core::scroll_accumulator::ScrollAccumulator;
+use cacrremote_core::thumbnail_image;
+use cacrremote_wire::cursor::HostPlatform;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::{Channel, Response};
@@ -277,8 +277,8 @@ impl Session {
         );
         session.set_saved_video_settings(saved_video);
         session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
-        let peer_config = crossdesk_client::controller_peer_config(&options);
-        crossdesk_client::connect(&mut session, options, device, credential, &peer_config)?;
+        let peer_config = cacrremote_client::controller_peer_config(&options);
+        cacrremote_client::connect(&mut session, options, device, credential, &peer_config)?;
         let snapshot = snapshot_of(&session);
         drop(session);
 

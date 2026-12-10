@@ -405,6 +405,114 @@ dependencies = [
 ]
 
 [[package]]
+name = "cacrremote-client"
+version = "0.1.0"
+dependencies = [
+ "cacrremote-controller",
+ "cacrremote-minirtc",
+]
+
+[[package]]
+name = "cacrremote-controller"
+version = "0.1.0"
+dependencies = [
+ "cacrremote-minirtc",
+ "cacrremote-wire",
+ "chrono",
+ "ed25519-dalek",
+ "png 0.17.16",
+ "rand_core 0.6.4",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "cacrremote-core"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "base64 0.22.1",
+ "cacrremote-controller",
+ "cacrremote-minirtc-sys",
+ "cacrremote-platform",
+ "cacrremote-wire",
+ "ed25519-dalek",
+ "flate2",
+ "getrandom 0.2.17",
+ "hkdf",
+ "libc",
+ "openssl",
+ "png 0.17.16",
+ "serde_json",
+ "sha2 0.10.9",
+ "x25519-dalek",
+]
+
+[[package]]
+name = "cacrremote-desktop"
+version = "1.7.9"
+dependencies = [
+ "cacrremote-client",
+ "cacrremote-controller",
+ "cacrremote-core",
+ "cacrremote-minirtc",
+ "cacrremote-platform",
+ "cacrremote-wire",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "ureq",
+]
+
+[[package]]
+name = "cacrremote-minirtc"
+version = "0.1.0"
+dependencies = [
+ "cacrremote-minirtc-sys",
+ "cacrremote-platform",
+]
+
+[[package]]
+name = "cacrremote-minirtc-sys"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
+]
+
+[[package]]
+name = "cacrremote-platform"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "cacrremote-minirtc-sys",
+ "cacrremote-wire",
+ "core-foundation",
+ "dispatch2",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-screen-capture-kit",
+ "plist",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "cacrremote-wire"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cairo-rs"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -700,114 +808,6 @@ name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
-
-[[package]]
-name = "crossdesk-client"
-version = "0.1.0"
-dependencies = [
- "crossdesk-controller",
- "crossdesk-minirtc",
-]
-
-[[package]]
-name = "crossdesk-controller"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "crossdesk-minirtc",
- "crossdesk-wire",
- "ed25519-dalek",
- "png 0.17.16",
- "rand_core 0.6.4",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "crossdesk-core"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "base64 0.22.1",
- "crossdesk-controller",
- "crossdesk-minirtc-sys",
- "crossdesk-platform",
- "crossdesk-wire",
- "ed25519-dalek",
- "flate2",
- "getrandom 0.2.17",
- "hkdf",
- "libc",
- "openssl",
- "png 0.17.16",
- "serde_json",
- "sha2 0.10.9",
- "x25519-dalek",
-]
-
-[[package]]
-name = "crossdesk-desktop"
-version = "1.7.9"
-dependencies = [
- "crossdesk-client",
- "crossdesk-controller",
- "crossdesk-core",
- "crossdesk-minirtc",
- "crossdesk-platform",
- "crossdesk-wire",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "ureq",
-]
-
-[[package]]
-name = "crossdesk-minirtc"
-version = "0.1.0"
-dependencies = [
- "crossdesk-minirtc-sys",
- "crossdesk-platform",
-]
-
-[[package]]
-name = "crossdesk-minirtc-sys"
-version = "0.1.0"
-dependencies = [
- "bindgen",
-]
-
-[[package]]
-name = "crossdesk-platform"
-version = "0.1.0"
-dependencies = [
- "block2 0.6.2",
- "core-foundation",
- "crossdesk-minirtc-sys",
- "crossdesk-wire",
- "dispatch2",
- "libc",
- "objc2 0.6.5",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-screen-capture-kit",
- "plist",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "crossdesk-wire"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "crypto-common"

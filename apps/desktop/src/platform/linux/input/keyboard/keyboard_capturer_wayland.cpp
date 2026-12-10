@@ -4,7 +4,7 @@
 #include <cstring>
 #include <map>
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
 
@@ -15,11 +15,11 @@
 #include "rd_log.h"
 #include "wayland_portal_shared.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 extern std::map<int, int> vkCodeToX11KeySym;
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 namespace {
 
 constexpr const char* kPortalBusName = "org.freedesktop.portal.Desktop";
@@ -357,7 +357,7 @@ bool SendPortalRequestAndHandleResponse(
 }  // namespace
 #endif
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 bool PlatformKeyboardCapturer::HasWaylandTextBackend() const {
   // Inspect capabilities before advertising text. This does not open a remote
   // desktop session or request keyboard access.
@@ -371,7 +371,7 @@ bool PlatformKeyboardCapturer::HasWaylandTextBackend() const {
 #endif
 
 bool PlatformKeyboardCapturer::InitWaylandPortal() {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   CleanupWaylandPortal();
 
   DBusError error;
@@ -389,7 +389,7 @@ bool PlatformKeyboardCapturer::InitWaylandPortal() {
   dbus_connection_set_exit_on_disconnect(dbus_connection_, FALSE);
 
   const std::string session_handle_token =
-      MakeToken("crossdesk_keyboard_session");
+      MakeToken("cacrremote_keyboard_session");
   std::string request_path;
   const bool create_ok = SendPortalRequestAndHandleResponse(
       dbus_connection_, kPortalRemoteDesktopInterface, "CreateSession",
@@ -403,7 +403,7 @@ bool PlatformKeyboardCapturer::InitWaylandPortal() {
         AppendDictEntryString(&options, "session_handle_token",
                               session_handle_token);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_keyboard_req"));
+                              MakeToken("cacrremote_keyboard_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -472,7 +472,7 @@ bool PlatformKeyboardCapturer::InitWaylandPortal() {
                                          &options);
         AppendDictEntryUint32(&options, "types", kRemoteDesktopDeviceKeyboard);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_keyboard_req"));
+                              MakeToken("cacrremote_keyboard_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -504,7 +504,7 @@ bool PlatformKeyboardCapturer::InitWaylandPortal() {
         dbus_message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}",
                                          &options);
         AppendDictEntryString(&options, "handle_token",
-                              MakeToken("crossdesk_keyboard_req"));
+                              MakeToken("cacrremote_keyboard_req"));
         dbus_message_iter_close_container(&iter, &options);
         return true;
       },
@@ -565,7 +565,7 @@ bool PlatformKeyboardCapturer::InitWaylandPortal() {
 }
 
 void PlatformKeyboardCapturer::CleanupWaylandPortal() {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   if (dbus_connection_) {
     CloseWaylandPortalSessionAndConnection(dbus_connection_,
                                            wayland_session_handle_,
@@ -581,7 +581,7 @@ void PlatformKeyboardCapturer::CleanupWaylandPortal() {
 int PlatformKeyboardCapturer::SendWaylandKeyboardCommand(int key_code, bool is_down,
                                                  uint32_t scan_code,
                                                  bool extended) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   if (!dbus_connection_ || wayland_session_handle_.empty()) {
     return -1;
   }
@@ -641,7 +641,7 @@ int PlatformKeyboardCapturer::SendWaylandKeyboardCommand(int key_code, bool is_d
 }
 
 bool PlatformKeyboardCapturer::NotifyWaylandKeyboardKeysym(int keysym, uint32_t state) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   return SendWaylandPortalVoidCall(
       "NotifyKeyboardKeysym", [&](DBusMessageIter* iter) {
         const char* session_handle = wayland_session_handle_.c_str();
@@ -662,7 +662,7 @@ bool PlatformKeyboardCapturer::NotifyWaylandKeyboardKeysym(int keysym, uint32_t 
 
 bool PlatformKeyboardCapturer::NotifyWaylandKeyboardKeycode(int keycode,
                                                     uint32_t state) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   return SendWaylandPortalVoidCall(
       "NotifyKeyboardKeycode", [&](DBusMessageIter* iter) {
         const char* session_handle = wayland_session_handle_.c_str();
@@ -684,7 +684,7 @@ bool PlatformKeyboardCapturer::NotifyWaylandKeyboardKeycode(int keycode,
 bool PlatformKeyboardCapturer::SendWaylandPortalVoidCall(
     const char* method_name,
     const std::function<void(DBusMessageIter*)>& append_args) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   if (!dbus_connection_ || !method_name || method_name[0] == '\0') {
     return false;
   }
@@ -731,4 +731,4 @@ bool PlatformKeyboardCapturer::SendWaylandPortalVoidCall(
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

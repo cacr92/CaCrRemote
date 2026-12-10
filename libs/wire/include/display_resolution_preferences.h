@@ -11,7 +11,7 @@
 
 #include "display_resolution.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline nlohmann::json DisplayResolutionPreferenceJson(
     const DisplayResolutionPreference &preference) {
@@ -81,6 +81,6 @@ inline bool ReadDisplayResolutionPreferences(
   return true;
 }
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

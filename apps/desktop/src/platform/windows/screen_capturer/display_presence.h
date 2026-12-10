@@ -4,8 +4,8 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
-#ifndef CROSSDESK_DISPLAY_PRESENCE_H_
-#define CROSSDESK_DISPLAY_PRESENCE_H_
+#ifndef CACRREMOTE_DISPLAY_PRESENCE_H_
+#define CACRREMOTE_DISPLAY_PRESENCE_H_
 
 #include <Windows.h>
 
@@ -15,7 +15,7 @@
 
 #include "../virtual_display/usbmmidd_policy.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Without any attached monitor, Windows keeps the desktop on a phantom display
 // target with an OS-chosen resolution. DXGI has no output to duplicate there,
@@ -167,6 +167,6 @@ inline DisplayPresenceProbe ProbeDisplayPresence() {
   return probe;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-#endif  // CROSSDESK_DISPLAY_PRESENCE_H_
+#endif  // CACRREMOTE_DISPLAY_PRESENCE_H_

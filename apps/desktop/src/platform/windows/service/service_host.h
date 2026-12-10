@@ -20,17 +20,17 @@
 
 #include "unattended_policy.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
-inline constexpr wchar_t kCrossDeskServiceName[] = L"CrossDeskService";
-inline constexpr wchar_t kCrossDeskServiceDisplayName[] = L"CrossDesk Service";
-inline constexpr wchar_t kCrossDeskServicePipeName[] =
-    L"\\\\.\\pipe\\CrossDeskService";
+inline constexpr wchar_t kCaCrRemoteServiceName[] = L"CaCrRemoteService";
+inline constexpr wchar_t kCaCrRemoteServiceDisplayName[] = L"CaCrRemote Service";
+inline constexpr wchar_t kCaCrRemoteServicePipeName[] =
+    L"\\\\.\\pipe\\CaCrRemoteService";
 
-class CrossDeskServiceHost {
+class CaCrRemoteServiceHost {
  public:
-  CrossDeskServiceHost();
-  ~CrossDeskServiceHost();
+  CaCrRemoteServiceHost();
+  ~CaCrRemoteServiceHost();
 
   int RunAsService();
   int RunInConsole();
@@ -195,7 +195,7 @@ class CrossDeskServiceHost {
   std::string secure_input_helper_interactive_stage_;
   std::string secure_input_helper_interactive_desktop_;
 
-  static CrossDeskServiceHost* instance_;
+  static CaCrRemoteServiceHost* instance_;
 };
 
 enum class ServiceRegistrationState {
@@ -206,32 +206,32 @@ enum class ServiceRegistrationState {
 };
 // start_type receives the registered start type, or SERVICE_DEMAND_START when
 // the service is not installed.
-ServiceRegistrationState QueryCrossDeskServiceRegistration(
+ServiceRegistrationState QueryCaCrRemoteServiceRegistration(
     const std::wstring& binary_path, DWORD* error_code = nullptr,
     DWORD* start_type = nullptr);
-bool InstallCrossDeskService(const std::wstring& binary_path);
-bool InstallCrossDeskService(const std::wstring& binary_path, DWORD start_type);
+bool InstallCaCrRemoteService(const std::wstring& binary_path);
+bool InstallCaCrRemoteService(const std::wstring& binary_path, DWORD start_type);
 // Switch between boot and on-demand start; a missing service counts as
 // disabled.
-bool SetCrossDeskServiceAutoStart(bool enabled);
-bool SetCrossDeskServiceStartType(DWORD start_type);
-bool RepairCrossDeskService(const std::wstring& binary_path);
-bool UninstallCrossDeskService();
-bool StartCrossDeskService();
-bool StartAndWaitForCrossDeskService();
-bool StopCrossDeskService(DWORD timeout_ms = 20000);
-std::string QueryCrossDeskService(const std::string& command,
+bool SetCaCrRemoteServiceAutoStart(bool enabled);
+bool SetCaCrRemoteServiceStartType(DWORD start_type);
+bool RepairCaCrRemoteService(const std::wstring& binary_path);
+bool UninstallCaCrRemoteService();
+bool StartCaCrRemoteService();
+bool StartAndWaitForCaCrRemoteService();
+bool StopCaCrRemoteService(DWORD timeout_ms = 20000);
+std::string QueryCaCrRemoteService(const std::string& command,
                                   DWORD timeout_ms = 1000);
-std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
+std::string SendCaCrRemoteSecureDesktopKeyInput(int key_code, bool is_down,
                                                uint32_t scan_code = 0,
                                                bool extended = false,
                                                DWORD timeout_ms = 1000);
-std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
+std::string SendCaCrRemoteSecureDesktopMouseInput(int x, int y, int wheel,
                                                  int flag, bool relative,
                                                  DWORD timeout_ms = 1000);
-std::string SendCrossDeskSecureDesktopTextInput(const std::string& text,
+std::string SendCaCrRemoteSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms = 1000);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

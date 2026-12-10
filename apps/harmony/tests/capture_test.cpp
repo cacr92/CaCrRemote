@@ -47,11 +47,11 @@ int strategy_creates = 0, strategy_releases = 0, strategy_applies = 0;
 bool reject_strategy_create = false, reject_picker = false, reject_strategy_apply = false;
 bool picker_disabled = false;
 bool cursor_shown = false, reject_cursor_hide = false, reject_cursor_show = false;
-crossdesk::harmony::CaptureSurface::Frame gpu_frame;
+cacrremote::harmony::CaptureSurface::Frame gpu_frame;
 
 // Only replace EGL/driver ownership here. Capture's authorization, conversion,
 // SDK calls, fallback and cleanup remain the production implementation.
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 OHNativeWindow* CaptureSurface::Start(int width, int height, Frame frame) {
   assert(width == 4 && height == 2);
   if (!gpu_available) return nullptr;
@@ -189,7 +189,7 @@ template<class F> void Wait(F condition) {
   assert(condition());
 }
 int main() {
-  crossdesk::harmony::Capture capture;
+  cacrremote::harmony::Capture capture;
   std::atomic<int> frames{0};
   int audio_bytes = 0, last_state = -1;
   const auto frame = [&](const MiniRtcVideoFrame& value) {
@@ -301,7 +301,7 @@ int main() {
   }
   assert(strategy_creates == strategy_releases + 1); // Failed allocation has no resource to release.
 
-  using crossdesk::harmony::CaptureCursorMode;
+  using cacrremote::harmony::CaptureCursorMode;
   assert(capture.Start(4, 2, 42, frame, state, {}, 30, false, false));
   assert(capture.CursorMode() == CaptureCursorMode::unknown);
   State(OH_SCREEN_CAPTURE_STATE_STARTED);

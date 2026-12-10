@@ -76,32 +76,32 @@ function setup_platform_settings()
 
         if is_config("USE_DRM", true) then
             add_links("drm")
-            add_defines("CROSSDESK_HAS_DRM=1")
+            add_defines("CACRREMOTE_HAS_DRM=1")
             add_existing_include_dirs({
                 "/usr/include/libdrm",
                 "/usr/local/include/libdrm"
             }, {system = true})
         else
-            add_defines("CROSSDESK_HAS_DRM=0")
+            add_defines("CACRREMOTE_HAS_DRM=0")
         end
 
         if is_config("USE_WAYLAND", true) then
-            add_defines("CROSSDESK_HAS_WAYLAND_CAPTURER=1")
+            add_defines("CACRREMOTE_HAS_WAYLAND_CAPTURER=1")
             add_links("wayland-client")
             add_existing_include_dirs({
                 "/usr/include/pipewire-0.3",
                 "/usr/local/include/pipewire-0.3",
                 "/usr/include/pipewire",
                 "/usr/local/include/pipewire",
-                "/opt/crossdesk-pipewire-sdk/include/pipewire-0.3",
+                "/opt/cacrremote-pipewire-sdk/include/pipewire-0.3",
                 "/usr/include/spa-0.2",
                 "/usr/local/include/spa-0.2",
                 "/usr/include/spa",
                 "/usr/local/include/spa",
-                "/opt/crossdesk-pipewire-sdk/include/spa-0.2"
+                "/opt/cacrremote-pipewire-sdk/include/spa-0.2"
             }, {system = true})
         else
-            add_defines("CROSSDESK_HAS_WAYLAND_CAPTURER=0")
+            add_defines("CACRREMOTE_HAS_WAYLAND_CAPTURER=0")
         end
 
         add_cxflags("-Wno-unused-variable")

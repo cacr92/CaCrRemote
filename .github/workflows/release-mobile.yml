@@ -112,7 +112,7 @@ jobs:
       - name: Download mobile release artifact
         uses: actions/download-artifact@v8
         with:
-          name: crossdesk-${{ env.PLATFORM }}-arm64${{ env.PLATFORM == 'ios' && '-unsigned' || '' }}-${{ env.VERSION }}
+          name: cacrremote-${{ env.PLATFORM }}-arm64${{ env.PLATFORM == 'ios' && '-unsigned' || '' }}-${{ env.VERSION }}
           path: release
 
       - name: Prepare release notes
@@ -123,7 +123,7 @@ jobs:
             SIGNING_NOTE="The arm64 ZIP contains an unsigned app, source metadata, third-party sources and any generated dSYM. Sign the app before device installation."
           else
             PLATFORM_NAME="Android"
-            SIGNING_NOTE="The arm64 Release APK is signed with the CrossDesk publishing key and can be installed directly. It includes source metadata, license documents and native build recipes."
+            SIGNING_NOTE="The arm64 Release APK is signed with the CaCrRemote publishing key and can be installed directly. It includes source metadata, license documents and native build recipes."
           fi
           cat > "${RUNNER_TEMP}/mobile-release-notes.md" << EOF
           ${PLATFORM_NAME} ${VERSION}
@@ -131,36 +131,9 @@ jobs:
           ${SIGNING_NOTE}
 
           Source: [${SOURCE_TAG}](https://github.com/${GITHUB_REPOSITORY}/tree/${SOURCE_SHA}).
-          Clone this tag with recursive submodules to obtain the corresponding source.
+          Clone this tag to obtain the corresponding source.
           [Source and rebuild instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${SOURCE_SHA}/apps/${PLATFORM}/README.md).
           EOF
-
-      - name: Upload mobile artifact to download server
-        uses: burnett01/rsync-deployments@5.2
-        with:
-          switches: -avzr --progress
-          path: release/*
-          remote_path: /var/www/html/downloads/
-          remote_host: ${{ secrets.SERVER_HOST }}
-          remote_user: ${{ secrets.SERVER_USER }}
-          remote_key: ${{ secrets.SERVER_KEY }}
-
-      - name: Download current version.json
-        shell: bash
-        run: |
-          curl --fail --silent --show-error --retry 3 --max-time 30 \
-            -H 'Cache-Control: no-cache' \
-            https://version.crossdesk.cn/version.json -o current-version.json
-
-      - name: Verify public download and update mobile version.json
-        shell: bash
-        env:
-          RELEASE_NAME: ${{ env.PLATFORM == 'ios' && 'iOS' || 'Android' }} ${{ env.VERSION }}
-        run: |
-          python3 .github/scripts/update_version_manifest.py \
-            --current current-version.json --output version.json --artifacts release --verify-downloads \
-            --tag "${SOURCE_TAG}" --name "${RELEASE_NAME}" \
-            --notes "${RUNNER_TEMP}/mobile-release-notes.md"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -178,17 +151,30 @@ jobs:
           generate_release_notes: false
           body_path: ${{ runner.temp }}/mobile-release-notes.md
 
-      - name: Upload version.json to server
-        uses: burnett01/rsync-deployments@5.2
-        with:
-          switches: -avzr
-          path: version.json
-          remote_path: /var/www/html/version/
-          remote_host: ${{ secrets.SERVER_HOST }}
-          remote_user: ${{ secrets.SERVER_USER }}
-          remote_key: ${{ secrets.SERVER_KEY }}
+      - name: Verify public download and update mobile version.json
+        shell: bash
+        env:
+          RELEASE_NAME: ${{ env.PLATFORM == 'ios' && 'iOS' || 'Android' }} ${{ env.VERSION }}
+          CACRREMOTE_UPDATE_PUBLIC_KEY: ${{ vars.CACRREMOTE_UPDATE_PUBLIC_KEY }}
+          CACRREMOTE_UPDATE_PRIVATE_KEY: ${{ secrets.CACRREMOTE_UPDATE_PRIVATE_KEY }}
+        run: |
+          python3 .github/scripts/update_version_manifest.py \
+            --current version.json --output version.json --artifacts release --verify-downloads \
+            --tag "${SOURCE_TAG}" --name "${RELEASE_NAME}" \
+            --notes "${RUNNER_TEMP}/mobile-release-notes.md"
+
+      - name: Commit version.json
+        shell: bash
+        run: |
+          if git diff --quiet -- version.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          git commit -m "Update version.json for ${SOURCE_TAG}"
+          git pull --rebase origin "${{ github.event.repository.default_branch }}"
+          git push origin HEAD:"${{ github.event.repository.default_branch }}"
 
       - name: Summarize release
         shell: bash
         run: |
-          echo "Published [${SOURCE_TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${SOURCE_TAG}), uploaded its ${PLATFORM} artifact to the download server, and updated version.json." >> "${GITHUB_STEP_SUMMARY}"
+          echo "Published [${SOURCE_TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${SOURCE_TAG}) and updated version.json." >> "${GITHUB_STEP_SUMMARY}"

@@ -1,0 +1,4 @@
+#define CACRREMOTE_FILE_DESCRIPTION "CaCrRemote Service"
+#define CACRREMOTE_ORIGINAL_FILENAME "cacrremote_service.exe"
+
+#include "version_info.rcinc"

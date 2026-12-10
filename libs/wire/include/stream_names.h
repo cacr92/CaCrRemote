@@ -9,7 +9,7 @@
 
 #include <cstddef>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr char kAudioStream[] = "control_audio";
 inline constexpr char kMicrophoneStream[] = "microphone";
@@ -28,6 +28,6 @@ inline constexpr char kClipboardFilesStream[] = "clipboard_files";
 inline constexpr std::size_t kFileChunkSize = 64 * 1024;
 inline constexpr std::size_t kMaxClipboardBytes = 128 * 1024;
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

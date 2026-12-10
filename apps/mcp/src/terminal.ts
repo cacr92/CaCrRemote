@@ -34,10 +34,10 @@ export class TerminalPanel {
     return {
       ...this.sessions.describe(view),
       terminal_command: {
-        command: "crossdesk-mcp",
+        command: "cacrremote-mcp",
         args: ["view", "--view", view.id, "--config-dir", this.sessions.store.directory],
       },
-      next_step: "Show terminal_command to the user to run in a separate interactive terminal on this host. It displays the existing MCP session and accepts credentials locally. Never run it inside MCP stdio or capture its video into chat. Then wait with crossdesk_get_session(view_id, wait_ms: 25000).",
+      next_step: "Show terminal_command to the user to run in a separate interactive terminal on this host. It displays the existing MCP session and accepts credentials locally. Never run it inside MCP stdio or capture its video into chat. Then wait with cacrremote_get_session(view_id, wait_ms: 25000).",
     };
   }
 
@@ -46,7 +46,7 @@ export class TerminalPanel {
     this.starting ??= (async () => {
       const secret = token(), suffix = token().slice(0, 20);
       this.endpoint = process.platform === "win32"
-        ? `\\\\.\\pipe\\crossdesk-terminal-${suffix}`
+        ? `\\\\.\\pipe\\cacrremote-terminal-${suffix}`
         : join(tmpdir(), `cd-term-${suffix}.sock`);
       this.server = createServer((socket) => {
         this.sockets.add(socket);

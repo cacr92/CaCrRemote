@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 OHNativeWindow* CaptureSurface::Start(int width, int height, Frame frame) {
   Stop();
   if (width <= 0 || height <= 0 || (width & 1) || (height & 1) || !frame) return nullptr;

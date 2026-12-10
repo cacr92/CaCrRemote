@@ -11,7 +11,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 ScreenLockState QueryScreenLock() {
   std::string reason;
@@ -26,4 +26,4 @@ bool LockScreen() {
   return false;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

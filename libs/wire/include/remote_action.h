@@ -17,7 +17,7 @@
 #include <video_frame_rates.h>
 #include <display_resolution.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 enum ControlType {
   invalid = -1,
@@ -344,6 +344,6 @@ RemoteAction MakeHostInformation(const std::string& host_name,
 // True only on hosts whose mouse controller injects position-free packets.
 bool HostSupportsRelativeMouse();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

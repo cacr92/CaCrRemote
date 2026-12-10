@@ -23,24 +23,24 @@ function legacyInput(data: string): string {
   return (key && keys[key]) || decodeKittyPrintable(data) || data;
 }
 
-export default function crossdesk(pi: ExtensionAPI) {
+export default function cacrremote(pi: ExtensionAPI) {
   let stop: (() => void) | undefined;
   pi.on("session_shutdown", async () => stop?.());
-  pi.registerCommand("crossdesk", {
+  pi.registerCommand("cacrremote", {
     description: "Open a human-only remote desktop view (Ctrl+] for commands)",
     handler: async (args, ctx) => {
       if (ctx.mode !== "tui" || !ctx.hasUI || !process.stdin.isTTY || !process.stdout.isTTY) {
-        ctx.ui.notify("CrossDesk embedded view requires Pi interactive TUI. Run crossdesk-cli <device-id> in a terminal.", "warning");
+        ctx.ui.notify("CaCrRemote embedded view requires Pi interactive TUI. Run cacrremote-cli <device-id> in a terminal.", "warning");
         return;
       }
-      if (stop) { ctx.ui.notify("A CrossDesk view is already open", "warning"); return; }
-      const configuredAspect = process.env.CROSSDESK_CELL_ASPECT?.trim();
+      if (stop) { ctx.ui.notify("A CaCrRemote view is already open", "warning"); return; }
+      const configuredAspect = process.env.CACRREMOTE_CELL_ASPECT?.trim();
       const manualAspect = !configuredAspect || configuredAspect === "auto" ? undefined : Number(configuredAspect);
       if (manualAspect !== undefined && !validAspect(manualAspect)) {
-        ctx.ui.notify("CROSSDESK_CELL_ASPECT must be auto or a width/height ratio from 0.2 to 2", "warning");
+        ctx.ui.notify("CACRREMOTE_CELL_ASPECT must be auto or a width/height ratio from 0.2 to 2", "warning");
         return;
       }
-      const device = (args.trim() || await ctx.ui.input("CrossDesk device ID", "9 digits"))?.trim();
+      const device = (args.trim() || await ctx.ui.input("CaCrRemote device ID", "9 digits"))?.trim();
       if (!device) return;
       if (!/^\d{9}$/.test(device)) { ctx.ui.notify("Expected a 9-digit device ID", "error"); return; }
       // A custom masked prompt keeps credentials out of the editor, history,
@@ -95,7 +95,7 @@ export default function crossdesk(pi: ExtensionAPI) {
           const finish = () => { if (closed) return; closed = true; cleanup(); stop = undefined; lines = []; done(); };
           stop = finish;
           const fail = (reason: string) => { bridgeStopped = true; error = clean(reason); cleanup(); tui.requestRender(); };
-          child = spawn(process.env.CROSSDESK_CLI || "crossdesk-cli", ["bridge", "--stdio", "--password-fd", "3"], {
+          child = spawn(process.env.CACRREMOTE_CLI || "cacrremote-cli", ["bridge", "--stdio", "--password-fd", "3"], {
             shell: false, stdio: ["pipe", "pipe", "pipe", "pipe"],
           });
           const processChild = child;
@@ -114,7 +114,7 @@ export default function crossdesk(pi: ExtensionAPI) {
           secrets.on("error", () => fail("Credential channel closed"));
           secrets.end(password + "\n"); password = undefined;
           child.stderr?.resume(); // Never insert native diagnostics in the TUI or chat.
-          child.on("error", () => fail("Cannot start crossdesk-cli; check CROSSDESK_CLI or PATH"));
+          child.on("error", () => fail("Cannot start cacrremote-cli; check CACRREMOTE_CLI or PATH"));
           child.on("exit", (code) => {
             if (child === processChild) child = undefined;
             stopGeometry?.(); stopGeometry = undefined;
@@ -230,7 +230,7 @@ export default function crossdesk(pi: ExtensionAPI) {
                 : commandMode ? "Esc/Ctrl+C return | c toggle | q quit | +/- zoom | f full | arrows/ijkl pan"
                 : control ? "Keys -> remote | Ctrl+] then c release, q quit"
                 : "c control | q quit | +/- zoom | f full | arrows/ijkl pan | ? commands";
-              return [truncateToWidth(`CrossDesk ${device} | ${status} ${native ? "detail" : "zoom"} x${zoom} | Ctrl+] commands`, width),
+              return [truncateToWidth(`CaCrRemote ${device} | ${status} ${native ? "detail" : "zoom"} x${zoom} | Ctrl+] commands`, width),
                 ...lines.slice(0, h).map(line => truncateToWidth(line, width)),
                 truncateToWidth(`${hint}${error ? " | " + error : lines.length ? "" : " | Waiting for remote video…"}`, width)];
             },

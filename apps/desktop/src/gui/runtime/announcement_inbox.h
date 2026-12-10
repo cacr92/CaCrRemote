@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 // Announcement data is shared; read and dismissed versions stay on this device.
 class AnnouncementInbox {
  public:
@@ -76,6 +76,6 @@ class AnnouncementInbox {
   uint64_t serial_ = 0;
   std::chrono::steady_clock::time_point deadline_{};
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

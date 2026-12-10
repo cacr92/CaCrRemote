@@ -18,7 +18,7 @@
 #define WM_TRAY_CALLBACK (WM_USER + 1)
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Owns the hidden top-level tool window and Shell_NotifyIconW lifecycle for
 // the Windows notification area.
@@ -31,7 +31,7 @@ namespace crossdesk {
 class WinTrayIconHost {
  public:
   static constexpr wchar_t kWindowClassName[] =
-      L"CrossDesk.TrayMessageWindow";
+      L"CaCrRemote.TrayMessageWindow";
   static constexpr ULONGLONG kRetryIntervalMs = 1000;
 
   using MessageHandler = std::function<void(MSG*)>;
@@ -58,7 +58,7 @@ class WinTrayIconHost {
     // taskbar/Alt-Tab, while still receiving top-level TaskbarCreated
     // broadcasts.
     hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClassName,
-                            L"CrossDeskTrayMsg", WS_OVERLAPPED, 0, 0, 0, 0,
+                            L"CaCrRemoteTrayMsg", WS_OVERLAPPED, 0, 0, 0, 0,
                             nullptr, nullptr, wc.hInstance, this);
     if (!hwnd_) {
       return;
@@ -194,6 +194,6 @@ class WinTrayIconHost {
   TickCountFn tick_count_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -4,7 +4,7 @@
 #include <limits>
 
 int main() {
-  using namespace crossdesk;
+  using namespace cacrremote;
   for (int quality = -1; quality <= 3; ++quality)
     for (int rate : {0, 24, 30, 60, 120})
       for (int preference = -1; preference <= 3; ++preference) {

@@ -4,7 +4,7 @@
 
 #include "linux_evdev_keycode.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 uint32_t ModifierFamily(int key, bool altgr) {
@@ -134,4 +134,4 @@ bool WaylandKeyboardState::Forward(int vk, bool down, bool altgr,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

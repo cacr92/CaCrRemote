@@ -11,7 +11,7 @@
 
 #include "config_center.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Include the identity namespace as well as the effective endpoint. Editing
 // an inactive self-hosted endpoint must not disconnect the public server.
@@ -29,6 +29,6 @@ inline auto GetSignalingRoute(const ConfigCenter& config) {
   return std::make_pair(GetSignalServerSettings(config), config.GetProxySettings());
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

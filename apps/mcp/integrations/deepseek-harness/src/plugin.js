@@ -5,10 +5,10 @@ import { Config as McpConfig, apply as applyMcp } from "@deepseek-ai/dsh-mcp-cli
 import { nativeBinary } from "../../../dist/native.js";
 import { apply as applySidebar } from "./host.js";
 
-export const name = "crossdesk";
+export const name = "cacrremote";
 export const inject = ["tools", "connection"];
 export const Config = z.object({
-  serverName: z.string().pattern(/^[a-zA-Z0-9_-]{1,24}$/).default("crossdesk"),
+  serverName: z.string().pattern(/^[a-zA-Z0-9_-]{1,24}$/).default("cacrremote"),
   nativeBinary: z.string(),
   configDir: z.string(),
 });
@@ -18,11 +18,11 @@ export const Config = z.object({
 export async function apply(ctx, config) {
   for (const field of ["nativeBinary", "configDir"])
     if (config[field] !== undefined && !isAbsolute(config[field]))
-      throw new Error(`CrossDesk ${field} must be an absolute path`);
+      throw new Error(`CaCrRemote ${field} must be an absolute path`);
   let binary;
   try { binary = await nativeBinary(config.nativeBinary); }
   catch (error) {
-    throw new Error("CrossDesk native CLI is unavailable or incompatible. Install the platform bundle with the native CLI included, or set nativeBinary for a source build.", { cause: error });
+    throw new Error("CaCrRemote native CLI is unavailable or incompatible. Install the platform bundle with the native CLI included, or set nativeBinary for a source build.", { cause: error });
   }
   const args = [fileURLToPath(new URL("./main.js", import.meta.url)), "serve", "--stdio",
     "--panel=browser", "--browser-launch=host", "--native-binary", binary];

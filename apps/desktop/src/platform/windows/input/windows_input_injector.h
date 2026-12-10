@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Opt in only on the remote input worker. UI/hook callers keep using the
 // fallback worker. Desktop attachment is still checked for each injection.
@@ -34,6 +34,6 @@ UINT SendInputOnUserDesktop(const INPUT& input);
 // this function returns, including while the worker is using it.
 UINT SendInputOnUserDesktop(INPUT* inputs, UINT count);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

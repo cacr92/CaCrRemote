@@ -27,7 +27,7 @@
 #include "privacy/privacy_screen_mode.h"
 #include "slint_backend_preference.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class ConfigCenter {
  public:
@@ -227,7 +227,7 @@ class ConfigCenter {
   mutable std::mutex proxy_mutex_;
   ProxySettings proxy_;
   std::string signal_server_host_ = "";
-  std::string signal_server_host_default_ = "api.crossdesk.cn";
+  std::string signal_server_host_default_ = "127.0.0.1";
   int signal_server_port_ = 0;
   int server_port_default_ = 9099;
   bool enable_self_hosted_ = false;
@@ -257,5 +257,5 @@ class ConfigCenter {
   std::string last_presented_release_;
   std::string file_transfer_save_path_ = "";
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

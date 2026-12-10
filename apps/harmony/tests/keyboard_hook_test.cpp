@@ -4,8 +4,8 @@
 #include <cassert>
 #include <memory>
 
-using namespace crossdesk;
-using namespace crossdesk::harmony::desktop;
+using namespace cacrremote;
+using namespace cacrremote::harmony::desktop;
 std::vector<KeyboardInput> delivered;
 void Sink(int key, bool down, uint32_t scan, bool extended, void* context) {
   assert(context == &delivered); delivered.push_back({key, down, scan, extended});

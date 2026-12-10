@@ -15,7 +15,7 @@
 
 #include "input_outcome.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // One physical button cannot belong to two controllers at once. A second
 // controller's down/up must not steal or release an existing drag.
@@ -73,6 +73,6 @@ class RemoteMouseButtons {
   std::array<std::string, 3> owners_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

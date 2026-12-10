@@ -1,6 +1,6 @@
 #include "platform/common/gui/cuda_driver.h"
 
-#if CROSSDESK_HAS_CUDA_DRIVER
+#if CACRREMOTE_HAS_CUDA_DRIVER
 #if defined(_WIN32)
 #include <windows.h>
 #else
@@ -11,7 +11,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 const CudaDriver* CudaDriver::Get() {
   static const CudaDriver driver;
@@ -78,5 +78,5 @@ bool CudaDriver::Check(CUresult result, const char* operation) const {
   return false;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

@@ -9,7 +9,7 @@
 
 #include "speaker_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class SpeakerCapturerFactory {
  public:
@@ -18,5 +18,5 @@ class SpeakerCapturerFactory {
  public:
   SpeakerCapturer* Create();
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

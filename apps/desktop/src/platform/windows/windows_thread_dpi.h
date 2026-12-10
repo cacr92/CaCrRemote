@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Keep newer DPI entry points out of the import table: privacy capability
 // checks must still be able to report unsupported on pre-2004 Windows.
@@ -48,6 +48,6 @@ inline UINT PrivacyWindowDpi(HWND hwnd) {
   return get_dpi ? get_dpi(hwnd) : 96;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // _WINDOWS_THREAD_DPI_H_

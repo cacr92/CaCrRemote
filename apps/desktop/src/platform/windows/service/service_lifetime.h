@@ -5,7 +5,7 @@
 #include <string>
 #include <thread>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // The service's main thread owns a Global mutex for its entire lifetime.
 // Unlike a process handle or a job created in Session 0, this can be waited
@@ -46,4 +46,4 @@ class ServiceLifetimeWatcher {
   HANDLE cancel_ = nullptr;
   std::thread thread_;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote

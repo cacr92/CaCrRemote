@@ -6,8 +6,8 @@ function main(plat, portable)
     config.load()
     config.set("plat", plat or "windows", {force = true})
     config.set("arch", plat == "macosx" and "arm64" or "x64", {force = true})
-    config.set("CROSSDESK_PORTABLE", portable == "true", {force = true})
-    config.set("CROSSDESK_VERSION", "v1.5.3-2-20260913", {force = true})
+    config.set("CACRREMOTE_PORTABLE", portable == "true", {force = true})
+    config.set("CACRREMOTE_VERSION", "v1.5.3-2-20260913", {force = true})
     local targets = project.targets()
     local function flatten(values)
         local result = {}
@@ -30,14 +30,14 @@ function main(plat, portable)
             flatten(target:get_from("defines", "dep::*", {interface = true})))
     end
 
-    for _, name in ipairs({"minirtc", "media", "common", "crossdesk_wire", "rd_log"}) do
+    for _, name in ipairs({"minirtc", "media", "common", "cacrremote_wire", "rd_log"}) do
         for _, define in ipairs(effective_defines(targets[name])) do
-            assert(not define:startswith("CROSSDESK_VERSION"), name .. " inherits version macros")
-            assert(not define:startswith("CROSSDESK_PORTABLE"), name .. " inherits portable macros")
+            assert(not define:startswith("CACRREMOTE_VERSION"), name .. " inherits version macros")
+            assert(not define:startswith("CACRREMOTE_PORTABLE"), name .. " inherits portable macros")
         end
     end
-    for _, name in ipairs({"gui", "crossdesk", "path_manager"}) do
-        assert(contains(effective_defines(targets[name]), "CROSSDESK_PORTABLE=1") ==
+    for _, name in ipairs({"gui", "cacrremote", "path_manager"}) do
+        assert(contains(effective_defines(targets[name]), "CACRREMOTE_PORTABLE=1") ==
             (portable == "true"), name .. " has inconsistent portable layout/configuration")
     end
 
@@ -52,7 +52,7 @@ function main(plat, portable)
         assert(not seen[normalized], "duplicate GUI source: " .. file)
         seen[normalized] = true
         local defines = (gui:fileconfig(file) or {}).defines
-        assert(contains(defines, 'CROSSDESK_VERSION="v1.5.3-2-20260913"') ==
+        assert(contains(defines, 'CACRREMOTE_VERSION="v1.5.3-2-20260913"') ==
             (version_files[normalized] == true), "unexpected version scope: " .. file)
     end
     for file in pairs(version_files) do
@@ -61,22 +61,22 @@ function main(plat, portable)
 
     if plat == "windows" then
         for _, name in ipairs({"autostart", "windows_autostart_test"}) do
-            assert(contains(effective_defines(targets[name]), "CROSSDESK_PORTABLE=1") ==
+            assert(contains(effective_defines(targets[name]), "CACRREMOTE_PORTABLE=1") ==
                 (portable == "true"), name .. " has inconsistent autostart privilege policy")
         end
         local resources = {
-            crossdesk = portable == "true" and "crossdesk_portable" or "crossdesk",
-            crossdesk_service = "crossdesk_service",
-            crossdesk_session_helper = "crossdesk_session_helper",
-            crossdesk_privacy_window = "crossdesk_privacy_window",
+            cacrremote = portable == "true" and "cacrremote_portable" or "cacrremote",
+            cacrremote_service = "cacrremote_service",
+            cacrremote_session_helper = "cacrremote_session_helper",
+            cacrremote_privacy_window = "cacrremote_privacy_window",
             wgc_plugin = "wgc_plugin"
         }
         for name, resource in pairs(resources) do
             local defines = targets[name]:fileconfig(path.translate(
                 "apps/desktop/resources/windows/" .. resource .. ".rc")).defines
-            assert(contains(defines, 'CROSSDESK_VERSION_STRING="v1.5.3-2-20260913"'),
+            assert(contains(defines, 'CACRREMOTE_VERSION_STRING="v1.5.3-2-20260913"'),
                 name .. " resource has an incorrect version string")
-            assert(contains(defines, "CROSSDESK_VERSION_NUMERIC=1,5,3,0"),
+            assert(contains(defines, "CACRREMOTE_VERSION_NUMERIC=1,5,3,0"),
                 name .. " resource has an incorrect numeric version")
         end
     end

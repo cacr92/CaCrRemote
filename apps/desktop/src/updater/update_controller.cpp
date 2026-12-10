@@ -5,7 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
-namespace crossdesk::updater {
+namespace cacrremote::updater {
 Controller::Controller(fs::path cache) : cache_(std::move(cache)) {
   // A previous result survives a restart. Incomplete jobs are never replayed.
   try {
@@ -143,4 +143,4 @@ void Controller::Cancel() {
     try { WriteText(job_ / "cancel", "cancel\n"); } catch (const std::exception&) {}
   }
 }
-}  // namespace crossdesk::updater
+}  // namespace cacrremote::updater

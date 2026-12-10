@@ -14,7 +14,7 @@
 
 #include <preview_subscription.h>
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 // Both settings messages use the same reliable control stream. Either can
 // update the encoder target; only a preview subscription changes the send gate.
@@ -74,6 +74,6 @@ class ConfirmedVideoFrameRate {
   std::optional<int> preview_limit_;
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

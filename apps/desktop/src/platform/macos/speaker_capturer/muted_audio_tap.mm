@@ -10,7 +10,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 bool Succeeded(OSStatus status, const char* operation) {
   if (status == noErr) return true;
@@ -32,7 +32,7 @@ bool MutedAudioTap::Start(SpeakerCapturer::speaker_data_cb callback) {
             &pid, &size, &process), "resolve process") || process == kAudioObjectUnknown) return false;
 
     CATapDescription* desc = [[CATapDescription alloc] initMonoGlobalTapButExcludeProcesses:@[@(process)]];
-    desc.name = @"CrossDesk remote audio";
+    desc.name = @"CaCrRemote remote audio";
     desc.privateTap = YES;
     desc.muteBehavior = CATapMutedWhenTapped;
     if (!Succeeded(AudioHardwareCreateProcessTap(desc, &tap_), "create tap")) return false;
@@ -120,4 +120,4 @@ void MutedAudioTap::Stop() {
     if (tap_) AudioHardwareDestroyProcessTap(std::exchange(tap_, kAudioObjectUnknown));
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

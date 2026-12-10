@@ -1,4 +1,4 @@
-import bridge from 'libcrossdesk.so';
+import bridge from 'libcacrremote.so';
 import { util } from '@kit.ArkTS';
 import { MobileController } from './MobileController';
 import { tr } from './Localization';

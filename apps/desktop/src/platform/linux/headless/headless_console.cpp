@@ -16,7 +16,7 @@
 #include "localization.h"
 #include "spdlog/sinks/rotating_file_sink.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 bool ValidPassword(const std::string& password) {
   if (password.size() != 6) return false;
@@ -78,7 +78,7 @@ bool HeadlessConsole::Enable(const std::filesystem::path& log_directory,
   error_ = err;
   interactive_ = isatty(STDIN_FILENO) && isatty(output_);
   // Initialize after redirecting output so even the logger's first message
-  // stays in crossdesk.log.
+  // stays in cacrremote.log.
   try {
     InitLogger(log_directory.string());
     for (const auto& sink : get_logger()->sinks()) {
@@ -355,4 +355,4 @@ void HeadlessConsole::Poll(
     }
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-# The shared CrossDeskMobile scheme archives Release for physical iOS devices.
+# The shared CaCrRemoteMobile scheme archives Release for physical iOS devices.
 # Leave other actions to their existing Xcode build phase and SDK selection.
 if [[ "${CI_XCODEBUILD_ACTION:-}" != "archive" || "${CI_PRODUCT_PLATFORM:-}" != "iOS" ]]; then
     echo "Skipping native prebuild for ${CI_XCODEBUILD_ACTION:-unknown} (${CI_PRODUCT_PLATFORM:-unknown})"
@@ -80,6 +80,6 @@ MONITOR_PID=$!
 
 echo "Prebuilding iOS native dependencies for Release / iphoneos / arm64"
 CONFIGURATION=Release PLATFORM_NAME=iphoneos CURRENT_ARCH=arm64 \
-    CROSSDESK_NATIVE_VERBOSE=1 \
+    CACRREMOTE_NATIVE_VERBOSE=1 \
     "${IOS_DIR}/scripts/build_minirtc_ios.sh" 2>&1 | tee "${LOG_DIR}/ios-native-build.log"
 echo "iOS native prebuild finished; Archive will reuse the native build products"

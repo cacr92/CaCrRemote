@@ -6,7 +6,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using nlohmann::json;
 using Element = std::shared_ptr<const __AXUIElement>;
@@ -165,4 +165,4 @@ nlohmann::json DesktopOpenUrl(const std::string& value) {
     return {{"accepted", true}};
   }
 }
-} // namespace crossdesk
+} // namespace cacrremote

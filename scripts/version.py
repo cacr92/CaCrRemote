@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect and update CrossDesk component versions without building or publishing."""
+"""Inspect and update CaCrRemote component versions without building or publishing."""
 
 import argparse
 import difflib
@@ -110,12 +110,12 @@ def fields(snapshot, component):
             result["native_version"] = [Field("apps/mcp/src/native.ts", r'^export const NATIVE_VERSION = "(?P<value>[^"\n]+)";')]
         return result
     if component == "desktop":
-        return {"version": [Field("apps/desktop/xmake/options.lua", r'option\("CROSSDESK_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')]}
+        return {"version": [Field("apps/desktop/xmake/options.lua", r'option\("CACRREMOTE_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')]}
     if component == "android":
         return {key: [Field("apps/android/gradle.properties", rf'^{prop}=(?P<value>[^\r\n]+)\r?$')]
-                for key, prop in (("version", "crossdeskVersionName"), ("build", "crossdeskVersionCode"))}
+                for key, prop in (("version", "cacrremoteVersionName"), ("build", "cacrremoteVersionCode"))}
     if component == "ios":
-        return {key: [Field("apps/ios/CrossDeskMobile.xcodeproj/project.pbxproj",
+        return {key: [Field("apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj",
                             rf'^\s*{prop} = (?P<value>[^;\r\n]+);', multiple=True)]
                 for key, prop in (("version", "MARKETING_VERSION"), ("build", "CURRENT_PROJECT_VERSION"))}
     if component == "harmony":

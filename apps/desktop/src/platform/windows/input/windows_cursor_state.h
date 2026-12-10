@@ -15,7 +15,7 @@
 
 #include "windows_cursor_shape.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Used by both ordinary and secure-desktop capture. Confirmed device absence
 // permits a controller-side locator even when no cursor handle is available.
@@ -84,6 +84,6 @@ class WindowsCursorState {
   std::chrono::steady_clock::time_point next_device_check_{};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

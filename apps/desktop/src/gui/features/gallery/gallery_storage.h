@@ -10,9 +10,9 @@
 #include <filesystem>
 #include <string>
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 bool WriteAtomically(const std::filesystem::path &path,
                      const std::string &text);
-}  // namespace crossdesk::gallery
+}  // namespace cacrremote::gallery
 
 #endif

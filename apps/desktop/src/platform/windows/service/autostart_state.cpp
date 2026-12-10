@@ -7,11 +7,11 @@
 #include "shared_identity.h"
 #include "unattended_config.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 std::wstring ServiceExecutable() {
-  return platform::SiblingExecutablePath(L"crossdesk_service.exe").wstring();
+  return platform::SiblingExecutablePath(L"cacrremote_service.exe").wstring();
 }
 
 bool SharedHostArmed() {
@@ -24,7 +24,7 @@ bool SharedHostArmed() {
 bool IsServiceAutostartEnabled() {
   DWORD start_type = SERVICE_DEMAND_START;
   return SharedHostArmed() &&
-         QueryCrossDeskServiceRegistration(ServiceExecutable(), nullptr, &start_type) ==
+         QueryCaCrRemoteServiceRegistration(ServiceExecutable(), nullptr, &start_type) ==
              ServiceRegistrationState::current &&
          start_type == SERVICE_AUTO_START;
 }
@@ -35,19 +35,19 @@ bool ServiceAutostartMatches(bool enabled) {
     bool unattended = false;
     if (!QueryUnattendedEnabled(unattended) || unattended) return false;
     const auto registration =
-        QueryCrossDeskServiceRegistration(ServiceExecutable(), nullptr, &start_type);
+        QueryCaCrRemoteServiceRegistration(ServiceExecutable(), nullptr, &start_type);
     if (registration == ServiceRegistrationState::query_failed) return false;
     if (registration != ServiceRegistrationState::not_installed &&
         start_type != SERVICE_DEMAND_START && start_type != SERVICE_DISABLED)
       return false;
     // The flag can already be off after a partially failed disable. Only skip
     // the retry after checking the same registrations that cleanup removes.
-    return platform::IsInstalledAutostartAbsent("CrossDesk");
+    return platform::IsInstalledAutostartAbsent("CaCrRemote");
   }
   return SharedHostArmed() &&
-         QueryCrossDeskServiceRegistration(ServiceExecutable(), nullptr, &start_type) ==
+         QueryCaCrRemoteServiceRegistration(ServiceExecutable(), nullptr, &start_type) ==
              ServiceRegistrationState::current &&
-         start_type == SERVICE_AUTO_START && platform::IsAutostartEnabled("CrossDesk");
+         start_type == SERVICE_AUTO_START && platform::IsAutostartEnabled("CaCrRemote");
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

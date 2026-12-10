@@ -10,9 +10,9 @@
 #include <stdexcept>
 #include <terminal_renderer.h>
 
-using namespace crossdesk;
-using namespace crossdesk::terminal;
-using namespace crossdesk::cli;
+using namespace cacrremote;
+using namespace cacrremote::terminal;
+using namespace cacrremote::cli;
 using nlohmann::json;
 using Clock = std::chrono::steady_clock;
 namespace {
@@ -33,7 +33,7 @@ std::string DiagnosticDirectory() {
     state = home / ".local" / "state";
   }
 #endif
-  const auto path = (state / "crossdesk-cli" / "diagnostics").u8string();
+  const auto path = (state / "cacrremote-cli" / "diagnostics").u8string();
   return {path.begin(), path.end()};
 }
 struct Descriptor {
@@ -1045,15 +1045,15 @@ int Bridge(int fd, SessionOptions options, int password_fd) {
   s.Disconnect();
   return interrupted ? 130 : 0;
 }
-const char *help = R"(crossdesk-cli <9-digit-device-id> [--renderer auto|ansi|kitty|sixel] [--fps 1..30]
+const char *help = R"(cacrremote-cli <9-digit-device-id> [--renderer auto|ansi|kitty|sixel] [--fps 1..30]
                [--display 0..63] [--control] [--proxy URL] [--server host] [--port 9099]
                [--quality low|balanced|high|ultra] [--ansi-detail quadrant|half] [--zoom 1..32|native]
                [--cell-aspect auto|0.2..2]
-crossdesk-cli view <9-digit-device-id> [options] (compatibility alias)
-crossdesk-cli doctor [--json]
-crossdesk-cli diagnostics [--server host] [--port 9099] [--last-failure]
-crossdesk-cli bridge --stdio [--password-fd 3] [--server host] [--port 9099]
-crossdesk-cli agent --stdio [--password-fd 3] [--video-ws] [--server host] [--port 9099]
+cacrremote-cli view <9-digit-device-id> [options] (compatibility alias)
+cacrremote-cli doctor [--json]
+cacrremote-cli diagnostics [--server host] [--port 9099] [--last-failure]
+cacrremote-cli bridge --stdio [--password-fd 3] [--server host] [--port 9099]
+cacrremote-cli agent --stdio [--password-fd 3] [--video-ws] [--server host] [--port 9099]
 
 Connect by device ID: read-only and silent by default; hidden password prompt on the local terminal.
 Read-only: c enables control; q or Ctrl+C quits; ? shows local commands.
@@ -1073,7 +1073,7 @@ Auto rendering prefers Kitty, then Sixel, then ANSI. Explicit pixel renderers re
 Explicit --fps keeps a fixed preview request. Kitty transport fallback keeps the local target unchanged.
 Preview requests above 15 use the negotiated interactive 30 FPS stream; lower requests use 1/8/15 FPS.
 bridge: private NDJSON v1, default 8 FPS, credentials on a separate inherited descriptor.
-agent: crossdesk-automation/1, structured actions and PNG screenshots; no terminal required.
+agent: cacrremote-automation/1, structured actions and PNG screenshots; no terminal required.
 No IP direct connection, audio playback, clipboard or file transfer support.
 )";
 } // namespace
@@ -1110,7 +1110,7 @@ int main(int argc, char **argv) {
                 {"audio_playback", false},
                 {"bridge_version", 1},
                 {"automation_terminal_protocol", "ansi/1"},
-                {"automation_protocol", "crossdesk-automation/1"},
+                {"automation_protocol", "cacrremote-automation/1"},
                 {"automation_unlock_protocol", "password/1"},
                 {"automation_video", "h264-annexb/1"},
                 {"automation_video_transport", "loopback-websocket/1"},
@@ -1128,9 +1128,9 @@ int main(int argc, char **argv) {
       i = 1;
     }
     SessionOptions options;
-    options.network_proxy = Env("CROSSDESK_NETWORK_PROXY");
-    options.proxy_username = Env("CROSSDESK_PROXY_USERNAME");
-    options.proxy_password = Env("CROSSDESK_PROXY_PASSWORD");
+    options.network_proxy = Env("CACRREMOTE_NETWORK_PROXY");
+    options.proxy_username = Env("CACRREMOTE_PROXY_USERNAME");
+    options.proxy_password = Env("CACRREMOTE_PROXY_PASSWORD");
     options.diagnostic_directory = DiagnosticDirectory();
     bool last_failure = false;
     std::string renderer = "auto", device;
@@ -1183,7 +1183,7 @@ int main(int argc, char **argv) {
             char original[MiniRtcSignalingProxyCapacity]{};
             if (MiniRtcNormalizeNetworkProxy(options.network_proxy.data(), options.network_proxy.size(), original, sizeof(original)) != 0 ||
                 std::string_view(original) != normalized)
-              throw std::invalid_argument("proxy credentials are scoped to CROSSDESK_NETWORK_PROXY");
+              throw std::invalid_argument("proxy credentials are scoped to CACRREMOTE_NETWORK_PROXY");
           }
           options.network_proxy = normalized;
         } else if (a == "--server")
@@ -1264,7 +1264,7 @@ int main(int argc, char **argv) {
                                      : Bridge(output.value, options, secret_fd);
     } catch (const std::exception &e) {
       if (command == "view") {
-        std::string msg = "crossdesk-cli: " + SafeText(e.what()) + "\r\n";
+        std::string msg = "cacrremote-cli: " + SafeText(e.what()) + "\r\n";
         if (std::string(e.what()) == "connection_lost")
           msg += "The remote connection was lost after connecting.\r\n";
         msg += "Diagnostics: " + SafeText(options.log_directory) + "\r\n";
@@ -1273,7 +1273,7 @@ int main(int argc, char **argv) {
       throw;
     }
   } catch (const std::exception &e) {
-    std::cerr << "crossdesk-cli: " << SafeText(e.what()) << "\n";
+    std::cerr << "cacrremote-cli: " << SafeText(e.what()) << "\n";
     return 1;
   }
 }

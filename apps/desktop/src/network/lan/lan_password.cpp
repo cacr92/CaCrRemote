@@ -11,7 +11,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace crossdesk::lan {
+namespace cacrremote::lan {
 namespace {
 // An application format, with a hex salt in password_salt and hex digest here.
 // Only known work factors are accepted, bounding CPU/memory for corrupt data.
@@ -119,4 +119,4 @@ bool Verify(const DevicePasswordRecord& record, const std::string& password) {
 }
 }  // namespace DevicePassword
 
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan

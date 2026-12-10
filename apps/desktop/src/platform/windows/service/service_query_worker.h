@@ -16,7 +16,7 @@
 #include <thread>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct ServiceQueryResult {
   std::string command;
@@ -109,5 +109,5 @@ class ServiceQueryWorker {
   std::thread thread_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif  // _SERVICE_QUERY_WORKER_H_

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Metadata for an online X11 user session, already filtered to our uid.
 struct DesktopLoginSession {
@@ -80,6 +80,6 @@ inline std::optional<size_t> SelectDesktopSession(
   return selected;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

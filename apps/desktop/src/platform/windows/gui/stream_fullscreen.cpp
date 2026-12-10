@@ -1,6 +1,6 @@
 #include "stream_fullscreen.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 bool WindowsStreamFullscreen::Update(HWND window, bool fullscreen) {
   if (window != clipped_window_) clipped_window_ = nullptr;
@@ -45,4 +45,4 @@ bool WindowsStreamFullscreen::Update(HWND window, bool fullscreen) {
   return clipped_window_ != nullptr;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

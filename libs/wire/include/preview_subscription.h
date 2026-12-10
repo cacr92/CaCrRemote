@@ -12,7 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 // Versioned independently from the interactive video settings.
 struct PreviewSubscription {
   uint32_t request_id = 0;
@@ -126,6 +126,6 @@ struct PreviewSubscription {
     }
   }
 };
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

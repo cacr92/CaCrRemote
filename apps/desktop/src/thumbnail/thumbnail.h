@@ -18,7 +18,7 @@
 
 #include "remote_action.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class Thumbnail {
  public:
@@ -155,5 +155,5 @@ class Thumbnail {
   unsigned char aes128_key_[16];
   unsigned char aes128_iv_[16];
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

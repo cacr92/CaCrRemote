@@ -90,9 +90,9 @@ int main() {
   ok &= ExpectContains("service_host.cpp", service_host,
                        "BuildSecureInputHelperMouseCommand");
   ok &= ExpectContains("targets.lua", targets,
-                       "target(\"crossdesk_session_helper\")");
+                       "target(\"cacrremote_session_helper\")");
   ok &= ExpectContains("targets.lua", targets,
-                       "add_files(crossdesk_windows_resource,");
+                       "add_files(cacrremote_windows_resource,");
   ok &= ExpectContains("session_helper_main.cpp", session_helper,
                        "EnablePerMonitorDpiAwareness");
   ok &= ExpectContains("session_helper_main.cpp", session_helper,

@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 // The platform must durably save the seed in its secure store before using it.
 // Existing invalid/unavailable identities must never be replaced automatically.
 class DeviceTrustIdentity {
@@ -32,6 +32,6 @@ class DeviceTrustIdentity {
   class Impl;
   std::unique_ptr<Impl> impl_;
 };
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

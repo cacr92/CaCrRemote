@@ -8,7 +8,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::string GetMac() {
   IP_ADAPTER_INFO adapters[16] = {};
@@ -62,4 +62,4 @@ std::string GetHostName() {
 
 bool IsWaylandSession() { return false; }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

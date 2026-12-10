@@ -40,7 +40,7 @@
 struct tagMSG;
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 class GuiRuntime;
 class DeviceControllerFactory;
@@ -252,6 +252,6 @@ private:
   bool invalid_video_stream_id_logged_ = false;
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

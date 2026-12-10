@@ -30,8 +30,8 @@ runs:
       uses: xmake-io/github-action-setup-xmake@v1
       with:
         xmake-version: ${{ inputs.minimum-version }}
-        actions-cache-folder: ${{ runner.temp }}/crossdesk-xmake-toolchain
-        actions-cache-key: crossdesk-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-environment.outputs.image }}-${{ inputs.cache-key }}
+        actions-cache-folder: ${{ runner.temp }}/cacrremote-xmake-toolchain
+        actions-cache-key: cacrremote-toolchain-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-environment.outputs.image }}-${{ inputs.cache-key }}
 
     - name: Verify Xmake meets the minimum version
       shell: bash

@@ -3,7 +3,7 @@
 #include "localization.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace { HarmonyTray* current = nullptr; }
 HarmonyTray::HarmonyTray(std::function<void()> show, std::function<void()> hide,
                          std::function<void()> settings, std::function<void()> exit,

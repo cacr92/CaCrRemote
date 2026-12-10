@@ -9,7 +9,7 @@
 
 #include <nlohmann/json.hpp>
 #include <string>
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 using Json = nlohmann::json;
 void Emit(Json command);
 // Calls a platform service on the ArkTS thread. The Slint thread can wait while

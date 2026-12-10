@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
 std::filesystem::path GetKnownFolder(REFKNOWNFOLDERID id) {
@@ -37,7 +37,7 @@ std::filesystem::path GetConfigPath(const std::string& app_name) {
 }
 
 std::filesystem::path GetCachePath(const std::string& app_name) {
-#ifdef CROSSDESK_DEBUG
+#ifdef CACRREMOTE_DEBUG
   return "cache";
 #else
   return GetKnownFolder(FOLDERID_LocalAppData) / app_name / "cache";
@@ -48,4 +48,4 @@ std::filesystem::path GetLogPath(const std::string& app_name) {
   return GetKnownFolder(FOLDERID_LocalAppData) / app_name / "logs";
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

@@ -7,4 +7,4 @@ spec=importlib.util.spec_from_file_location('harmony_build',APP/'scripts/build.p
 build=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
 _, _, xmake, env=build.environment()
-build.run([xmake,'-P',APP/'native','-y','crossdesk_harmony_mobile_fixture'],cwd=APP/'native',env=env)
+build.run([xmake,'-P',APP/'native','-y','cacrremote_harmony_mobile_fixture'],cwd=APP/'native',env=env)

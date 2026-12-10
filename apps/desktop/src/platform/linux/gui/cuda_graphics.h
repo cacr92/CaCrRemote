@@ -7,7 +7,7 @@
 #ifndef _CUDA_GRAPHICS_H_
 #define _CUDA_GRAPHICS_H_
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Call before SDL or Slint initializes EGL/GLX. Select NVIDIA on hybrid
 // systems with a PRIME offload GPU screen so GL can share NVDEC buffers.
@@ -15,6 +15,6 @@ namespace crossdesk {
 // display server does not advertise offload support.
 void ConfigureLinuxCudaGraphics();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

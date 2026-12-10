@@ -1,22 +1,22 @@
 #include "screen_capturer_drm.h"
 
-#if defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM && \
+#if defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM && \
     defined(__has_include) && __has_include(<xf86drm.h>) && \
     __has_include(<xf86drmMode.h>)
-#define CROSSDESK_DRM_BUILD_ENABLED 1
+#define CACRREMOTE_DRM_BUILD_ENABLED 1
 #include <xf86drm.h>
 #include <xf86drmMode.h>
-#elif defined(CROSSDESK_HAS_DRM) && CROSSDESK_HAS_DRM && \
+#elif defined(CACRREMOTE_HAS_DRM) && CACRREMOTE_HAS_DRM && \
     defined(__has_include) && __has_include(<libdrm/xf86drm.h>) && \
     __has_include(<libdrm/xf86drmMode.h>)
-#define CROSSDESK_DRM_BUILD_ENABLED 1
+#define CACRREMOTE_DRM_BUILD_ENABLED 1
 #include <libdrm/xf86drm.h>
 #include <libdrm/xf86drmMode.h>
 #else
-#define CROSSDESK_DRM_BUILD_ENABLED 0
+#define CACRREMOTE_DRM_BUILD_ENABLED 0
 #endif
 
-#if CROSSDESK_DRM_BUILD_ENABLED
+#if CACRREMOTE_DRM_BUILD_ENABLED
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -30,7 +30,7 @@
 #include "libyuv.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
@@ -490,13 +490,13 @@ void ScreenCapturerDrm::UnmapFramebuffer(uint8_t* mapped_ptr, size_t mapped_size
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #else
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 ScreenCapturerDrm::ScreenCapturerDrm() {}
 
@@ -569,6 +569,6 @@ void ScreenCapturerDrm::UnmapFramebuffer([[maybe_unused]] uint8_t* mapped_ptr,
                                          [[maybe_unused]] size_t mapped_size,
                                          [[maybe_unused]] int prime_fd) const {}
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

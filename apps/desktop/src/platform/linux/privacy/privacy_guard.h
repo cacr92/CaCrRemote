@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr char kLinuxPrivacyGuardArgument[] = "--linux-privacy-guard";
 inline constexpr int kLinuxPrivacyGuardSocket = 3;
@@ -39,6 +39,6 @@ struct LinuxPrivacyReply {
 
 int RunLinuxPrivacyGuard();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

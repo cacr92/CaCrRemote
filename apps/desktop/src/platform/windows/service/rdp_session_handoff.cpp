@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 struct Handle {
   HANDLE value = nullptr;
@@ -47,7 +47,7 @@ bool IsInstalledClient(HANDLE process) {
   DWORD capacity = ARRAYSIZE(client_path);
   if (!length || length >= ARRAYSIZE(service_path) ||
       !QueryFullProcessImageNameW(process, 0, client_path, &capacity)) return false;
-  const auto expected = std::filesystem::path(service_path).parent_path() / L"crossdesk.exe";
+  const auto expected = std::filesystem::path(service_path).parent_path() / L"cacrremote.exe";
   return _wcsicmp(expected.c_str(), client_path) == 0;
 }
 
@@ -145,4 +145,4 @@ RdpHandoffResult HandoffDisconnectedRdpSession(HANDLE pipe, DWORD client_session
     return {"rdp_handoff_connect_failed", GetLastError()};
   return {};
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

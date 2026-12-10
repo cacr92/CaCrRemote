@@ -12,7 +12,7 @@
 #include <map>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 enum class PointerPresence { unknown, present, absent };
@@ -289,4 +289,4 @@ bool LinuxPointerPresence::NoPointingDevice(void* x11_display, bool wayland) {
   return impl_->confirmed;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

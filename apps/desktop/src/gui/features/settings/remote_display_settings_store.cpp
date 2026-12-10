@@ -7,7 +7,7 @@
 
 #include "common/private_file.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr std::uintmax_t kMaxStoreBytes = 8 * 1024 * 1024;
 }
@@ -120,4 +120,4 @@ bool RemoteDisplaySettingsStore::Save(const Resolutions &resolutions,
   }
 }
 
-} // namespace crossdesk
+} // namespace cacrremote

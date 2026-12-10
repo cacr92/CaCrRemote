@@ -16,7 +16,7 @@
 #include "display_info.h"
 #include "../windows_thread_dpi.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // A fullscreen clip can still be a menu. Only a hidden pointer confined to
 // one physical pixel (including Unity's zero-size clip) requests displacement.
@@ -56,6 +56,6 @@ struct LockedMouseMotion {
   }
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

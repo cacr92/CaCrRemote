@@ -18,7 +18,7 @@
 #include "platform.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 PlatformMouseController::PlatformMouseController() {}
 
@@ -188,7 +188,7 @@ void PlatformMouseController::OpenX11Touchscreen() {
     return;
   }
   uinput_setup setup{};
-  touch_device_name_ = "CrossDesk touchscreen " + std::to_string(getpid());
+  touch_device_name_ = "CaCrRemote touchscreen " + std::to_string(getpid());
   std::strncpy(setup.name, touch_device_name_.c_str(), UINPUT_MAX_NAME_SIZE - 1);
   setup.id.bustype = BUS_VIRTUAL;
   auto axis = [fd](unsigned short code, int maximum) {
@@ -318,4 +318,4 @@ void PlatformMouseController::SimulateMouseWheel(int direction_button, int count
   XFlush(display_);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

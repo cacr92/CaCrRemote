@@ -4,8 +4,8 @@
  * Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.
  */
 
-#ifndef CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_
-#define CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_
+#ifndef CACRREMOTE_VIRTUAL_DISPLAY_PROVISIONER_H_
+#define CACRREMOTE_VIRTUAL_DISPLAY_PROVISIONER_H_
 
 #include <Windows.h>
 
@@ -14,7 +14,7 @@
 
 #include "usbmmidd_virtual_display.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Session-scoped usbmmidd virtual display for a host without any monitor.
 // SYSTEM/elevated hosts provision directly with their existing token. Other
@@ -63,6 +63,6 @@ class VirtualDisplayProvisioner {
   UsbmmiddPrivacyPlug privacy_plug_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-#endif  // CROSSDESK_VIRTUAL_DISPLAY_PROVISIONER_H_
+#endif  // CACRREMOTE_VIRTUAL_DISPLAY_PROVISIONER_H_

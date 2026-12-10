@@ -14,7 +14,7 @@
 #include <windows.h>
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using nlohmann::json;
 bool Integer(const json& object, const char* key, int64_t low, int64_t high) {
@@ -540,4 +540,4 @@ bool AnnouncementInbox::SaveLocalState(const Revisions& reads,
   if (!saved) std::filesystem::remove(temporary, ec);
   return saved;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

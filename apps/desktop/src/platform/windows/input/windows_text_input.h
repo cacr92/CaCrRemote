@@ -15,7 +15,7 @@
 #include "remote_action.h"
 #include "windows_input_marker.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool BuildWindowsTextInputs(const std::string& text,
                                    std::vector<INPUT>& inputs) {
@@ -66,6 +66,6 @@ UINT SendWindowsTextInputs(std::vector<INPUT>& inputs, Sender send) {
   return sent;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

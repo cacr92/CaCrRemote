@@ -1,6 +1,6 @@
 #include "keyboard_capturer.h"
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 #include <wayland-client.h>
 
 #include <sys/mman.h>
@@ -9,7 +9,7 @@
 #include <cstring>
 #include <sstream>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 // virtual-keyboard-unstable-v1, version 1. Use the pre-1.20 client ABI for
@@ -85,7 +85,7 @@ struct PlatformKeyboardCapturer::WaylandTextKeyboard {
     auto map = "xkb_keymap { xkb_keycodes \"text\" {minimum=8;maximum=255;" + codes.str() +
         "}; xkb_types \"text\" {include \"complete\"}; xkb_compatibility \"text\" {};"
         "xkb_symbols \"text\" {" + symbols.str() + "}; };";
-    const int fd = memfd_create("crossdesk-keymap", MFD_CLOEXEC);
+    const int fd = memfd_create("cacrremote-keymap", MFD_CLOEXEC);
     if (fd < 0) return false;
     const size_t size = map.size() + 1;
     const bool written = write(fd, map.c_str(), size) == static_cast<ssize_t>(size);
@@ -136,5 +136,5 @@ int PlatformKeyboardCapturer::SendVirtualKeyboardText(
   return text_keyboard_->Send(symbols);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

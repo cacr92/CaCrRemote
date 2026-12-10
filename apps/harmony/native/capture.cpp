@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <cerrno>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 bool Capture::Start(int width, int height, uint64_t display, Frame frame, State state,
                     Audio audio, int fps, bool persistent_permission, bool show_cursor) {
   Stop(); frame_ = std::move(frame); state_ = std::move(state); audio_ = std::move(audio);

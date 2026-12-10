@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool LookupWindowsKeyMetadataFromVk(int key_code,
                                            uint32_t* scan_code_out,
@@ -84,6 +84,6 @@ inline bool LookupWindowsKeyMetadataFromVk(int key_code,
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

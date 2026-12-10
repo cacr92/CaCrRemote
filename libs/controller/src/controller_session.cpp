@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <stream_names.h>
 
-namespace crossdesk {
+namespace cacrremote {
 using nlohmann::json;
 ControllerSession::~ControllerSession() { Disconnect(); }
 void ControllerSession::Enqueue(Event e) noexcept {
@@ -253,7 +253,7 @@ void ControllerSession::Tick() {
       WriteControllerDiagnostic("Connection status: " + std::to_string(e.code) + " (session " + state_ + ")");
       if (e.code == MiniRtcConnectionConnected && !Connected()) {
         state_ = "connected";
-        auto hello = MakeHostInformation("CrossDesk CLI", {}, false);
+        auto hello = MakeHostInformation("CaCrRemote CLI", {}, false);
         Send(kControlStream, hello.to_json());
         FreeRemoteAction(hello);
         RemoteAction mute{};
@@ -611,4 +611,4 @@ json ControllerSession::Status() const {
             {"srtp", network_.srtp_active},
             {"traversal", int(traversal_)}}}};
 }
-} // namespace crossdesk
+} // namespace cacrremote

@@ -22,7 +22,7 @@
 #include <memory>
 #include <set>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 namespace {
 using json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
@@ -187,7 +187,7 @@ class MobileSession {
         s->connecting_ = false;
         s->connected_ = true;
         s->first_frame_retry_ = {};
-        auto info = MakeHostInformation("CrossDesk HarmonyOS Mobile", {}, true, s->version_, HostPlatform::HarmonyOS);
+        auto info = MakeHostInformation("CaCrRemote HarmonyOS Mobile", {}, true, s->version_, HostPlatform::HarmonyOS);
         info.i.supports_video_codec_status = true;
         info.i.supports_cursor_image = true;
         info.preferred_display_resolutions = s->preferred_display_resolutions_;
@@ -244,7 +244,7 @@ class MobileSession {
       } else if (name == kControlStream) {
         if (s->trust_) {
           if (auto proof = s->trust_->ChallengeResponse(bytes, s->login_.substr(0, s->login_.find('@')),
-                  "CrossDesk HarmonyOS Mobile")) {
+                  "CaCrRemote HarmonyOS Mobile")) {
             if (!proof->empty()) MiniRtcSendReliableDataFrame(s->controller_, proof->data(), proof->size(), kControlStream);
             return;
           }
@@ -528,7 +528,7 @@ class MobileSession {
         UpdateAudioPlayback();
       } else if (op=="videoSettings") {
         const int q=v.at("quality"),fps=v.at("frameRate"),pref=v.at("preference");
-        if(q<0||q>2||!crossdesk::IsVideoFrameRate(fps)||pref<0||pref>2)return;
+        if(q<0||q>2||!cacrremote::IsVideoFrameRate(fps)||pref<0||pref>2)return;
         auto bytes=mobile_controller::VideoSettingsMessage(q,fps,pref,v.at("request").get<uint32_t>());
         if(MiniRtcSendReliableDataFrame(controller_,bytes.data(),bytes.size(),kControlStream)!=0)
           Event({{"type","settingsFailed"},{"request",v.at("request")}},true);
@@ -715,7 +715,7 @@ std::string MobileDiagnosticReport(const std::string& request) {
 
 std::string MobileTrustInfo(const std::string& seed, const std::string& device_id) {
   mobile_controller::DeviceTrustIdentity trust(seed);
-  return json{{"pairing", trust.PairingInfo(device_id.substr(0, device_id.find('@')), "CrossDesk HarmonyOS Mobile")},
+  return json{{"pairing", trust.PairingInfo(device_id.substr(0, device_id.find('@')), "CaCrRemote HarmonyOS Mobile")},
               {"fingerprint", trust.Fingerprint()}}.dump();
 }
 }

@@ -13,49 +13,49 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossdesk_controller::file_browser::{Callbacks as BrowserCallbacks, FileBrowser};
-use crossdesk_controller::file_transfer_core::{
+use cacrremote_controller::file_browser::{Callbacks as BrowserCallbacks, FileBrowser};
+use cacrremote_controller::file_transfer_core::{
     Options as TransferOptions, SendFn, Session as TransferSession,
 };
-use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
-use crossdesk_core::clipboard_controller::ClipboardController;
-use crossdesk_core::config_center::{
+use cacrremote_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
+use cacrremote_core::clipboard_controller::ClipboardController;
+use cacrremote_core::config_center::{
     ConfigCenter, PrivacyScreenMode, ProxyMode, ProxySettings, VideoEncodeFormat,
 };
-use crossdesk_core::controller_trust::{Action, ControllerTrust};
-use crossdesk_core::device_presence::build_device_presence_request;
-use crossdesk_core::gui_state::{DevicePresenceCache, DisconnectLockPolicy};
-use crossdesk_core::host_session::{
+use cacrremote_core::controller_trust::{Action, ControllerTrust};
+use cacrremote_core::device_presence::build_device_presence_request;
+use cacrremote_core::gui_state::{DevicePresenceCache, DisconnectLockPolicy};
+use cacrremote_core::host_session::{
     DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
-use crossdesk_core::log_warn;
-use crossdesk_core::privacy::PrivacySessionPolicy;
-use crossdesk_core::recent_connections_store;
-use crossdesk_core::remote_input::{InputBackend, InputOutcome};
-use crossdesk_core::trusted_devices::TrustedDevices;
-use crossdesk_minirtc::{
+use cacrremote_core::log_warn;
+use cacrremote_core::privacy::PrivacySessionPolicy;
+use cacrremote_core::recent_connections_store;
+use cacrremote_core::remote_input::{InputBackend, InputOutcome};
+use cacrremote_core::trusted_devices::TrustedDevices;
+use cacrremote_minirtc::{
     ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
 };
-use crossdesk_platform::privacy_controller::{
+use cacrremote_platform::privacy_controller::{
     Factory as PrivacyFactory, PrivacyController, PrivacyScreenText,
 };
 #[cfg(target_os = "macos")]
-use crossdesk_platform::{
+use cacrremote_platform::{
     macos_capture::CaptureInterruption,
     macos_privacy::{create_mac_privacy_backend, MainThreadDispatcher},
     macos_privacy_capture::MacPrivacyCapture,
 };
-use crossdesk_wire::constants::{
+use cacrremote_wire::constants::{
     CLIPBOARD_FILES_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
     KEYBOARD_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
 };
-use crossdesk_wire::cursor::HostPlatform;
-use crossdesk_wire::display_stream_id::make_display_stream_id;
-use crossdesk_wire::remote_action::{
+use cacrremote_wire::cursor::HostPlatform;
+use cacrremote_wire::display_stream_id::make_display_stream_id;
+use cacrremote_wire::remote_action::{
     HostDisplay, HostInfo, Payload, PrivacyCommand, PrivacyCommandFlag, PrivacyState,
     PrivacyStatus, RemoteAction,
 };
-use crossdesk_wire::web_clipboard;
+use cacrremote_wire::web_clipboard;
 use serde::Serialize;
 use tauri::{Emitter, Manager};
 
@@ -565,7 +565,7 @@ fn host_peer_config(
         peer.turn_mode = TurnMode::Disabled;
     }
     if *mode != ProxyMode::Off && *mode != ProxyMode::Invalid && !url.is_empty() {
-        peer.proxy = Some(crossdesk_minirtc::PeerProxy {
+        peer.proxy = Some(cacrremote_minirtc::PeerProxy {
             url: url.clone(),
             username: username.clone(),
             credential: credential.clone(),
@@ -653,15 +653,15 @@ impl HostTransport for PeerSlot {
 
 #[cfg(target_os = "macos")]
 struct HostInput {
-    injector: crossdesk_platform::macos_input::MacInputInjector,
+    injector: cacrremote_platform::macos_input::MacInputInjector,
     display: i32,
 }
 
 #[cfg(target_os = "macos")]
 impl HostInput {
-    fn new(bounds: Vec<crossdesk_platform::macos_input::DisplayBounds>) -> Self {
+    fn new(bounds: Vec<cacrremote_platform::macos_input::DisplayBounds>) -> Self {
         Self {
-            injector: crossdesk_platform::macos_input::MacInputInjector::new(bounds),
+            injector: cacrremote_platform::macos_input::MacInputInjector::new(bounds),
             display: 0,
         }
     }
@@ -821,7 +821,7 @@ fn recent_connection_ids(directory: &Path) -> Vec<String> {
 /// The inbox scope is `[normalized server, port, device id]`, as the C++
 /// `AnnouncementInbox::Configure` builds it from the parsed server address.
 fn announcement_scope(server: &str, port: i32, user_id: &str) -> Option<(String, i32, String)> {
-    let address = crossdesk_minirtc::parse_signal_server_address(server)?;
+    let address = cacrremote_minirtc::parse_signal_server_address(server)?;
     let device_id = user_id.split('@').next().unwrap_or_default();
     if device_id.is_empty() {
         return None;
@@ -1392,7 +1392,7 @@ fn send_reliable(
 /// Locks the screen on platforms with a ported screen-lock backend.
 #[cfg(target_os = "macos")]
 fn request_screen_lock() {
-    let _ = crossdesk_platform::macos_screen_lock::lock_screen();
+    let _ = cacrremote_platform::macos_screen_lock::lock_screen();
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1640,7 +1640,7 @@ fn signal_name(status: SignalStatus) -> &'static str {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn host_name() -> String {
-    crossdesk_platform::macos_system_info::host_name()
+    cacrremote_platform::macos_system_info::host_name()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1669,7 +1669,7 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
         supports_video_settings: false,
         supports_high_frame_rate: false,
         supports_text_input: true,
-        supports_relative_mouse: crossdesk_wire::remote_action::host_supports_relative_mouse(),
+        supports_relative_mouse: cacrremote_wire::remote_action::host_supports_relative_mouse(),
         supports_deskhub_preview: true,
         supports_deskhub_resolution: true,
         // The host implements the chunked native clipboard channel and the v2
@@ -1700,12 +1700,12 @@ struct Bounds {
 
 #[cfg(target_os = "macos")]
 fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
-    let displays = crossdesk_platform::macos_sck::displays()?;
+    let displays = cacrremote_platform::macos_sck::displays()?;
     Ok(displays
         .into_iter()
         .enumerate()
         .map(|(index, display)| {
-            let bounds = crossdesk_platform::macos_input::display_bounds(display.id);
+            let bounds = cacrremote_platform::macos_input::display_bounds(display.id);
             DisplaySpec {
                 index,
                 id: display.id,
@@ -1730,12 +1730,12 @@ fn start_capture(
     queues: &Arc<Queues>,
     displays: &[DisplaySpec],
     fps: u32,
-) -> Vec<crossdesk_platform::macos_sck::SckCapturer> {
+) -> Vec<cacrremote_platform::macos_sck::SckCapturer> {
     let mut capturers = Vec::new();
     for display in displays {
         let queues = Arc::clone(queues);
         let index = display.index;
-        let started = crossdesk_platform::macos_sck::SckCapturer::start(
+        let started = cacrremote_platform::macos_sck::SckCapturer::start(
             Some(display.id),
             fps,
             true,
@@ -1756,9 +1756,9 @@ fn start_display_capture(
     display_id: u32,
     fps: u32,
     privacy: Arc<PrivacyController>,
-) -> Vec<crossdesk_platform::macos_sck::SckCapturer> {
+) -> Vec<cacrremote_platform::macos_sck::SckCapturer> {
     let queues = Arc::clone(queues);
-    let started = crossdesk_platform::macos_sck::SckCapturer::start(
+    let started = cacrremote_platform::macos_sck::SckCapturer::start(
         Some(display_id),
         fps,
         true,
@@ -1780,7 +1780,7 @@ fn input_backend(displays: &[DisplaySpec]) -> HostInput {
     HostInput::new(
         displays
             .iter()
-            .map(|display| crossdesk_platform::macos_input::DisplayBounds {
+            .map(|display| cacrremote_platform::macos_input::DisplayBounds {
                 x: display.bounds.x,
                 y: display.bounds.y,
                 width: display.bounds.width,
@@ -1858,7 +1858,7 @@ mod tests {
     #[test]
     fn announcement_changes_request_a_catalog_refresh() {
         let directory = std::env::temp_dir().join(format!(
-            "crossdesk-announcements-{}-{}",
+            "cacrremote-announcements-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

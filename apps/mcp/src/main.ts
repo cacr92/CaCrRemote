@@ -55,7 +55,7 @@ async function setup(store: DeviceStore, view?: string) {
   try {
     const config = await store.config();
     process.stdout.write(
-      "CrossDesk MCP · 本地设备配置\n密码只保存到系统凭据库，不写入设备配置。\n",
+      "CaCrRemote MCP · 本地设备配置\n密码只保存到系统凭据库，不写入设备配置。\n",
     );
     const name = await question("设备别名：");
     const previous = config.devices.find((d) => d.alias === name);
@@ -123,7 +123,7 @@ async function setup(store: DeviceStore, view?: string) {
     password = undefined;
     unlockSecret = undefined;
     process.stdout.write(
-      "已保存。Agent 可调用 crossdesk_list_devices；自动连接仍需有效授权和凭据。\n",
+      "已保存。Agent 可调用 cacrremote_list_devices；自动连接仍需有效授权和凭据。\n",
     );
   } finally {
     hidden = false;
@@ -155,14 +155,14 @@ async function main() {
   }
   if (values.help || !positionals.length) {
     process.stdout.write(
-      "crossdesk-mcp serve --stdio [--panel auto|apps|browser|terminal|off] [--browser-launch auto|host|system] [--video-path browser|minirtc] [--video-decoder auto|software] [--config-dir directory]\nDefaults: --panel=auto --browser-launch=auto (Codex/DeepSeek Harness: host sidebar browser; other clients: local environment/system browser)\nExplicit host sidebar: --panel=browser --browser-launch=host\nSystem browser: --panel=browser --browser-launch=system\ncrossdesk-mcp view --view VIEW_ID [--config-dir directory] [--cell-aspect 0.5]\ncrossdesk-mcp setup [--config-dir directory]\ncrossdesk-mcp setup --open-panel --view VIEW_ID [--config-dir directory]\nDevelopment: --native-binary /absolute/path/to/crossdesk-cli\n",
+      "cacrremote-mcp serve --stdio [--panel auto|apps|browser|terminal|off] [--browser-launch auto|host|system] [--video-path browser|minirtc] [--video-decoder auto|software] [--config-dir directory]\nDefaults: --panel=auto --browser-launch=auto (Codex/DeepSeek Harness: host sidebar browser; other clients: local environment/system browser)\nExplicit host sidebar: --panel=browser --browser-launch=host\nSystem browser: --panel=browser --browser-launch=system\ncacrremote-mcp view --view VIEW_ID [--config-dir directory] [--cell-aspect 0.5]\ncacrremote-mcp setup [--config-dir directory]\ncacrremote-mcp setup --open-panel --view VIEW_ID [--config-dir directory]\nDevelopment: --native-binary /absolute/path/to/cacrremote-cli\n",
     );
     return;
   }
   if (positionals.length !== 1 || !["serve", "setup", "view"].includes(positionals[0]!))
     throw new Failure("INVALID_COMMAND");
   const store = new DeviceStore(
-    values["config-dir"] ?? process.env.CROSSDESK_MCP_CONFIG_DIR,
+    values["config-dir"] ?? process.env.CACRREMOTE_MCP_CONFIG_DIR,
   );
   await store.initialize();
   if (positionals[0] === "view") {
@@ -190,7 +190,7 @@ async function main() {
   const sessions = new Sessions(
     store,
     policy,
-    values["native-binary"] ?? process.env.CROSSDESK_NATIVE_BINARY,
+    values["native-binary"] ?? process.env.CACRREMOTE_NATIVE_BINARY,
     parse(videoOptions, {
       decode_path: values["video-path"] ?? config.video.decode_path,
       decoder: values["video-decoder"] ?? config.video.decoder,
@@ -200,7 +200,7 @@ async function main() {
   const terminal = new TerminalPanel(sessions);
   const handle = serveStdio(() => createServer(sessions, browser, terminal), {
     transport: new StdioServerTransport(),
-    onerror: () => process.stderr.write("crossdesk-mcp: protocol error\n"),
+    onerror: () => process.stderr.write("cacrremote-mcp: protocol error\n"),
   });
   let closing = false;
   const close = async () => {
@@ -221,7 +221,7 @@ async function main() {
       });
     });
   process.once("uncaughtException", () => {
-    process.stderr.write("crossdesk-mcp: INTERNAL_ERROR\n");
+    process.stderr.write("cacrremote-mcp: INTERNAL_ERROR\n");
     void close().finally(() => {
       process.exitCode = 1;
     });
@@ -229,6 +229,6 @@ async function main() {
 }
 main().catch((error) => {
   const result = failure(error);
-  process.stderr.write(`crossdesk-mcp: ${result.code}${result.reason ? ` (${result.reason})` : ""}\n`);
+  process.stderr.write(`cacrremote-mcp: ${result.code}${result.reason ? ` (${result.reason})` : ""}\n`);
   process.exitCode = 1;
 });

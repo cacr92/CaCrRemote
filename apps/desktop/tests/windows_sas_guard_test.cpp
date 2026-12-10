@@ -89,7 +89,7 @@ int main() {
   bool ok = true;
   ok &= ExpectTrue(
       "secure desktop input routing",
-      crossdesk::IsSecureDesktopInteractionRequired("secure-desktop"));
+      cacrremote::IsSecureDesktopInteractionRequired("secure-desktop"));
   ok &= ExpectNotContains("windows_service_runtime.cpp",
                           windows_service_runtime, "sas_requires_lock_screen");
   ok &= ExpectContains("runtime_state.h", runtime_state_h,
@@ -141,14 +141,14 @@ int main() {
                        "WaitForSessionHelperStateChange(stop_event, "
                        "desktop_switch_event)");
   ok &= ExpectContains("session_helper_main.cpp", session_helper,
-                       "crossdesk::IsSecureInputDesktop(");
+                       "cacrremote::IsSecureInputDesktop(");
 #ifdef _WIN32
   ok &= ExpectTrue("only access denial implies an inaccessible secure desktop",
-                   crossdesk::IsSecureInputDesktop(false, "", ERROR_ACCESS_DENIED) &&
-                   !crossdesk::IsSecureInputDesktop(false, "", ERROR_INVALID_HANDLE));
+                   cacrremote::IsSecureInputDesktop(false, "", ERROR_ACCESS_DENIED) &&
+                   !cacrremote::IsSecureInputDesktop(false, "", ERROR_INVALID_HANDLE));
   ok &= ExpectTrue("distinguish Winlogon from the default input desktop",
-                   crossdesk::IsSecureInputDesktop(true, "Winlogon", ERROR_SUCCESS) &&
-                   !crossdesk::IsSecureInputDesktop(true, "Default", ERROR_SUCCESS));
+                   cacrremote::IsSecureInputDesktop(true, "Winlogon", ERROR_SUCCESS) &&
+                   !cacrremote::IsSecureInputDesktop(true, "Default", ERROR_SUCCESS));
 #endif
   return ok ? 0 : 1;
 }

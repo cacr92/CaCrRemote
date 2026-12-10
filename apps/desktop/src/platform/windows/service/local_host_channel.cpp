@@ -8,7 +8,7 @@
 #include <string>
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr size_t kMaxPacket = 1024 * 1024;
 constexpr size_t kMaxQueue = 8 * kMaxPacket;
@@ -141,7 +141,7 @@ void LocalHostChannel::SetConnected(bool connected) {
 }
 
 void LocalHostChannel::Run() {
-  const auto name = L"\\\\.\\pipe\\CrossDesk.Host." + std::to_wstring(session_);
+  const auto name = L"\\\\.\\pipe\\CaCrRemote.Host." + std::to_wstring(session_);
   std::string last_auth_error;
   while (WaitForSingleObject(stop_, 0) == WAIT_TIMEOUT) {
     Handle pipe;
@@ -271,4 +271,4 @@ void LocalHostChannel::Run() {
     if (server_) DisconnectNamedPipe(pipe.value);
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -4,7 +4,7 @@
 
 #include "platform/windows/input/windows_input_marker.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 thread_local WindowFullscreenShortcut* WindowFullscreenShortcut::active_ = nullptr;
 
@@ -66,4 +66,4 @@ bool WindowFullscreenShortcut::Consume(const MSG& message) {
                           [&] { return request_(message.hwnd); });
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

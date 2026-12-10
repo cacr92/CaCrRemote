@@ -18,7 +18,7 @@
 
 #include "minirtc.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Use the transport parser so an embedded port takes precedence and a
 // case-sensitive WebSocket route can identify a different signaling service.
@@ -41,6 +41,6 @@ inline std::string HistoryServerEndpoint(const std::string& address, int port) {
   return host + ":" + std::to_string(parsed.port ? parsed.port : port) + parsed.target;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

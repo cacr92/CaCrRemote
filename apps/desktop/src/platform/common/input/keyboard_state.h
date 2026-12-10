@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 using KeyboardKeyId = std::pair<int, bool>;
 
@@ -80,6 +80,6 @@ inline std::vector<KeyboardInput> ReconcileKeyboardState(
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

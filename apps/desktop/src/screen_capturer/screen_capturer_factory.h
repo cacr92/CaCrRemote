@@ -9,7 +9,7 @@
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class ScreenCapturerFactory {
  public:
@@ -18,5 +18,5 @@ class ScreenCapturerFactory {
  public:
   ScreenCapturer* Create();
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

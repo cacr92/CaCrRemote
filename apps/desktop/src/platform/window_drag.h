@@ -4,7 +4,7 @@
 #include <functional>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Starts the platform's native move loop for the window receiving the current
 // left-mouse-down event. Returns false when no suitable native event exists.
@@ -87,4 +87,4 @@ void SaveNativeFileDialog(const std::string& title, const std::string& filename,
 // releases the cached panel and pending initialization during application exit.
 void CancelNativeFileDialog();
 
-} // namespace crossdesk
+} // namespace cacrremote

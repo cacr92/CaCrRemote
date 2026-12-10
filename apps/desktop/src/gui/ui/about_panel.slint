@@ -162,12 +162,12 @@ export component AboutPanel inherits SettingsDialog {
                         Text {
                             text: GalleryStrings.texts[138];
                             color: WorkbenchStyle.muted; font-size: 13px; wrap: word-wrap;
-                            font-family: "CrossDesk Message Spacing";
+                            font-family: "CaCrRemote Message Spacing";
                         }
                         Text {
                             text: "(c) Copyright 2009 - 2012 INRIA - All rights reserved";
                             color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap;
-                            font-family: "CrossDesk Message Spacing";
+                            font-family: "CaCrRemote Message Spacing";
                         }
                         if root.openfec-index >= 0: AboutNavigationRow {
                             title: GalleryStrings.texts[139];
@@ -177,7 +177,7 @@ export component AboutPanel inherits SettingsDialog {
                 }
                 for component[index] in root.components: VerticalLayout {
                     padding: 0px; spacing: 0px;
-                    if component.id != "crossdesk" && component.id != "openfec": AboutNavigationRow {
+                    if component.id != "cacrremote" && component.id != "openfec": AboutNavigationRow {
                         title: component.name;
                         subtitle: component.version + " · " + component.license;
                         clicked => { root.component-index = index; root.page = AboutPage.component; }
@@ -215,7 +215,7 @@ export component AboutPanel inherits SettingsDialog {
                 }
                 AboutNavigationRow {
                     title: GalleryStrings.texts[144]; external: true;
-                    clicked => { root.open-link("https://crossdesk.cn"); }
+                    clicked => { root.open-link("https://github.com/cacr92/CaCrRemote"); }
                 }
             }
         }
@@ -228,7 +228,7 @@ export component AboutPanel inherits SettingsDialog {
             text: root.selected.documents[root.document-index].text;
             read-only: true; wrap: word-wrap; font-size: 14px;
             // Use the same 1.5em line spacing as other long-form reading views.
-            font-family: "CrossDesk Message Spacing";
+            font-family: "CaCrRemote Message Spacing";
             vertical-stretch: 1;
             key-pressed(event) => {
                 if event.text == Key.Escape { root.back(); return accept; }

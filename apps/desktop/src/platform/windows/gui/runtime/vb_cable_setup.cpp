@@ -12,7 +12,7 @@
 #include "platform/path_backend.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 bool HasCableDriver() {
@@ -78,7 +78,7 @@ DWORD RunSetup(bool request_elevation) {
 
 bool VbCableRestartPending() {
   HKEY key{};
-  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\CrossDesk\\VbCablePendingRestart",
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\CaCrRemote\\VbCablePendingRestart",
                     0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS) return false;
   DWORD required = 0;
   DWORD size = sizeof(required);
@@ -110,4 +110,4 @@ VbCableSetup PrepareVbCable() {
   return VbCableSetup::check_device;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

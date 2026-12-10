@@ -9,7 +9,7 @@
 
 #include <display_resolution.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Guarded by RemoteSession::display_resolution_mutex_. The current selection
 // always comes from the host, never from an unacknowledged request.
@@ -101,6 +101,6 @@ struct DisplayResolutionStartup {
   }
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

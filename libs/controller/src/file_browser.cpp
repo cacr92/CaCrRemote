@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Json = FileBrowser::Json;
 namespace fs = std::filesystem;
@@ -449,7 +449,7 @@ FileBrowser::Json FileBrowser::Directory(const std::string& value, const std::fu
       if (cancelled && cancelled()) return Failure("cancelled");
       if (ec) return Failure("directory_unavailable");
       const auto name = Utf8(it->path().filename());
-      if (name.rfind(".crossdesk-", 0) == 0) continue;
+      if (name.rfind(".cacrremote-", 0) == 0) continue;
       std::error_code error;
       const auto status = it->symlink_status(error);
       if (error) continue;
@@ -692,4 +692,4 @@ void FileBrowser::UploadNext(const std::string& peer, const std::shared_ptr<Uplo
       });
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

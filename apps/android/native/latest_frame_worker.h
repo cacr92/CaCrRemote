@@ -14,7 +14,7 @@
 #include <thread>
 #include <utility>
 
-namespace crossdesk::android_controller {
+namespace cacrremote::android_controller {
 // Rendering may wait for Surface buffers. Never hold up the decoder or build
 // a FIFO of obsolete pictures: keep at most one pending decoded frame.
 template <typename Frame>
@@ -67,6 +67,6 @@ class LatestFrameWorker {
   bool stopped_ = false;
   std::thread thread_;
 };
-}  // namespace crossdesk::android_controller
+}  // namespace cacrremote::android_controller
 
 #endif

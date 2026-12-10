@@ -75,5 +75,5 @@
     });
   }
 
-  window.CrossDeskI18n = { load, setLanguage, followSystem, t, apply, names };
+  window.CaCrRemoteI18n = { load, setLanguage, followSystem, t, apply, names };
 })();

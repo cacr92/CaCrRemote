@@ -25,7 +25,7 @@ std::filesystem::path FindRepoRoot() {
   std::filesystem::path current = std::filesystem::current_path();
   while (!current.empty()) {
     if (std::filesystem::exists(current / "xmake.lua") &&
-        std::filesystem::exists(current / "apps/desktop/resources/windows/crossdesk.rc")) {
+        std::filesystem::exists(current / "apps/desktop/resources/windows/cacrremote.rc")) {
       return current;
     }
     current = current.parent_path();
@@ -81,44 +81,44 @@ int main() {
     return 1;
   }
 
-  const std::string rc = ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk.rc");
+  const std::string rc = ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote.rc");
   const std::string portable_rc =
-      ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk_portable.rc");
+      ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote_portable.rc");
   const std::string service_rc =
-      ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk_service.rc");
+      ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote_service.rc");
   const std::string session_helper_rc =
-      ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk_session_helper.rc");
+      ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote_session_helper.rc");
   const std::string wgc_plugin_rc =
       ReadFile(repo_root / "apps/desktop/resources/windows/wgc_plugin.rc");
   const std::string version_info =
       ReadFile(repo_root / "apps/desktop/resources/windows/version_info.rcinc");
   const std::string manifest =
-      ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk.manifest");
+      ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote.manifest");
   const std::string debug_manifest =
-      ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk_debug.manifest");
+      ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote_debug.manifest");
   const std::string portable_manifest =
-      ReadFile(repo_root / "apps/desktop/resources/windows/crossdesk_portable.manifest");
+      ReadFile(repo_root / "apps/desktop/resources/windows/cacrremote_portable.manifest");
   const std::string targets = ReadFile(repo_root / "apps/desktop/xmake/targets.lua");
 
   bool ok = true;
-  ok &= ExpectContains("crossdesk.rc", rc, "crossdesk.manifest");
-  ok &= ExpectContains("crossdesk.rc", rc, "crossdesk_debug.manifest");
-  ok &= ExpectContains("crossdesk.rc", rc, "CROSSDESK_DEBUG");
-  ok &= ExpectContains("crossdesk.rc", rc, "RT_MANIFEST");
-  ok &= ExpectContains("crossdesk_portable.rc", portable_rc,
-                       "crossdesk_portable.manifest");
-  ok &= ExpectContains("crossdesk_portable.rc", portable_rc, "RT_MANIFEST");
-  ok &= ExpectContains("crossdesk.rc", rc, "version_info.rcinc");
-  ok &= ExpectContains("crossdesk_portable.rc", portable_rc,
+  ok &= ExpectContains("cacrremote.rc", rc, "cacrremote.manifest");
+  ok &= ExpectContains("cacrremote.rc", rc, "cacrremote_debug.manifest");
+  ok &= ExpectContains("cacrremote.rc", rc, "CACRREMOTE_DEBUG");
+  ok &= ExpectContains("cacrremote.rc", rc, "RT_MANIFEST");
+  ok &= ExpectContains("cacrremote_portable.rc", portable_rc,
+                       "cacrremote_portable.manifest");
+  ok &= ExpectContains("cacrremote_portable.rc", portable_rc, "RT_MANIFEST");
+  ok &= ExpectContains("cacrremote.rc", rc, "version_info.rcinc");
+  ok &= ExpectContains("cacrremote_portable.rc", portable_rc,
                        "version_info.rcinc");
-  ok &= ExpectContains("crossdesk_service.rc", service_rc,
-                       "crossdesk_service.exe");
-  ok &= ExpectContains("crossdesk_session_helper.rc", session_helper_rc,
-                       "crossdesk_session_helper.exe");
-  ok &= ExpectContains("crossdesk_session_helper.rc", session_helper_rc,
+  ok &= ExpectContains("cacrremote_service.rc", service_rc,
+                       "cacrremote_service.exe");
+  ok &= ExpectContains("cacrremote_session_helper.rc", session_helper_rc,
+                       "cacrremote_session_helper.exe");
+  ok &= ExpectContains("cacrremote_session_helper.rc", session_helper_rc,
                        "CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "
-                       "\"crossdesk_session_helper.manifest\"");
-  ok &= ExpectContains("crossdesk_session_helper.rc", session_helper_rc,
+                       "\"cacrremote_session_helper.manifest\"");
+  ok &= ExpectContains("cacrremote_session_helper.rc", session_helper_rc,
                        "version_info.rcinc");
   ok &= ExpectContains("wgc_plugin.rc", wgc_plugin_rc, "wgc_plugin.dll");
   ok &= ExpectContains("version_info.rcinc", version_info, "ProductName");
@@ -127,47 +127,47 @@ int main() {
   ok &= ExpectContains("version_info.rcinc", version_info,
                        "OriginalFilename");
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets,
-                       "apps/desktop/resources/windows/crossdesk_portable.rc");
+                       "apps/desktop/resources/windows/cacrremote_portable.rc");
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets,
-                       "apps/desktop/resources/windows/crossdesk_service.rc");
+                       "apps/desktop/resources/windows/cacrremote_service.rc");
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets,
-                       "apps/desktop/resources/windows/crossdesk_session_helper.rc");
+                       "apps/desktop/resources/windows/cacrremote_session_helper.rc");
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets,
                        "apps/desktop/resources/windows/wgc_plugin.rc");
-  ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets, "CROSSDESK_PORTABLE");
-  ok &= ExpectContains("crossdesk.manifest", manifest,
+  ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets, "CACRREMOTE_PORTABLE");
+  ok &= ExpectContains("cacrremote.manifest", manifest,
                        "level=\"requireAdministrator\"");
-  ok &= ExpectContains("crossdesk.manifest", manifest,
+  ok &= ExpectContains("cacrremote.manifest", manifest,
                        "http://schemas.microsoft.com/SMI/2005/WindowsSettings");
-  ok &= ExpectContains("crossdesk.manifest", manifest,
+  ok &= ExpectContains("cacrremote.manifest", manifest,
                        "http://schemas.microsoft.com/SMI/2016/WindowsSettings");
-  ok &= ExpectNotContains("crossdesk.manifest", manifest,
+  ok &= ExpectNotContains("cacrremote.manifest", manifest,
                           "processorArchitecture=\"*\"");
-  ok &= ExpectContains("crossdesk_debug.manifest", debug_manifest,
+  ok &= ExpectContains("cacrremote_debug.manifest", debug_manifest,
                        "level=\"asInvoker\"");
-  ok &= ExpectContains("crossdesk_debug.manifest", debug_manifest,
+  ok &= ExpectContains("cacrremote_debug.manifest", debug_manifest,
                        "http://schemas.microsoft.com/SMI/2005/WindowsSettings");
-  ok &= ExpectContains("crossdesk_debug.manifest", debug_manifest,
+  ok &= ExpectContains("cacrremote_debug.manifest", debug_manifest,
                        "http://schemas.microsoft.com/SMI/2016/WindowsSettings");
-  ok &= ExpectNotContains("crossdesk_debug.manifest", debug_manifest,
+  ok &= ExpectNotContains("cacrremote_debug.manifest", debug_manifest,
                           "processorArchitecture=\"*\"");
-  ok &= ExpectContains("crossdesk_portable.manifest", portable_manifest,
+  ok &= ExpectContains("cacrremote_portable.manifest", portable_manifest,
                        "level=\"asInvoker\"");
-  ok &= ExpectNotContains("crossdesk_portable.manifest", portable_manifest,
+  ok &= ExpectNotContains("cacrremote_portable.manifest", portable_manifest,
                           "level=\"requireAdministrator\"");
-  ok &= ExpectContains("crossdesk_portable.manifest", portable_manifest,
+  ok &= ExpectContains("cacrremote_portable.manifest", portable_manifest,
                        "http://schemas.microsoft.com/SMI/2005/WindowsSettings");
-  ok &= ExpectContains("crossdesk_portable.manifest", portable_manifest,
+  ok &= ExpectContains("cacrremote_portable.manifest", portable_manifest,
                        "http://schemas.microsoft.com/SMI/2016/WindowsSettings");
-  ok &= ExpectNotContains("crossdesk_portable.manifest", portable_manifest,
+  ok &= ExpectNotContains("cacrremote_portable.manifest", portable_manifest,
                           "processorArchitecture=\"*\"");
 #ifdef _WIN32
   ok &=
-      ExpectActivationContext(repo_root / "apps/desktop/resources/windows/crossdesk.manifest");
+      ExpectActivationContext(repo_root / "apps/desktop/resources/windows/cacrremote.manifest");
   ok &= ExpectActivationContext(repo_root /
-                                "apps/desktop/resources/windows/crossdesk_debug.manifest");
+                                "apps/desktop/resources/windows/cacrremote_debug.manifest");
   ok &= ExpectActivationContext(repo_root /
-                                "apps/desktop/resources/windows/crossdesk_portable.manifest");
+                                "apps/desktop/resources/windows/cacrremote_portable.manifest");
 #endif
   return ok ? 0 : 1;
 }

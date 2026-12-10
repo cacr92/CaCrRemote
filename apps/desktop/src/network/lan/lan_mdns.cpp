@@ -15,7 +15,7 @@
 
 #include "lan_identity.h"
 
-namespace crossdesk::lan {
+namespace cacrremote::lan {
 namespace {
 using Address = asio::ip::address;
 using Udp = asio::ip::udp;
@@ -293,5 +293,5 @@ std::function<void()> QueryLocalName(asio::io_context& io,
   query->Start();
   return [query] { query->Stop(false); };
 }
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan
 #endif

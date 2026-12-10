@@ -27,7 +27,7 @@
 #include "../virtual_display/headless_display.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr int kGuardSocket = 3;
 
@@ -257,4 +257,4 @@ void MacPrivacyDisplayOff::Stop() {
   previous_displays_.clear();
   target_ = 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

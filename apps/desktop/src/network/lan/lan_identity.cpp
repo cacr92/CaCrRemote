@@ -35,7 +35,7 @@
 #endif
 #endif
 
-namespace crossdesk::lan {
+namespace cacrremote::lan {
 namespace {
 void Require(bool ok, const char* error) {
   if (!ok) throw std::runtime_error(error);
@@ -192,7 +192,7 @@ void CreateCertificate(const std::filesystem::path& key_path,
   auto* name = X509_get_subject_name(cert.get());
   X509_NAME_add_entry_by_txt(
       name, "CN", MBSTRING_ASC,
-      reinterpret_cast<const unsigned char*>("CrossDesk LAN"), -1, -1, 0);
+      reinterpret_cast<const unsigned char*>("CaCrRemote LAN"), -1, -1, 0);
   X509_set_issuer_name(cert.get(), name);
   for (const auto& extension :
        {std::pair<int, const char*>{NID_basic_constraints, "critical,CA:FALSE"},
@@ -610,7 +610,7 @@ void Identity::SetPassword(const std::string& password,
   next["verifier"] = verifier;
   next["password"] = EncryptPassword(
       password, key.value,
-      "crossdesk.lan.password.v1:" + id_ + ":" + verifier.dump());
+      "cacrremote.lan.password.v1:" + id_ + ":" + verifier.dump());
   Save(next);
   state_ = std::move(next);
 }
@@ -620,7 +620,7 @@ std::string Identity::ReadPassword() const {
   Secret key{PasswordKey(directory_, false)};
   return DecryptPassword(
       state_.at("password"), key.value,
-      "crossdesk.lan.password.v1:" + id_ + ":" + verifier().dump());
+      "cacrremote.lan.password.v1:" + id_ + ":" + verifier().dump());
 }
 nlohmann::json Identity::RegisterPassword(const std::string& password) {
   Require(ValidPassword(password),
@@ -687,4 +687,4 @@ void Identity::SaveListenerMode(bool listen_all,
   Save(next);
   state_ = std::move(next);
 }
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan

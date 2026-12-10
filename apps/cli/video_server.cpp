@@ -9,7 +9,7 @@
 #include <websocketpp/config/asio_no_tls.hpp>
 #include <websocketpp/server.hpp>
 
-namespace crossdesk::cli {
+namespace cacrremote::cli {
 namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
@@ -546,4 +546,4 @@ json VideoServer::Status() const {
           {"unacknowledged_bytes", s.outstanding.load()},
           {"dropped", s.dropped.load()}};
 }
-} // namespace crossdesk::cli
+} // namespace cacrremote::cli

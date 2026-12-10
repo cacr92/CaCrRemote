@@ -20,7 +20,7 @@
 #include "rd_log.h"
 #include "windows_thread_dpi.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Microsoft::WRL::ComPtr;
 
@@ -361,4 +361,4 @@ void ScreenCapturerGdi::CaptureLoop() {
   if (screen_dc) ReleaseDC(nullptr, screen_dc);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

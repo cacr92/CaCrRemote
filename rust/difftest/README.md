@@ -1,12 +1,12 @@
 # 差分测试（线协议与控制器）
 
-`rust/crossdesk-wire`、`rust/crossdesk-controller` 与对应的 C++ 源码行为必须逐字节一致。
+`rust/cacrremote-wire`、`rust/cacrremote-controller` 与对应的 C++ 源码行为必须逐字节一致。
 本目录把两个实现放在同一份输入上运行并比较输出：
 
 - `cpp/main.cpp`：C++ oracle。逐行读取 JSON 命令，调用 `libs/wire` 与
   `libs/controller` 的真实实现，每行输出一个规范化 JSON 结果。它**不是**重写的参考实现，
   而是直接链接 C++ 源码。
-- `src/main.rs`：Rust 孪生。调用 `crossdesk-wire` 与 `crossdesk-controller`，输出必须与
+- `src/main.rs`：Rust 孪生。调用 `cacrremote-wire` 与 `cacrremote-controller`，输出必须与
   oracle 完全相同。
 - `corpus/wire.jsonl`：固定语料，覆盖全部 60 个 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
@@ -29,7 +29,7 @@ oracle 的编译命令与仓库一致：
 ```sh
 clang++ -std=c++20 -O1 -ffp-contract=off \
   -I libs/wire/include -I libs/controller/include -I libs/terminal/include \
-  -I apps/cli -I deps/submodules/minirtc/src/api -I <nlohmann> \
+  -I apps/cli -I deps/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
   libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
   libs/controller/src/mobile_game_layout.cpp \
@@ -133,7 +133,7 @@ Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头
 与 `responses`（Ed25519 签名是确定性的，RFC 8032）必须逐字节相同；`generated_ok` 只比较
 `GeneratePrivateKey` 的输出形状（64 位小写十六进制），因为随机种子本身无法比较。
 `ft_session` 在各自的临时根目录里执行同一脚本，输出只包含**相对路径**：staging 目录名、
-子目录 token 与冲突时间戳都被归一化（`.crossdesk-staging` / `token` / `_stamp`），
+子目录 token 与冲突时间戳都被归一化（`.cacrremote-staging` / `token` / `_stamp`），
 `.partial` 暂存文件不参与列表比较（C++ 的 `ofstream` 尚未刷新，内容不可比）。
 目录列表按路径排序。
 

@@ -11,8 +11,8 @@
 
 #include <utility>
 
-@interface CrossDeskMacTrayTarget : NSObject
-- (instancetype)initWithOwner:(crossdesk::MacTrayImpl *)owner;
+@interface CaCrRemoteMacTrayTarget : NSObject
+- (instancetype)initWithOwner:(cacrremote::MacTrayImpl *)owner;
 - (void)statusItemClicked:(id)sender;
 - (void)showMainWindow:(id)sender;
 - (void)openSettings:(id)sender;
@@ -21,11 +21,11 @@
                withReply:(NSAppleEventDescriptor *)reply;
 @end
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 constexpr unsigned char kDockIcon[] = {
-#include "crossdesk.icns.h"
+#include "cacrremote.icns.h"
 };
 
 constexpr unsigned char kStatusItemSvg[] = {
@@ -39,7 +39,7 @@ struct MacTrayImpl {
       : app_window(window),
         tooltip(std::move(tray_tooltip)),
         language_index(language_index_value),
-        target([[CrossDeskMacTrayTarget alloc] initWithOwner:this]) {
+        target([[CaCrRemoteMacTrayTarget alloc] initWithOwner:this]) {
     EnsureStatusItem();
     InstallReopenHandler();
   }
@@ -55,7 +55,7 @@ struct MacTrayImpl {
         exit_app(std::move(exit_callback)),
         tooltip(std::move(tray_tooltip)),
         language_index(language_index_value),
-        target([[CrossDeskMacTrayTarget alloc] initWithOwner:this]) {
+        target([[CaCrRemoteMacTrayTarget alloc] initWithOwner:this]) {
     EnsureStatusItem();
     InstallReopenHandler();
   }
@@ -143,7 +143,7 @@ struct MacTrayImpl {
       return;
     }
 
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"CrossDesk"];
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"CaCrRemote"];
     [menu setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]];
 
     NSString *show_main_window_title =
@@ -291,7 +291,7 @@ struct MacTrayImpl {
   std::string tooltip;
   int language_index = 0;
   NSStatusItem *status_item = nil;
-  CrossDeskMacTrayTarget *target = nil;
+  CaCrRemoteMacTrayTarget *target = nil;
   bool had_dock_window = false;
   MacTray::ReopenRequest reopen_request = MacTray::ReopenRequest::None;
   bool reopen_handler_ready = false;
@@ -333,13 +333,13 @@ void MacTray::RemoveTrayIcon() { impl_->RemoveTrayIcon(); }
 
 MacTray::ReopenRequest MacTray::TakeReopenRequest() { return impl_->TakeReopenRequest(); }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
-@implementation CrossDeskMacTrayTarget {
-  crossdesk::MacTrayImpl *owner_;
+@implementation CaCrRemoteMacTrayTarget {
+  cacrremote::MacTrayImpl *owner_;
 }
 
-- (instancetype)initWithOwner:(crossdesk::MacTrayImpl *)owner {
+- (instancetype)initWithOwner:(cacrremote::MacTrayImpl *)owner {
   self = [super init];
   if (self) {
     owner_ = owner;

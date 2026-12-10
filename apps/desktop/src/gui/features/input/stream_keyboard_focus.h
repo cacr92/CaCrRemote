@@ -7,7 +7,7 @@
 #ifndef _STREAM_KEYBOARD_FOCUS_H_
 #define _STREAM_KEYBOARD_FOCUS_H_
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Native window focus and ownership of keyboard input are different: a local
 // menu keeps the window active while temporarily suspending remote input.
@@ -21,6 +21,6 @@ void UpdateStreamKeyboardFocus(bool focused, bool local_input_active,
   if (!focused) release(local_input_active);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

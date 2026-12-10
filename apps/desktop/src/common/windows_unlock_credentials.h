@@ -12,7 +12,7 @@
 
 #include "credential_store.h"
 
-namespace crossdesk::unlock {
+namespace cacrremote::unlock {
 using credential_store::Secret;
 struct SavedPassword {
   Secret password;
@@ -27,6 +27,6 @@ bool IsCurrent(const SavedPassword& saved);
 bool FinishPassword(const SavedPassword& saved, bool accepted, const Secret* remember);
 bool EditPassword(const std::string& history, const Secret& value);
 bool ForgetPassword(const std::string& history);
-}  // namespace crossdesk::unlock
+}  // namespace cacrremote::unlock
 
 #endif

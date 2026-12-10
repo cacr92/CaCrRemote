@@ -12,7 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 
-namespace crossdesk::device_identity_store {
+namespace cacrremote::device_identity_store {
 
 // Device signing keys live in the persistent trusted-device directory.
 // Read the latest document under a process lock, then atomically persist it.
@@ -22,6 +22,6 @@ std::optional<nlohmann::json> Read(const std::filesystem::path& directory);
 void Update(const std::filesystem::path& directory,
             const std::function<void(nlohmann::json&, bool exists)>& update);
 
-}  // namespace crossdesk::device_identity_store
+}  // namespace cacrremote::device_identity_store
 
 #endif

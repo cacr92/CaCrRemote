@@ -16,7 +16,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -236,4 +236,4 @@ bool SpeakerCapturerWasapi::IsRunning() const {
 }
 int SpeakerCapturerWasapi::Pause() { return Stop(); }
 int SpeakerCapturerWasapi::Resume() { return Start(); }
-}  // namespace crossdesk
+}  // namespace cacrremote

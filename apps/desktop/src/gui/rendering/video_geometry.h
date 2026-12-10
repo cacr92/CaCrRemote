@@ -11,7 +11,7 @@
 #include <cmath>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct VideoPoint {
   float x;
@@ -98,6 +98,6 @@ inline std::optional<VideoPoint> MapVideoPoint(float x, float y, float area_widt
   return bounds ? bounds->Normalize({x, y}, scale_factor) : std::nullopt;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

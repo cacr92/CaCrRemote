@@ -49,13 +49,13 @@ def main():
     properties = dict(line.split("=", 1) for line in
                       (Path(__file__).resolve().parents[1] / "gradle.properties").read_text().splitlines()
                       if "=" in line and not line.lstrip().startswith("#"))
-    tag = os.environ.get("CROSSDESK_SOURCE_TAG", "")
+    tag = os.environ.get("CACRREMOTE_SOURCE_TAG", "")
     if not tag and os.environ.get("GITHUB_REF_TYPE") == "tag":
         ref_name = os.environ["GITHUB_REF_NAME"]
         # Moving aliases such as "latest" are builds, not versioned releases.
         if ref_name.startswith(("v", "android-v")):
             tag = ref_name
-    values = resolve_version(properties["crossdeskVersionName"], properties["crossdeskVersionCode"],
+    values = resolve_version(properties["cacrremoteVersionName"], properties["cacrremoteVersionCode"],
                              tag, os.environ.get("PATCH_NUMBER", "0"))
     text = "".join(f"{key}={value}\n" for key, value in values.items())
     if os.environ.get("GITHUB_ENV"):

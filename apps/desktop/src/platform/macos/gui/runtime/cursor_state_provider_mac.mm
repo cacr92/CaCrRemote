@@ -14,7 +14,7 @@
 #include "runtime/cursor_position.h"
 #include "../../privacy/privacy_cursor_mac.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 // Quartz reports the arrow cursor's event hotspot. The visible apex in the
@@ -319,6 +319,6 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

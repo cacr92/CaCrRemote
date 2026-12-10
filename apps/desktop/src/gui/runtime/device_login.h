@@ -13,7 +13,7 @@
 
 #include "minirtc.h"
 
-namespace crossdesk {
+namespace cacrremote {
 class TrustedDevices;
 
 // One signaling connection's application authentication, owned by its callbacks.
@@ -43,6 +43,6 @@ class DeviceLogin {
   Phase phase_ = Phase::Idle;
   bool used_password_ = false;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -5,7 +5,7 @@
 #include <tuple>
 
 int main() {
-  using namespace crossdesk::harmony::desktop;
+  using namespace cacrremote::harmony::desktop;
   using Json = nlohmann::json;
   const auto displays = ReadDisplays(Json::parse(R"({"displays":[
     {"id":42,"name":"Left","x":-2560,"y":-300,"width":2560,"height":1440},

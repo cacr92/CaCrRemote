@@ -6,9 +6,9 @@
 #include <nlohmann/json.hpp>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
-constexpr wchar_t kRegistryKey[] = L"SOFTWARE\\CrossDesk\\Unattended";
+constexpr wchar_t kRegistryKey[] = L"SOFTWARE\\CaCrRemote\\Unattended";
 std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR value = nullptr;
   if (FAILED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &value)))
@@ -21,14 +21,14 @@ std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
 
 std::filesystem::path UnattendedDataPath() {
   const auto base = KnownFolder(FOLDERID_ProgramData);
-  return base.empty() ? base : base / L"CrossDeskUnattended";
+  return base.empty() ? base : base / L"CaCrRemoteUnattended";
 }
 
 std::filesystem::path UnattendedLogPath() {
   // The logger opens and rotates files by name. Keep these writes in the
   // SYSTEM profile even when the machine identity directory needs recovery.
   const auto base = KnownFolder(FOLDERID_LocalAppData);
-  return base.empty() ? base : base / L"CrossDesk" / L"logs" / L"unattended";
+  return base.empty() ? base : base / L"CaCrRemote" / L"logs" / L"unattended";
 }
 
 DWORD RemoveUninstallData() {
@@ -53,7 +53,7 @@ DWORD RemoveUninstallData() {
   const auto result = unattended_detail::RemovePrivateDirectory(UnattendedDataPath());
   if (result != ERROR_SUCCESS) return result;
   for (const auto& folder : folders) {
-    const auto error = unattended_detail::RemoveCrossDeskAppData(folder);
+    const auto error = unattended_detail::RemoveCaCrRemoteAppData(folder);
     if (error != ERROR_SUCCESS) return error;
   }
   return ERROR_SUCCESS;
@@ -253,4 +253,4 @@ std::string ReadUnattendedStatus() {
   }
   return status.dump(2);
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

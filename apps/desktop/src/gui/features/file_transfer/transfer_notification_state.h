@@ -7,7 +7,7 @@
 #ifndef _TRANSFER_NOTIFICATION_STATE_H_
 #define _TRANSFER_NOTIFICATION_STATE_H_
 
-namespace crossdesk::transfer_notification {
+namespace cacrremote::transfer_notification {
 
 struct Presentation {
   bool dismissed = false;
@@ -21,6 +21,6 @@ struct Presentation {
   }
 };
 
-}  // namespace crossdesk::transfer_notification
+}  // namespace cacrremote::transfer_notification
 
 #endif

@@ -9,12 +9,12 @@
 
 #include <filesystem>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Coordinates are in the same global screen space as the captured display bounds.
 // An empty path means the target could not be identified as a filesystem folder.
 std::filesystem::path DropDirectoryAtPoint(int x, int y);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

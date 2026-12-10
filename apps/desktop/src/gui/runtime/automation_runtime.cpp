@@ -2,7 +2,7 @@
 #include <stream_names.h>
 #include "screen_lock.h"
 
-namespace crossdesk {
+namespace cacrremote {
 void GuiRuntime::HandleAutomation(const std::string& remote_id,
                                   const nlohmann::json& request) {
   using nlohmann::json;
@@ -119,4 +119,4 @@ void GuiRuntime::ProcessAutomationRequests() {
   }
   try { task(); } catch (...) {}
 }
-} // namespace crossdesk
+} // namespace cacrremote

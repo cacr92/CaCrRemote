@@ -33,7 +33,7 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-with zipfile.ZipFile(args.hap) as hap, tempfile.TemporaryDirectory(prefix='crossdesk-hap-') as temporary:
+with zipfile.ZipFile(args.hap) as hap, tempfile.TemporaryDirectory(prefix='cacrremote-hap-') as temporary:
     require(hap.testzip() is None, 'Corrupt HAP archive')
     manifest = json.loads(hap.read('module.json'))
     expected_app = (json.loads((APP / 'AppScope/app.json5').read_text())['app']['bundleName']
@@ -76,12 +76,12 @@ with zipfile.ZipFile(args.hap) as hap, tempfile.TemporaryDirectory(prefix='cross
     else:
         require(b'pages/Index' in arkts and b'pages/Mobile' not in arkts and b'NativeSession' not in arkts,
                 'Desktop must contain only the shared Slint entry')
-    require('resources/rawfile/crossdesk-icons.ttf' not in hap.namelist(),
+    require('resources/rawfile/cacrremote-icons.ttf' not in hap.namelist(),
             'Unused ArkUI desktop icon font must not be packaged')
     libraries = [name for name in hap.namelist() if name.endswith('.so')]
     require(all(name.startswith('libs/arm64-v8a/') for name in libraries), 'Unexpected library ABI')
     packaged = {Path(name).name for name in libraries}
-    expected_libraries = ({'libcrossdesk.so', 'libcrossdesk_harmony_core.so', 'libc++_shared.so'} if args.mobile
+    expected_libraries = ({'libcacrremote.so', 'libcacrremote_harmony_core.so', 'libc++_shared.so'} if args.mobile
                           else {'libslint_desktop.so', 'libslint_cpp.so', 'libc++_shared.so'})
     require(packaged == expected_libraries, 'Missing native library or stale library from a retired entry')
     for name in libraries:
@@ -102,18 +102,18 @@ with zipfile.ZipFile(args.hap) as hap, tempfile.TemporaryDirectory(prefix='cross
             if args.mobile:
                 # The decoder uses NativeImage as its detached output Surface.
                 require(dependency not in {'libnative_avscreen_capture.so', 'libohinput.so'} and
-                        (dependency != 'libnative_image.so' or path.name == 'libcrossdesk_harmony_core.so'),
+                        (dependency != 'libnative_image.so' or path.name == 'libcacrremote_harmony_core.so'),
                         f'{name}: unexpected PC capture/input dependency: {dependency}')
-        if args.mobile and path.name == 'libcrossdesk_harmony_core.so':
+        if args.mobile and path.name == 'libcacrremote_harmony_core.so':
             symbols = subprocess.check_output([readelf, '--dyn-syms', '--demangle', '--wide', path], text=True)
             for api in ['Command(', 'Poll(', 'Shutdown(', 'Capture::', 'Input::']:
-                require('crossdesk::harmony::' + api not in symbols, 'Mobile core exports PC API: ' + api)
+                require('cacrremote::harmony::' + api not in symbols, 'Mobile core exports PC API: ' + api)
             for api in ['MobileCommand(', 'MobilePoll(', 'MobileShutdown(']:
-                require('crossdesk::harmony::' + api in symbols, 'Missing mobile bridge API: ' + api)
+                require('cacrremote::harmony::' + api in symbols, 'Missing mobile bridge API: ' + api)
         if not args.mobile and path.name == 'libslint_desktop.so':
             symbols = subprocess.check_output([readelf, '--dyn-syms', '--demangle', '--wide', path], text=True)
             for api in ['Renderer::', 'MobileCommand(', 'MobilePoll(']:
-                require('crossdesk::harmony::' + api not in symbols, 'Desktop bundles unused mobile API: ' + api)
+                require('cacrremote::harmony::' + api not in symbols, 'Desktop bundles unused mobile API: ' + api)
         sonames = re.findall(r'\(SONAME\).*?\[(.*?)\]', dynamic)
         require(sonames == [path.name], f'{name}: expected SONAME {path.name}, got {sonames}')
         for search_path in re.findall(r'\((?:RUNPATH|RPATH)\).*?\[(.*?)\]', dynamic):

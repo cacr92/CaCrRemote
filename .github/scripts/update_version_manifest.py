@@ -16,7 +16,11 @@ import urllib.error
 import urllib.request
 
 
-DOWNLOAD_BASE = "https://downloads.crossdesk.cn/"
+DOWNLOAD_BASE = "https://github.com/cacr92/CaCrRemote/releases/download/"
+
+
+def download_base(tag):
+    return DOWNLOAD_BASE + tag + "/"
 ARTIFACTS = {
     "windows-x64": ("win-x64", "exe"),
     "windows-x86": ("win-x86", "exe"),
@@ -35,8 +39,8 @@ ARTIFACTS = {
 def sign_update(payload, private_key, expected_public_key):
     """Sign exact UTF-8 JSON bytes using a PEM Ed25519 key, never shell text."""
     if not re.fullmatch(r"[0-9a-f]{64}", expected_public_key):
-        raise ValueError("CROSSDESK_UPDATE_PUBLIC_KEY must contain 64 lowercase hex characters")
-    with tempfile.TemporaryDirectory(prefix="crossdesk-sign-") as directory:
+        raise ValueError("CACRREMOTE_UPDATE_PUBLIC_KEY must contain 64 lowercase hex characters")
+    with tempfile.TemporaryDirectory(prefix="cacrremote-sign-") as directory:
         root = Path(directory)
         key = root / "key.pem"
         key.write_text(private_key, encoding="utf-8")
@@ -101,15 +105,16 @@ def release_order(metadata):
     return numbers + (0,) * (4 - len(numbers)) + (patch,)
 
 
-def artifact_downloads(directory):
+def artifact_downloads(directory, tag):
     downloads = {}
-    private_key = os.environ.get("CROSSDESK_UPDATE_PRIVATE_KEY", "")
-    public_key = os.environ.get("CROSSDESK_UPDATE_PUBLIC_KEY", "")
+    private_key = os.environ.get("CACRREMOTE_UPDATE_PRIVATE_KEY", "")
+    public_key = os.environ.get("CACRREMOTE_UPDATE_PUBLIC_KEY", "")
     for path in sorted(Path(directory).iterdir()):
         if not path.is_file():
             continue
+        url = download_base(tag) + path.name
         for key, (prefix, extension) in ARTIFACTS.items():
-            match = re.fullmatch(rf"crossdesk-{prefix}-v([0-9][0-9.\-]*)\.{extension}", path.name)
+            match = re.fullmatch(rf"cacrremote-{prefix}-v([0-9][0-9.\-]*)\.{extension}", path.name)
             if not match:
                 continue
             metadata = version_info(match[1])
@@ -121,7 +126,7 @@ def artifact_downloads(directory):
                 # Older releases may retain their unsigned APK after adding a signed one.
                 if "-unsigned-" in path.name:
                     continue
-            downloads[key] = {"url": DOWNLOAD_BASE + path.name, "filename": path.name,
+            downloads[key] = {"url": url, "filename": path.name,
                               "version": metadata["version"], "releaseDate": metadata["releaseDate"]}
             with path.open("rb") as artifact:
                 hasher = hashlib.sha256()
@@ -132,7 +137,7 @@ def artifact_downloads(directory):
             if private_key and key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key:
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
-                    "url": DOWNLOAD_BASE + path.name, "filename": path.name,
+                    "url": url, "filename": path.name,
                     "size": path.stat().st_size, "sha256": digest,
                 }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                 downloads[key]["update"] = sign_update(payload, private_key, public_key)
@@ -236,7 +241,7 @@ def main():
         published_date = None
     current_text = args.current.read_text(encoding="utf-8")
     current = json.loads(current_text)
-    downloads = artifact_downloads(args.artifacts)
+    downloads = artifact_downloads(args.artifacts, tag)
     result = merge_release(current, tag, name, notes, downloads, published_date)
     if args.verify_downloads:
         verify_downloads(downloads)

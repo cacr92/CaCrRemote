@@ -4,7 +4,7 @@
 #include <cstring>
 #include <hilog/log.h>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 bool MicrophoneInput::Start() {
   OH_AudioStreamBuilder* builder = nullptr;
   if (OH_AudioStreamBuilder_Create(&builder, AUDIOSTREAM_TYPE_CAPTURER) != AUDIOSTREAM_SUCCESS) return false;
@@ -47,7 +47,7 @@ bool AudioPlayer::Start() {
     return 0;
   };
   callbacks.OH_AudioRenderer_OnError = [](OH_AudioRenderer*, void*, OH_AudioStream_Result error) {
-    OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CrossDesk", "Audio playback error: %{public}d", int(error));
+    OH_LOG_Print(LOG_APP, LOG_ERROR, 0, "CaCrRemote", "Audio playback error: %{public}d", int(error));
     return 0;
   };
   OH_AudioStreamBuilder_SetRendererCallback(builder, callbacks, this);
@@ -75,7 +75,7 @@ void AudioPlayer::Stop() {
     OH_AudioRenderer_Release(renderer_);
     renderer_ = nullptr;
   }
-  if (rendered) OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "Audio playback stopped after %{public}llu PCM bytes", (unsigned long long)rendered);
+  if (rendered) OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CaCrRemote", "Audio playback stopped after %{public}llu PCM bytes", (unsigned long long)rendered);
 }
 void AudioPlayer::Push(const char* data, size_t size) {
   if (!data || !size || size > pcm_.size() || (size & 1)) return;

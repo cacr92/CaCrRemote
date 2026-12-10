@@ -27,7 +27,7 @@
 #include <tuple>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Clock = std::chrono::steady_clock;
 using Gamma = std::unique_ptr<XRRCrtcGamma, decltype(&XRRFreeGamma)>;
@@ -320,7 +320,7 @@ class NativePrivacy {
       error = "Cannot identify X11 remote input devices";
       return false;
     }
-    selection_ = XInternAtom(display_, "_CROSSDESK_PRIVACY_GUARD", False);
+    selection_ = XInternAtom(display_, "_CACRREMOTE_PRIVACY_GUARD", False);
     std::array<unsigned char, XIMaskLen(XI_LASTEVENT)> bits{};
     XISetMask(bits.data(), XI_RawKeyPress);
     XISetMask(bits.data(), XI_RawKeyRelease);
@@ -484,7 +484,7 @@ class NativePrivacy {
     XUngrabServer(display_);
     XSync(display_, False);
     if (!owner_ || XGetSelectionOwner(display_, selection_) != owner_) {
-      error = "Another CrossDesk instance owns Linux privacy protection";
+      error = "Another CaCrRemote instance owns Linux privacy protection";
       return false;
     }
     reply_.recovered = false;
@@ -793,4 +793,4 @@ int RunLinuxPrivacyGuard() {
   close(socket);
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

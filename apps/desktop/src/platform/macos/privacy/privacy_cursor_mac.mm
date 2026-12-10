@@ -6,14 +6,14 @@
 #include <atomic>
 #include <dlfcn.h>
 
-@interface CrossDeskPrivacyCursorPanel : NSPanel
+@interface CaCrRemotePrivacyCursorPanel : NSPanel
 @end
-@implementation CrossDeskPrivacyCursorPanel
+@implementation CaCrRemotePrivacyCursorPanel
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 std::atomic<bool> hidden_by_privacy{false};
 struct CursorApi {
@@ -36,7 +36,7 @@ struct MacPrivacyCursor::Impl {
   unsigned visible_ticks = 0;
   bool healthy = true;
   NSTimer* __strong timer = nil;
-  CrossDeskPrivacyCursorPanel* __strong panel = nil;
+  CaCrRemotePrivacyCursorPanel* __strong panel = nil;
   NSImageView* __strong view = nil;
 
   void UpdateImage() {
@@ -91,7 +91,7 @@ bool MacPrivacyCursor::Prepare() {
   if (!Supported()) return false;
   // A cursor sprite below the local cover is captured only for clients that
   // request an embedded cursor. Desktop clients exclude it and use metadata.
-  impl_->panel = [[CrossDeskPrivacyCursorPanel alloc] initWithContentRect:NSMakeRect(0, 0, 32, 32)
+  impl_->panel = [[CaCrRemotePrivacyCursorPanel alloc] initWithContentRect:NSMakeRect(0, 0, 32, 32)
       styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
       backing:NSBackingStoreBuffered defer:NO];
   auto* panel = impl_->panel;

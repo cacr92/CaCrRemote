@@ -1,7 +1,7 @@
 {
-  "name": "@chunkdash/dsh-crossdesk-sidebar",
+  "name": "@cacr92/dsh-cacrremote-sidebar",
   "version": "0.2.0",
-  "description": "Open CrossDesk remote desktop panels in DeepSeek Harness Desktop's sidebar",
+  "description": "Open CaCrRemote remote desktop panels in DeepSeek Harness Desktop's sidebar",
   "type": "module",
   "main": "dist/host.js",
   "exports": { ".": "./dist/host.js", "./client": "./dist/client.js", "./package.json": "./package.json" },

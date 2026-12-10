@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_PLATFORM_WINDOWS_EXECUTABLE_PATH_H_
-#define CROSSDESK_PLATFORM_WINDOWS_EXECUTABLE_PATH_H_
+#ifndef CACRREMOTE_PLATFORM_WINDOWS_EXECUTABLE_PATH_H_
+#define CACRREMOTE_PLATFORM_WINDOWS_EXECUTABLE_PATH_H_
 
 #include <windows.h>
 
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 
 // Full path of this process image, including long paths; empty on failure.
 inline std::wstring CurrentExecutablePath() {
@@ -25,6 +25,6 @@ inline std::filesystem::path SiblingExecutablePath(const wchar_t* name) {
   return std::filesystem::path(executable).parent_path() / name;
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform
 
 #endif

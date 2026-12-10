@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr uint32_t kFileChunkMagic = 0x4A4E544D;  // 'JNTM'
 inline constexpr uint32_t kFileAckMagic = 0x4A4E5443;    // 'JNTC'
@@ -69,6 +69,6 @@ std::array<char, sizeof(FileTransferAck)> EncodeFileTransferAck(
 bool DecodeFileTransferAck(const char* data, std::size_t size,
                            FileTransferAck* output);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

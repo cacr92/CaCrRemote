@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crossdesk_controller::controller_session::ControllerSession;
-use crossdesk_core::clipboard_controller::{
+use cacrremote_controller::controller_session::ControllerSession;
+use cacrremote_core::clipboard_controller::{
     ClipboardController, ClipboardHost, EventToken, SessionView,
 };
-use crossdesk_core::clipboard_text_channels::ClipboardTextChannels;
-use crossdesk_wire::constants::CLIPBOARD_STREAM;
+use cacrremote_core::clipboard_text_channels::ClipboardTextChannels;
+use cacrremote_wire::constants::CLIPBOARD_STREAM;
 
 /// Live session identity and the bits the clipboard view needs each tick.
 pub struct ViewerState {

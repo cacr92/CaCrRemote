@@ -16,7 +16,7 @@
 
 #include "credential_store.h"
 
-namespace crossdesk::linux_unlock {
+namespace cacrremote::linux_unlock {
 struct HostRequest {
   std::atomic<Outcome> outcome{Outcome::pending};
 };
@@ -54,7 +54,7 @@ Bus SystemBus() {
 // A systemd user service may live outside the session scope. GDM also resolves
 // such callers to their user's graphical session. Never follow a different VT.
 LockedConsole ReadConsole(bool want_locked) {
-  if (getuid() == 0 || geteuid() != getuid() || std::getenv("CROSSDESK_HEADLESS_ACTIVE")) return {};
+  if (getuid() == 0 || geteuid() != getuid() || std::getenv("CACRREMOTE_HEADLESS_ACTIVE")) return {};
   const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
   if (!desktop || (":" + std::string(desktop) + ":").find(":GNOME:") == std::string::npos)
     return {};
@@ -97,7 +97,7 @@ LockedConsole ReadConsole(bool want_locked) {
 
 bool PasswordAuthenticationEnabled() {
   // Read the effective GNOME login-screen policy using the system GSettings
-  // backend. CrossDesk also links a private GLib for its media stack.
+  // backend. CaCrRemote also links a private GLib for its media stack.
   FILE* result = popen(
       "/usr/bin/gsettings get org.gnome.login-screen enable-password-authentication 2>/dev/null",
       "re");
@@ -236,4 +236,4 @@ std::shared_ptr<HostRequest> Request(const LockedConsole& console, std::string_v
   return request;
 }
 Outcome Poll(const std::shared_ptr<HostRequest>& request) { return request->outcome.load(); }
-}  // namespace crossdesk::linux_unlock
+}  // namespace cacrremote::linux_unlock

@@ -1,10 +1,10 @@
 [package]
-name = "crossdesk-desktop"
+name = "cacrremote-desktop"
 version = "1.7.9"
 edition = "2021"
 rust-version = "1.90"
 license = "GPL-3.0-only"
-description = "CrossDesk desktop client (Tauri)"
+description = "CaCrRemote desktop client (Tauri)"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
@@ -14,11 +14,11 @@ tauri = { version = "=2.12.7", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "=2.4.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-crossdesk-core = { path = "../../../rust/crossdesk-core" }
-crossdesk-controller = { path = "../../../rust/crossdesk-controller" }
-crossdesk-client = { path = "../../../rust/crossdesk-client" }
-crossdesk-minirtc = { path = "../../../rust/crossdesk-minirtc" }
-crossdesk-wire = { path = "../../../rust/crossdesk-wire" }
+cacrremote-core = { path = "../../../rust/cacrremote-core" }
+cacrremote-controller = { path = "../../../rust/cacrremote-controller" }
+cacrremote-client = { path = "../../../rust/cacrremote-client" }
+cacrremote-minirtc = { path = "../../../rust/cacrremote-minirtc" }
+cacrremote-wire = { path = "../../../rust/cacrremote-wire" }
 ureq = { version = "3", features = ["platform-verifier"] }
 [target.'cfg(target_os = "macos")'.dependencies]
-crossdesk-platform = { path = "../../../rust/crossdesk-platform" }
+cacrremote-platform = { path = "../../../rust/cacrremote-platform" }

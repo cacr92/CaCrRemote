@@ -14,7 +14,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk::announcement_text {
+namespace cacrremote::announcement_text {
 
 inline size_t WebSchemeLength(std::string_view url) {
   for (const std::string_view prefix : {"https://", "http://"}) {
@@ -156,6 +156,6 @@ inline slint::StyledText Format(std::string_view body) {
   return slint::StyledText::from_plain_text(body);
 }
 
-}  // namespace crossdesk::announcement_text
+}  // namespace cacrremote::announcement_text
 
 #endif

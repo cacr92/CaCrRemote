@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 bool IsLocalSystemProcess();
 bool IsAdministratorProcess();
@@ -30,7 +30,7 @@ struct SecurityPolicy {
 const SecurityPolicy& DefaultMachineSecurityPolicy();
 // An elevated uninstaller removes the verified profile tree after service removal.
 DWORD RemovePrivateDirectory(const std::filesystem::path& root);
-DWORD RemoveCrossDeskAppData(const std::filesystem::path& app_data);
+DWORD RemoveCaCrRemoteAppData(const std::filesystem::path& app_data);
 
 // Parameterized only for isolated native ACL tests; production always uses
 // the fixed ProgramData path and DefaultMachineSecurityPolicy().
@@ -77,6 +77,6 @@ bool WritePrivateMachineFile(const std::filesystem::path& root,
                              FileDurability durability = FileDurability::WriteThrough);
 
 }  // namespace unattended_detail
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

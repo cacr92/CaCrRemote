@@ -11,7 +11,7 @@
 #include <chrono>
 #include <cmath>
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 struct PreviewResolution {
   int width = 0;
   int height = 0;
@@ -51,5 +51,5 @@ class PreviewResolutionDebouncer {
   PreviewResolution applied_, candidate_;
   Clock::time_point changed_at_{};
 };
-}  // namespace crossdesk::gallery
+}  // namespace cacrremote::gallery
 #endif

@@ -11,7 +11,7 @@
 
 #include "windows_fullscreen_shortcut.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Inspect the Slint UI thread's key messages before TranslateMessage/IME.
 class WindowFullscreenShortcut {
@@ -37,6 +37,6 @@ class WindowFullscreenShortcut {
   std::function<bool(HWND, bool, bool)> deskhub_caps_lock_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

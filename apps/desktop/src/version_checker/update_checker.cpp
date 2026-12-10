@@ -5,7 +5,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 using namespace std::chrono_literals;
 
 UpdateChecker::UpdateChecker(std::string current_version, Fetch fetch)
@@ -92,4 +92,4 @@ void UpdateChecker::Stop() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

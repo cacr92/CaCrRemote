@@ -11,7 +11,7 @@ import unittest
 class RecentConnectionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-recent-connections-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="cacrremote-recent-connections-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "RecentConnectionTests.swift"
@@ -72,7 +72,7 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RecentConnection.swift"
+        source = Path(__file__).resolve().parents[1] / "CaCrRemoteMobile/RecentConnection.swift"
         cls.binary = root / "recent-connection-tests"
         subprocess.run(["xcrun", "swiftc", str(source), str(harness), "-o", str(cls.binary)],
                        check=True, capture_output=True, text=True)

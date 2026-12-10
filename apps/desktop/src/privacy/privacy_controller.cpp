@@ -4,7 +4,7 @@
 #include <cstring>
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr char kCaptureChanged[] = "Capture changed; privacy screen is being turned off";
 }
@@ -385,4 +385,4 @@ void PrivacyController::Run(Factory factory) {
     lock.unlock();  // Native window destruction may dispatch messages, too.
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

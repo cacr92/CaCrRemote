@@ -11,7 +11,7 @@
 
 #include "screen_capture_method.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr std::array<ScreenCaptureMethod, 3> WindowsCaptureBackendOrder(
     bool prefer_gdi = false) {
@@ -22,6 +22,6 @@ inline constexpr std::array<ScreenCaptureMethod, 3> WindowsCaptureBackendOrder(
           ScreenCaptureMethod::Gdi};
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

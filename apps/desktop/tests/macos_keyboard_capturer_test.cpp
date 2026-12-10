@@ -18,7 +18,7 @@ void RecordKey(int key, bool down, uint32_t, bool, void* data) {
 }
 
 bool ExpectFlagsChanged(const char* name,
-                        crossdesk::PlatformKeyboardCapturer& capturer,
+                        cacrremote::PlatformKeyboardCapturer& capturer,
                         KeyEvents& forwarded, CGKeyCode key, CGEventFlags flags,
                         const KeyEvents& expected,
                         bool expect_local = false) {
@@ -31,7 +31,7 @@ bool ExpectFlagsChanged(const char* name,
   CGEventSetType(event, kCGEventFlagsChanged);
   CGEventSetFlags(event, flags);
   const auto result =
-      crossdesk::eventCallback(nullptr, CGEventGetType(event), event, &capturer);
+      cacrremote::eventCallback(nullptr, CGEventGetType(event), event, &capturer);
   const bool disposition_matches = result == (expect_local ? event : nullptr);
   CFRelease(event);
 
@@ -54,9 +54,9 @@ bool ExpectFlagsChanged(const char* name,
 
 int main() {
   KeyEvents forwarded;
-  crossdesk::PlatformKeyboardCapturer capturer;
-  crossdesk::g_on_key_action = RecordKey;
-  crossdesk::g_user_ptr = &forwarded;
+  cacrremote::PlatformKeyboardCapturer capturer;
+  cacrremote::g_on_key_action = RecordKey;
+  cacrremote::g_user_ptr = &forwarded;
 
   const KeyEvents caps_lock_press{{0x14, true}, {0x14, false}};
   bool ok = true;

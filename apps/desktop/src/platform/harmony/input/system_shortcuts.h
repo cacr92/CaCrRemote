@@ -8,7 +8,7 @@
 #define _SYSTEM_SHORTCUTS_H_
 
 #include <remote_action.h>
-namespace crossdesk {
+namespace cacrremote {
 bool SendHarmonySystemShortcut(ServiceCommandFlag command);
 }
 

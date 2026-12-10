@@ -11,7 +11,7 @@
 #include <cstddef>
 #include <mutex>
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 class SessionCallbackGate;
 
@@ -55,6 +55,6 @@ class SessionCallbackGate {
   std::size_t running_callbacks_ = 0;
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

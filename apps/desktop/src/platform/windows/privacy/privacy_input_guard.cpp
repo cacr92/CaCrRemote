@@ -9,7 +9,7 @@
 #include "rd_log.h"
 #include "windows_input_marker.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 PrivacyInputGuard::~PrivacyInputGuard() { Stop(); }
 
@@ -302,4 +302,4 @@ LRESULT CALLBACK PrivacyInputGuard::MouseHook(int code, WPARAM wp, LPARAM lp) {
   return 1;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_GUI_SETTINGS_MANAGER_H_
-#define CROSSDESK_GUI_SETTINGS_MANAGER_H_
+#ifndef CACRREMOTE_GUI_SETTINGS_MANAGER_H_
+#define CACRREMOTE_GUI_SETTINGS_MANAGER_H_
 
 #include <cstdint>
 #include <mutex>
@@ -11,7 +11,7 @@
 #include "thumbnail.h"
 #include "common/credential_cache.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class GuiRuntime;
 
@@ -90,6 +90,6 @@ private:
   Aliases recent_connection_aliases_;
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
-#endif // CROSSDESK_GUI_SETTINGS_MANAGER_H_
+#endif // CACRREMOTE_GUI_SETTINGS_MANAGER_H_

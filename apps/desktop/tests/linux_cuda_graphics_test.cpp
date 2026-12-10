@@ -38,7 +38,7 @@ void Reset(std::vector<std::string> names) {
 }
 
 bool CheckSelection(bool offload, const char* scenario) {
-  crossdesk::ConfigureLinuxCudaGraphics();
+  cacrremote::ConfigureLinuxCudaGraphics();
   const char* prime = std::getenv("__NV_PRIME_RENDER_OFFLOAD");
   const char* vendor = std::getenv("__GLX_VENDOR_LIBRARY_NAME");
   const bool matches = offload
@@ -92,10 +92,10 @@ XRRProviderInfo* XRRGetProviderInfo(Display*, XRRScreenResources*, RRProvider id
 void XRRFreeProviderInfo(XRRProviderInfo* value) { delete value; }
 }
 
-namespace crossdesk {
+namespace cacrremote {
 bool IsCudaDeviceAvailable() { return cuda_available; }
 std::shared_ptr<spdlog::logger> get_logger() { return spdlog::default_logger(); }
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 int main() {
   bool ok = true;
@@ -137,7 +137,7 @@ int main() {
   for (const auto* name : selection_variables) {
     Reset({"modesetting", "NVIDIA-G0"});
     setenv(name, "0", 1);
-    crossdesk::ConfigureLinuxCudaGraphics();
+    cacrremote::ConfigureLinuxCudaGraphics();
     for (const auto* other : selection_variables) {
       const char* value = std::getenv(other);
       const bool preserved = std::string(name) == other

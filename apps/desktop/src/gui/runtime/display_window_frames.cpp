@@ -6,7 +6,7 @@
 
 #include "runtime/display_window_frame.h"
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 DisplayWindowFrame::DisplayWindowFrame(std::string stream, Wakeup wakeup)
     : stream(std::move(stream)), renderer(CreateVideoRenderer()), wakeup_(std::move(wakeup)) {}
@@ -99,4 +99,4 @@ bool DisplayWindowFrames::Deliver(std::string_view stream, int selected,
   return stream == MakeDisplayStreamId(selected);
 }
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail

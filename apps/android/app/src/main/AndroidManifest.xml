@@ -10,9 +10,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
     <!-- Keep physical Back key events (device and scan code) available to the remote controller. -->
-    <application android:name=".CrossDeskApplication" android:localeConfig="@xml/locales_config"
+    <application android:name=".CaCrRemoteApplication" android:localeConfig="@xml/locales_config"
         android:enableOnBackInvokedCallback="false"
-        android:theme="@style/AppTheme" android:label="CrossDesk"
+        android:theme="@style/AppTheme" android:label="CaCrRemote"
         android:icon="@mipmap/ic_launcher" android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

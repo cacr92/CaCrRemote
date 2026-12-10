@@ -15,7 +15,7 @@
 
 #include "win_tray_icon.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class WinTray {
  public:
@@ -47,5 +47,5 @@ class WinTray {
   std::function<void()> exit_app_;
   WinTrayIconHost icon_host_;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

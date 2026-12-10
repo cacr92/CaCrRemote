@@ -1,15 +1,15 @@
-#ifndef CROSSDESK_WINDOWS_AUTOSTART_TASK_H_
-#define CROSSDESK_WINDOWS_AUTOSTART_TASK_H_
+#ifndef CACRREMOTE_WINDOWS_AUTOSTART_TASK_H_
+#define CACRREMOTE_WINDOWS_AUTOSTART_TASK_H_
 
 #include <functional>
 #include <string>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 
-// Keep this in sync with crossdesk.rc and crossdesk_portable.rc. Elevating a
+// Keep this in sync with cacrremote.rc and cacrremote_portable.rc. Elevating a
 // portable build manually must not change its normal login startup policy.
-#if !defined(CROSSDESK_DEBUG) && \
-    (!defined(CROSSDESK_PORTABLE) || !CROSSDESK_PORTABLE)
+#if !defined(CACRREMOTE_DEBUG) && \
+    (!defined(CACRREMOTE_PORTABLE) || !CACRREMOTE_PORTABLE)
 inline constexpr bool kAutostartRequiresElevation = true;
 #else
 inline constexpr bool kAutostartRequiresElevation = false;
@@ -95,6 +95,6 @@ bool IsInstalledAutostartAbsent(const std::string& app_name);
 
 bool MigrateInstalledAutostart(const std::string& app_name, bool relocate_login_task);
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform
 
 #endif

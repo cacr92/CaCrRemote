@@ -14,7 +14,7 @@
 #include "windows_input_marker.h"
 #include "windows_key_metadata.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool PreferSideSpecificVkInjection(int key_code) {
   switch (key_code) {
@@ -80,6 +80,6 @@ inline INPUT BuildWindowsKeyboardInput(int key_code, bool is_down,
   return input;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

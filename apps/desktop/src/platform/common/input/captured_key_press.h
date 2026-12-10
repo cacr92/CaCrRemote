@@ -13,7 +13,7 @@
 
 #include "keyboard_state.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Keep one record per native key (and per source device when available).
 // Both event streams must use the same unsigned clock or dispatch sequence.
@@ -39,6 +39,6 @@ struct CapturedKeyPress {
   }
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

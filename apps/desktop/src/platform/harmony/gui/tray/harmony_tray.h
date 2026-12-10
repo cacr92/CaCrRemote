@@ -10,7 +10,7 @@
 #include <functional>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 // Constructed and invoked on the shared Slint event thread.
 class HarmonyTray {
  public:

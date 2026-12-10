@@ -11,7 +11,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Guarded by GuiRuntime's connection_status_mutex_. Privacy covers the local
 // displays, so every connected controller must explicitly support its controls.
@@ -75,6 +75,6 @@ class PrivacySessionPolicy {
   std::string automatic_controller_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

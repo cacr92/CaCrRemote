@@ -9,7 +9,7 @@
 namespace {
 NSImage* LoadPrivacyLogo() {
   // The macOS installer currently packages the icon as "crossedesk.icns".
-  for (NSString* name in @[@"crossdesk", @"crossedesk"]) {
+  for (NSString* name in @[@"cacrremote", @"crossedesk"]) {
     NSString* path = [NSBundle.mainBundle pathForResource:name ofType:@"icns"];
     if (path) {
       NSImage* image = [[NSImage alloc] initWithContentsOfFile:path];
@@ -18,7 +18,7 @@ NSImage* LoadPrivacyLogo() {
   }
   // Support unbundled development builds, including launches from outside
   // the repository. No source-tree path is embedded in the executable.
-  NSString* resource = @"apps/desktop/resources/macos/crossdesk.icns";
+  NSString* resource = @"apps/desktop/resources/macos/cacrremote.icns";
   NSString* directory = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
   NSMutableArray<NSString*>* paths = [NSMutableArray arrayWithObject:
       [NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:resource]];
@@ -105,14 +105,14 @@ void DrawUnlockInstructions(NSString* value, NSSize size, CGFloat scale,
 
 }
 
-@interface CrossDeskPrivacyCoverView : NSView
+@interface CaCrRemotePrivacyCoverView : NSView
 @property(nonatomic, strong) NSImage* logo;
 @property(nonatomic, copy) NSString* unlockHint;
 @property(nonatomic) BOOL allowLocalUnlock;
 @property(nonatomic) BOOL blackScreen;
 @end
 
-@implementation CrossDeskPrivacyCoverView
+@implementation CaCrRemotePrivacyCoverView
 - (BOOL)isOpaque { return YES; }
 - (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)dirtyRect {
@@ -125,7 +125,7 @@ void DrawUnlockInstructions(NSString* value, NSSize size, CGFloat scale,
   // AppKit coordinates are points; Retina backing scale is applied by AppKit.
   const CGFloat scale = std::min({CGFloat(1), width / 960, height / 280});
   const CGFloat margin = 32 * scale, brand_gap = 8 * scale;
-  NSAttributedString* brand = Text(@" CrossDesk 远程控制中", 29 * scale,
+  NSAttributedString* brand = Text(@" CaCrRemote 远程控制中", 29 * scale,
                                    NSFontWeightSemibold, NSColor.whiteColor);
   const CGFloat logo_size = 60 * scale;
   const CGFloat brand_text_width = std::ceil(brand.size.width);
@@ -146,10 +146,10 @@ void DrawUnlockInstructions(NSString* value, NSSize size, CGFloat scale,
 }
 @end
 
-namespace crossdesk {
+namespace cacrremote {
 bool UpdateMacPrivacyCoverView(NSView* view, NSString* hint, bool allow_local_unlock,
                                bool black_screen) {
-  auto* cover = static_cast<CrossDeskPrivacyCoverView*>(view);
+  auto* cover = static_cast<CaCrRemotePrivacyCoverView*>(view);
   if (!black_screen && !cover.logo) {
     cover.logo = LoadPrivacyLogo();
     if (!cover.logo) return false;
@@ -162,7 +162,7 @@ bool UpdateMacPrivacyCoverView(NSView* view, NSString* hint, bool allow_local_un
 }
 NSView* CreateMacPrivacyCoverView(NSRect frame, NSString* unlock_hint, bool allow_local_unlock,
                                   bool black_screen) {
-  auto* view = [[CrossDeskPrivacyCoverView alloc] initWithFrame:frame];
+  auto* view = [[CaCrRemotePrivacyCoverView alloc] initWithFrame:frame];
   if (!UpdateMacPrivacyCoverView(view, unlock_hint, allow_local_unlock, black_screen)) return nil;
   view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   return view;

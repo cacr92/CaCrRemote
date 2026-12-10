@@ -21,7 +21,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 
 // The device callback only copies PCM. Encoding and peer access stay on the
 // session executor. Discard a stalled executor's backlog before accepting more.
@@ -178,6 +178,6 @@ class MobileMicrophone {
   std::string target_;
   std::optional<MicrophoneState> reply_;
 };
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

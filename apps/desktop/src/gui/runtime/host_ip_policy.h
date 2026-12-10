@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Frontend state for the authenticated Windows host IPC. A request does not
 // change the confirmed policy. After an interrupted request, suppress the
@@ -66,6 +66,6 @@ class HostIpPolicy {
   uint64_t request_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

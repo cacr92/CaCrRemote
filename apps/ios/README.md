@@ -1,6 +1,6 @@
-# CrossDesk Mobile (native iOS)
+# CaCrRemote Mobile (native iOS)
 
-[App Store](https://apps.apple.com/app/id6828859211) · [User guide](../../docs/USER_GUIDE_EN.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
+[User guide](../../docs/USER_GUIDE_EN.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
 
 The native iPhone and iPad app controls remote computers. Install from the App Store or build and sign a copy with the steps below.
 
@@ -89,18 +89,17 @@ or simulator check alone does not establish long-duration background behavior.
 
 ## Build
 
-Clone the repository with its submodules. Run these commands from the parent
+Clone the repository. Run these commands from the parent
 directory where you want to place the checkout:
 
 ```sh
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
 ```
 
-For an existing checkout, run `git submodule update --init --recursive` from
-the repository root. All remaining commands below use that root directory.
+All remaining commands below use the repository root directory.
 For a released app, select the tag shown in **Settings → About and open-source
-licenses** when cloning: `git clone --branch <source-tag> --recurse-submodules
+licenses** when cloning: `git clone --branch <source-tag>
 https://github.com/cacr92/CaCrRemote.git`. Combined releases share the desktop
 tag's numeric version. Use the source tag or commit recorded in the app to
 identify its exact source.
@@ -118,16 +117,16 @@ retains the minimum Xmake version check, Xmake's source-download verification,
 and native archive input checks. Application dependencies are built from source,
 with Xmake precompiled package downloads disabled.
 
-1. Open `apps/ios/CrossDeskMobile.xcodeproj` and select the `CrossDeskMobile`
+1. Open `apps/ios/CaCrRemoteMobile.xcodeproj` and select the `CaCrRemoteMobile`
    target and scheme.
 2. Under **Signing & Capabilities**, select your own development team and set
    a bundle identifier available to that team. The checked-in signing team
-   and `com.chunkdash.crossdesk` identifier belong to ChunkDash.
+   and `com.cacr92.cacrremote` identifier belong to cacr92.
 3. Connect and select a physical iPhone or iPad, configure device trust and
    Developer Mode as prompted by Xcode, then build and run. See Apple's
    [device setup guide](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
 
-The first build phase builds MiniRTC and the CrossDesk wire library, downloads
+The first build phase builds MiniRTC and the CaCrRemote wire library, downloads
 and builds their dependencies, then merges the iPhoneOS archives into a local library under
 `Vendor/`. OpenSSL is kept separate and packaged as a static framework with SDK
 privacy resources in the Xcode products directory. Device and simulator builds
@@ -138,8 +137,8 @@ You can also build the target without code signing. The resulting app, like
 the unsigned CI artifact, requires signing before device installation:
 
 ```sh
-xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
-  -scheme CrossDeskMobile \
+xcodebuild -project apps/ios/CaCrRemoteMobile.xcodeproj \
+  -scheme CaCrRemoteMobile \
   -configuration Debug \
   -destination 'generic/platform=iOS' \
   CODE_SIGNING_ALLOWED=NO build
@@ -149,8 +148,8 @@ On an Apple Silicon Mac, select an iOS simulator in Xcode and run the same
 scheme. To build from the command line:
 
 ```sh
-xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
-  -scheme CrossDeskMobile -configuration Debug \
+xcodebuild -project apps/ios/CaCrRemoteMobile.xcodeproj \
+  -scheme CaCrRemoteMobile -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
 ```
@@ -177,7 +176,7 @@ the desktop-compatible `DisplayN`, `control_audio`, `mouse`, `keyboard`,
 
 ## Xcode Cloud
 
-Select `apps/ios/CrossDeskMobile.xcodeproj`, the shared `CrossDeskMobile`
+Select `apps/ios/CaCrRemoteMobile.xcodeproj`, the shared `CaCrRemoteMobile`
 scheme, and an **Archive - iOS** action with **App Store Connect** distribution
 preparation (called **TestFlight and App Store** in some Xcode versions).
 Commit and push the intended signing settings and shared scheme to the branch
@@ -186,7 +185,7 @@ selected by the workflow before starting a build.
 Xcode Cloud automatically runs `ci_scripts/ci_post_clone.sh` next to the Xcode
 project. It installs Xmake, CMake, pkgconf, and Python 3.13 with Homebrew, prepares an
 isolated host Python environment with pip/setuptools/wheel, verifies the minimum
-Xmake version and host `pkg-config`, and initializes the pinned MiniRTC submodules.
+Xmake version and host `pkg-config`, and uses the pinned MiniRTC source under `deps/minirtc`.
 It exposes both `pkgconf` and `pkg-config` from the Homebrew formula in the host
 tool directory, allowing GLib's Meson build to resolve Xmake's iOS PCRE2 and
 libffi packages instead of compiling bundled fallback versions. The native build
@@ -226,7 +225,7 @@ The workflow builds with the minimum supported Xmake version (3.1.1) and retains
 the pinned Xcode/SDK, dependency cache, native input validation, unsigned arm64
 Release build, and app-bundle verification. Unit tests run locally as needed.
 It uploads
-`crossdesk-ios-arm64-unsigned-v<version>-<date>.zip`,
+`cacrremote-ios-arm64-unsigned-v<version>-<date>.zip`,
 including the app, source metadata, third-party source catalog, rights notice
 and any generated dSYM. For combined `v*` releases, the ZIP uses the same version,
 date and optional hotfix suffix as the desktop packages, and the app's
@@ -251,21 +250,20 @@ git push origin ios-v1.7.6-20261112
 ```
 
 The tag starts only the iOS build and publishes its unsigned ZIP to a dedicated
-GitHub Release and the existing download server. The tag version must match the
+GitHub Release. The tag version must match the
 iOS target, and its date must be valid. To retry a release, run `Release Mobile`
 manually and enter the existing tag in `source_tag`; it builds that tag's source
 even when the workflow is dispatched from a different branch. Source metadata
 records the iOS tag and exact application/MiniRTC commits.
 
 Mobile releases keep the desktop `latest` tag and GitHub's latest release
-selection unchanged. After uploading the ZIP, the workflow merges its server
-URL, version and release date into `downloads.ios-arm64` in the shared
-`https://version.crossdesk.cn/version.json`.
+selection unchanged. After uploading the ZIP, the workflow merges its
+GitHub download URL, version and release date into `downloads.ios-arm64` in the
+shared `version.json` and commits it back to the default branch.
 This entry describes the unsigned download artifact; the iOS app checks the
-App Store listing for its own updates instead.
+same manifest for its own updates.
 Top-level desktop version information and other platforms' entries are retained.
-Uploads preserve other platforms' files and use the existing `SERVER_HOST`,
-`SERVER_USER` and `SERVER_KEY` repository secrets. Regular desktop version tags
+Uploads preserve other platforms' entries; no extra server credentials are used. Regular desktop version tags
 still publish all platforms and update their download entries through
 `Build and Release`. All publishing jobs share one queue when updating the manifest.
 To upload an existing release and refresh its download metadata without rebuilding,
@@ -396,7 +394,7 @@ next automatic attempt for 15 minutes. There is no timer or automatic retry.
 request. Backgrounding or withdrawing consent cancels requests and ignores
 stale replies; failures retain an already discovered update.
 
-`CrossDeskAppStoreID` in `CrossDeskMobile/Info.plist` identifies the App Store
+`CaCrRemoteAppStoreID` in `CaCrRemoteMobile/Info.plist` identifies the App Store
 listing (`6828859211`). Forks must set their own App ID and bundle identifier;
 responses are accepted only when both identities match. Lookup uses the current
 StoreKit storefront, converting its three-letter country code to two letters.
@@ -413,7 +411,7 @@ requirement without an installable-update badge.
 Installable new releases show the existing red badge on the home Settings
 button and “新版本” with a red dot in Settings → About. About shows the version
 and **前往 App Store 更新**, linking directly to the application's App Store
-page. The remote desktop's separate upgrade check still uses the CrossDesk
+page. The remote desktop's separate upgrade check still uses the CaCrRemote
 version manifest.
 
 ## Announcements
@@ -454,8 +452,8 @@ and rejects a build if they are present, including in cached archives.
 ## Third-party licenses
 
 **设置 → 关于** shows the app version and links to the application's
-license, open-source components, and source/build information. `crossdesk_wire`
-is part of CrossDesk's own source and is covered by its application license,
+license, open-source components, and source/build information. `cacrremote_wire`
+is part of CaCrRemote's own source and is covered by its application license,
 not a separate third-party entry. OpenFEC is acknowledged at the top of the
 open-source components page, with its INRIA copyright, CeCILL-C terms and limited
 warranty/liability notice. Its embedded BSD and CC-BY-SA notices are preserved
@@ -463,8 +461,8 @@ in the source-notices document as well.
 
 `licenses/sources.json` pins the reviewed source archives (SHA-256), notice-review
 Git revisions, selected legal files and source-notice extraction rules.
-`CrossDeskMobile/Resources/ThirdPartyLicenses.json` is the generated resource
-bundled by Xcode. The catalog covers CrossDesk and 25 dependency entries for the default iOS build,
+`CaCrRemoteMobile/Resources/ThirdPartyLicenses.json` is the generated resource
+bundled by Xcode. The catalog covers CaCrRemote and 25 dependency entries for the default iOS build,
 including header-only dependencies, GLib's proxy-libintl, spdlog's bundled fmt,
 WebRTC-derived code, inih, and the applicable patent notices. Host build tools,
 OpenH264, desktop-only libraries, and the disabled UPnP dependency stack are excluded.
@@ -478,7 +476,7 @@ python3 apps/ios/scripts/generate_third_party_licenses.py --generate
 The collector uses original checksum-verified archives, including GLib's
 `COPYING` file even when Xmake excludes it from an extracted build directory.
 It reuses matching Xmake downloads or caches downloads outside the repository
-in `~/.cache/crossdesk/licenses/`. License text is preserved, with explicit
+in `~/.cache/cacrremote/licenses/`. License text is preserved, with explicit
 character decoding for the legacy OpenFEC files. Copyright comment blocks are
 collected from the reviewed runtime source directories; the catalog is an
 attribution superset, not a claim that every source file survives linker
@@ -507,11 +505,11 @@ source and recipe links used by the license screen, including MiniRTC, inih and
 WebRTC-derived code. These links update automatically on every build without
 rewriting the checked-in license resource. Release notes provide the
 corresponding source and build links.
-Keep the source tags, submodule commits and referenced dependency source
+Keep the source tags, vendored dependency revisions and referenced dependency source
 archives available for recipients of that release.
 
-To change a library, edit MiniRTC in its submodule, or modify the relevant
-package recipe/patch under `deps/submodules/minirtc/thirdparty`. If a package
+To change a library, edit MiniRTC under `deps/minirtc`, or modify the relevant
+package recipe/patch under `deps/minirtc/thirdparty`. If a package
 recipe changes, change its package configuration revision (or rebuild that
 package) so Xmake does not reuse a previous binary. Update affected notices
 and commit MiniRTC. When the notice catalog changes,
@@ -666,8 +664,8 @@ shows the platform name. Existing history without platform metadata shows
 `未知` until host information is received from a subsequent connection.
 
 For black-screen diagnosis, keep Xcode's debug console open and look for
-`CrossDesk` and `VideoToolbox` messages. With VideoToolbox H.264 decoding selected, look for
-`VideoToolbox decoded frame` from MiniRTC and `CrossDesk delivered latest frame`
+`CaCrRemote` and `VideoToolbox` messages. With VideoToolbox H.264 decoding selected, look for
+`VideoToolbox decoded frame` from MiniRTC and `CaCrRemote delivered latest frame`
 from the iOS bridge. Other codec paths do not produce the VideoToolbox message.
 If decoded frames do not reach the bridge, check that the selected stream is
 named `Display1`, `Display2`, and so on. If no frames decode, check the selected
@@ -726,10 +724,10 @@ clipboard, file, local thumbnail and Keychain behavior.
 Validate a built bundle using:
 
 ```sh
-python3 apps/ios/scripts/verify_app_bundle.py /path/to/CrossDeskMobile.app
+python3 apps/ios/scripts/verify_app_bundle.py /path/to/CaCrRemoteMobile.app
 ```
 
-For a release, first commit all application and submodule changes, regenerate
+For a release, first commit all application and vendored dependency changes, regenerate
 notices for the committed dependency revision, and check out the intended
 version tag. Publish the tag and its referenced MiniRTC commit to the public repositories
 before distributing the app. Local tag verification cannot prove that recipients
@@ -737,19 +735,19 @@ can fetch an unpublished commit. With an App Store-capable development team
 configured in Xcode:
 
 ```sh
-xcodebuild -project apps/ios/CrossDeskMobile.xcodeproj \
-  -scheme CrossDeskMobile -configuration Release \
+xcodebuild -project apps/ios/CaCrRemoteMobile.xcodeproj \
+  -scheme CaCrRemoteMobile -configuration Release \
   -destination 'generic/platform=iOS' \
-  -archivePath /tmp/CrossDeskMobile.xcarchive \
-  CROSSDESK_RELEASE_BUILD=YES archive
+  -archivePath /tmp/CaCrRemoteMobile.xcarchive \
+  CACRREMOTE_RELEASE_BUILD=YES archive
 
 python3 apps/ios/scripts/verify_app_bundle.py \
-  /tmp/CrossDeskMobile.xcarchive/Products/Applications/CrossDeskMobile.app \
+  /tmp/CaCrRemoteMobile.xcarchive/Products/Applications/CaCrRemoteMobile.app \
   --require-release
 
-xcodebuild -exportArchive -archivePath /tmp/CrossDeskMobile.xcarchive \
+xcodebuild -exportArchive -archivePath /tmp/CaCrRemoteMobile.xcarchive \
   -exportOptionsPlist apps/ios/ExportOptions-AppStore.plist \
-  -exportPath /tmp/CrossDeskMobile-AppStore
+  -exportPath /tmp/CaCrRemoteMobile-AppStore
 ```
 
 Set a new `CURRENT_PROJECT_VERSION` for each upload. The export configuration

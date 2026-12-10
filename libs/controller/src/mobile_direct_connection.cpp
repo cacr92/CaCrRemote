@@ -5,7 +5,7 @@
 
 #include "lan_session_manager.h"
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 namespace {
 constexpr unsigned kDefaultPort = 52888;
 }
@@ -87,7 +87,7 @@ bool DirectConnection::Start(MiniRtcPeerPtr* peer, const std::string& endpoint,
     };
     hooks.error = [](const auto&) {};
     hooks.diagnostic = [](const std::string& line) {
-      std::fprintf(stderr, "CrossDesk LAN dial %s\n", line.c_str());
+      std::fprintf(stderr, "CaCrRemote LAN dial %s\n", line.c_str());
     };
     auto manager = std::make_unique<lan::SessionManager>(peer, std::move(hooks));
     auto session =
@@ -131,4 +131,4 @@ void DirectConnection::Stop() {
   }
   std::atomic_store(&impl_->session, std::shared_ptr<lan::Session>{});
 }
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller

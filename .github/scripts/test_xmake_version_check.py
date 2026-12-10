@@ -15,7 +15,7 @@ BASH = shutil.which("bash")
 @unittest.skipUnless(BASH, "Bash is required to exercise the CI version check")
 class XmakeVersionCheckTest(unittest.TestCase):
     def check(self, version_output=None, *, minimum="3.1.1", status=0, arguments=()):
-        with tempfile.TemporaryDirectory(prefix="crossdesk-xmake-check-") as directory:
+        with tempfile.TemporaryDirectory(prefix="cacrremote-xmake-check-") as directory:
             root = Path(directory)
             output_file = root / "github-output"
             output_file.write_text("existing-output=preserved\n", encoding="utf-8")

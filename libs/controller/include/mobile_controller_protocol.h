@@ -13,7 +13,7 @@
 #include <cstring>
 #include <cmath>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 inline std::string PrivacyMessage(int flag, bool block_local_input) {
   if (flag < 0 || flag > 3) return {};
   RemoteAction action{};
@@ -70,6 +70,6 @@ inline nlohmann::json NetworkReport(const MiniRtcNetTrafficStats& stats, MiniRtc
     {"data", traffic(stats.data_inbound_stats, stats.data_outbound_stats)},
     {"total", traffic(stats.total_inbound_stats, stats.total_outbound_stats)}};
 }
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

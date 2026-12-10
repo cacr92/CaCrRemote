@@ -10,8 +10,8 @@
 #include <optional>
 #include <string>
 
-namespace crossdesk::lan {
-// Keep the password record format aligned with crossdesk-server.
+namespace cacrremote::lan {
+// Keep the password record format aligned with cacrremote-server.
 // Stored in identity.json. The hash identifies the algorithm,
 // version and work factors; unrecognized formats never fall back to SHA-256.
 struct DevicePasswordRecord {
@@ -28,6 +28,6 @@ bool Verify(const DevicePasswordRecord& record, const std::string& password);
 bool IsCurrent(const DevicePasswordRecord& record);
 }  // namespace DevicePassword
 
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan
 
 #endif

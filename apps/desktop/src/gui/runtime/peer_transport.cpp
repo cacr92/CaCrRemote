@@ -11,7 +11,7 @@
 #include <mutex>
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Json = nlohmann::json;
 using LocalSender = std::function<bool(Json)>;
@@ -100,4 +100,4 @@ int PeerUpdateConnectionParams(MiniRtcPeerPtr* peer, const MiniRtcConnectionPara
   }
   return MiniRtcUpdateConnectionParams(peer, &params);
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

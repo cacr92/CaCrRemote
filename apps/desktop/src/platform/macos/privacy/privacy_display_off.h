@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class MacPrivacyDisplayOff {
  public:
@@ -32,6 +32,6 @@ class MacPrivacyDisplayOff {
 
 int RunMacPrivacyDisplayGuard();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

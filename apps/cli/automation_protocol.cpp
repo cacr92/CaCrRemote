@@ -6,7 +6,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace crossdesk::cli::automation {
+namespace cacrremote::cli::automation {
 void Fields(const json &j, std::initializer_list<const char *> names) {
   if (!j.is_object())
     throw std::invalid_argument("INVALID_REQUEST");
@@ -345,4 +345,4 @@ std::vector<Step> BuildUnlockSteps(const std::string &password, bool macos) {
   steps.insert(steps.end(), enter.begin(), enter.end());
   return steps;
 }
-} // namespace crossdesk::cli::automation
+} // namespace cacrremote::cli::automation

@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crossdesk::private_file {
+namespace cacrremote::private_file {
 // User-only files, atomic replacement, and rejection of shared/linked stores.
 void EnsureDirectory(const std::filesystem::path& directory,
                      bool protect_existing = false);

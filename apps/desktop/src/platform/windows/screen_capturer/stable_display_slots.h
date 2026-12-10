@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Logical DisplayN slots live for one capture session. A missing monitor keeps
 // its slot; newly attached outputs cannot replace it just by becoming primary.
@@ -44,6 +44,6 @@ class StableDisplaySlots {
   std::vector<std::string> identities_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

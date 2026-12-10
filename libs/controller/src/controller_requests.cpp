@@ -1,7 +1,7 @@
 #include "controller_session.h"
 #include <stream_names.h>
 
-namespace crossdesk {
+namespace cacrremote {
 using nlohmann::json;
 
 uint64_t ControllerSession::RequestRemote(const std::string &method, json arguments) {
@@ -57,9 +57,9 @@ std::string ControllerSession::InputResult() {
   }
   return input_requests_.empty() ? input_result_ : "pending";
 }
-} // namespace crossdesk
+} // namespace cacrremote
 
-namespace crossdesk {
+namespace cacrremote {
 uint64_t ControllerSession::Clipboard(bool write, const std::string &text) {
   namespace clip = web_clipboard;
   if (!Connected() || !control_ || !clipboard_ready_ || remote_results_.size() >= 512 ||
@@ -73,12 +73,12 @@ uint64_t ControllerSession::Clipboard(bool write, const std::string &text) {
   if (!sent) { remote_results_.erase(id); return 0; }
   return id;
 }
-} // namespace crossdesk
+} // namespace cacrremote
 
-namespace crossdesk {
+namespace cacrremote {
 nlohmann::json ControllerSession::Files(const nlohmann::json &request) {
   if (!Connected()) throw std::invalid_argument("NOT_READY");
   if (!files_) throw std::invalid_argument("FILES_UNSUPPORTED");
   return files_->Command(request);
 }
-} // namespace crossdesk
+} // namespace cacrremote

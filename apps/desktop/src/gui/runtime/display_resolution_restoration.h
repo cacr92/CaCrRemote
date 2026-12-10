@@ -14,7 +14,7 @@
 
 #include <display_resolution.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Application-thread state. Each callback owns the original native display
 // mode, so restoration does not depend on capture still running or slot order.
@@ -56,6 +56,6 @@ private:
   std::map<std::string, Restore> originals_;
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

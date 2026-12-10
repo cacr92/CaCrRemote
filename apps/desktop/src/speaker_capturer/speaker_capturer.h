@@ -9,7 +9,7 @@
 
 #include <functional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class SpeakerCapturer {
  public:
@@ -42,5 +42,5 @@ class SpeakerCapturer {
  protected:
   bool mute_local_output_ = false;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

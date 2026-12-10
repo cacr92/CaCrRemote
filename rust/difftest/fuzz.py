@@ -34,7 +34,7 @@ def dumps(value):
 def run(binary, lines):
     # A private working directory: a session with no directory writes to "."
     # and the two implementations must not see each other's files.
-    workdir = tempfile.mkdtemp(prefix="crossdesk-fuzz-")
+    workdir = tempfile.mkdtemp(prefix="cacrremote-fuzz-")
     try:
         result = subprocess.run(
             [str(binary)],

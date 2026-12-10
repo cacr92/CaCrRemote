@@ -16,10 +16,10 @@
 #include <thread>
 #include <utility>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
-constexpr std::string_view kRequest = "CrossDesk.Activate.v1";
+constexpr std::string_view kRequest = "CaCrRemote.Activate.v1";
 constexpr std::size_t kMaxActivationToken = 4096;
 
 #if defined(__linux__)
@@ -31,7 +31,7 @@ std::string Environment(const char* name) {
 
 std::string ActivationDirectory() {
   // Match the single-instance guard's user scope, independent of TMPDIR/HOME.
-  return "/tmp/crossdesk-activation-" + std::to_string(geteuid());
+  return "/tmp/cacrremote-activation-" + std::to_string(geteuid());
 }
 
 bool PrivateDirectory(bool create, std::string& error) {
@@ -61,7 +61,7 @@ std::string ActivationPath(const std::string& application, std::string& error) {
   }
   std::string session = "macos";
 #if defined(__linux__)
-  if (!Environment("CROSSDESK_HEADLESS_ACTIVE").empty()) {
+  if (!Environment("CACRREMOTE_HEADLESS_ACTIVE").empty()) {
     error = "Window activation is unavailable in a headless session";
     return {};
   }
@@ -240,9 +240,9 @@ bool RequestInstanceActivation(std::string& error, const std::string& applicatio
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   } while (true);
   close(fd);
-  error = "Cannot notify the existing CrossDesk window in this graphical session: " +
+  error = "Cannot notify the existing CaCrRemote window in this graphical session: " +
           std::string(strerror(last_error));
   return false;
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

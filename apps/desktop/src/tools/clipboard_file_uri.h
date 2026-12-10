@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crossdesk::clipboard_uri {
+namespace cacrremote::clipboard_uri {
 
 inline std::string Encode(const std::string& path) {
   constexpr char hex[] = "0123456789ABCDEF";
@@ -62,6 +62,6 @@ inline std::vector<std::string> Decode(std::string_view text) {
   return paths;
 }
 
-}  // namespace crossdesk::clipboard_uri
+}  // namespace cacrremote::clipboard_uri
 
 #endif

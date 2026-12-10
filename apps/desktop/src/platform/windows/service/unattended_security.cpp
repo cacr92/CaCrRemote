@@ -20,7 +20,7 @@ extern "C" NTSYSAPI NTSTATUS NTAPI NtSetSecurityObject(
 #include <memory>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 struct ScopedHandle {
@@ -465,9 +465,9 @@ bool IsLocalSystemProcess() {
 
 namespace unattended_detail {
 
-DWORD RemoveCrossDeskAppData(const std::filesystem::path& app_data) {
+DWORD RemoveCaCrRemoteAppData(const std::filesystem::path& app_data) {
   if (!app_data.is_absolute()) return ERROR_INVALID_NAME;
-  return RemoveProfileEntry(app_data / L"CrossDesk", false);
+  return RemoveProfileEntry(app_data / L"CaCrRemote", false);
 }
 
 DWORD RemovePrivateDirectory(const std::filesystem::path& root) {
@@ -739,4 +739,4 @@ bool WritePrivateMachineFile(const std::filesystem::path& root,
 }
 
 }  // namespace unattended_detail
-}  // namespace crossdesk
+}  // namespace cacrremote

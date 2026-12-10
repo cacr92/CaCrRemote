@@ -1,7 +1,7 @@
 # Sponsorship platform icons
 
 These platform marks identify external sponsorship links. They remain the
-property of their respective owners and are not covered by CrossDesk's own
+property of their respective owners and are not covered by CaCrRemote's own
 artwork license. Retrieved on 2026-10-19.
 
 - `afdian.png`: [AFDIAN](https://afdian.com/) navigation logo, downloaded from
@@ -16,6 +16,6 @@ artwork license. Retrieved on 2026-10-19.
   permit the logo to identify a link to GitHub.
 
 - `hualongai.png` uses the supplied HuaLongAI (华龙算力) logo, proportionally
-  resized to 160 × 160 for the [sponsor link](https://crossdesk.hualong-ai.com/).
+  resized to 160 × 160 for the [sponsor link](https://cacrremote.hualong-ai.com/).
 - `zhenapi.png` uses the supplied ZhenAPI.AI (真API) logo, resized to
-  160 × 160 for its [sponsor link](https://zhenapi.ai/p/crossdesk).
+  160 × 160 for its [sponsor link](https://zhenapi.ai/p/cacrremote).

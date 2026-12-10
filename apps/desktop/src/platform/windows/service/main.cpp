@@ -10,7 +10,7 @@ namespace {
 
 void PrintUsage() {
   std::cout
-      << "CrossDesk Windows service skeleton\n"
+      << "CaCrRemote Windows service skeleton\n"
       << "  --service    Run under the Windows Service Control Manager\n"
       << "  --console    Run the service loop in console mode\n"
       << "  --install    Install the service for the current executable\n"
@@ -25,7 +25,7 @@ void PrintUsage() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  crossdesk::CrossDeskServiceHost host;
+  cacrremote::CaCrRemoteServiceHost host;
 
   if (argc <= 1) {
     PrintUsage();
@@ -40,37 +40,37 @@ int main(int argc, char* argv[]) {
     return host.RunInConsole();
   }
   if (command == "--install") {
-    const auto executable_path = crossdesk::platform::CurrentExecutablePath();
+    const auto executable_path = cacrremote::platform::CurrentExecutablePath();
     bool success = !executable_path.empty() &&
-                   crossdesk::InstallCrossDeskService(executable_path);
+                   cacrremote::InstallCaCrRemoteService(executable_path);
     std::cout << (success ? "install ok" : "install failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--uninstall") {
-    bool success = crossdesk::UninstallCrossDeskService();
+    bool success = cacrremote::UninstallCaCrRemoteService();
     std::cout << (success ? "uninstall ok" : "uninstall failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--start") {
-    bool success = crossdesk::StartCrossDeskService();
+    bool success = cacrremote::StartCaCrRemoteService();
     std::cout << (success ? "start ok" : "start failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--stop") {
-    bool success = crossdesk::StopCrossDeskService();
+    bool success = cacrremote::StopCaCrRemoteService();
     std::cout << (success ? "stop ok" : "stop failed") << std::endl;
     return success ? 0 : 1;
   }
   if (command == "--sas") {
-    std::cout << crossdesk::QueryCrossDeskService("sas") << std::endl;
+    std::cout << cacrremote::QueryCaCrRemoteService("sas") << std::endl;
     return 0;
   }
   if (command == "--ping") {
-    std::cout << crossdesk::QueryCrossDeskService("ping") << std::endl;
+    std::cout << cacrremote::QueryCaCrRemoteService("ping") << std::endl;
     return 0;
   }
   if (command == "--status") {
-    std::cout << crossdesk::QueryCrossDeskService("status") << std::endl;
+    std::cout << cacrremote::QueryCaCrRemoteService("status") << std::endl;
     return 0;
   }
 

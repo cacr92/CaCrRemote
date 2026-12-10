@@ -10,7 +10,7 @@
 #include <array>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Used only by the interactive frontend, on its UI thread.
 class SessionMicrophoneDefaults {
@@ -27,6 +27,6 @@ class SessionMicrophoneDefaults {
   std::array<std::wstring, 4> snapshot_{};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

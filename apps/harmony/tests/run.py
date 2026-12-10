@@ -21,7 +21,7 @@ parser.add_argument('--desktop', action='store_true', help='Also test the Slint 
 parser.add_argument('--mobile', action='store_true', help='Test mobile controller models, lifecycle and shared Android protocol')
 args = parser.parse_args()
 
-with tempfile.TemporaryDirectory(prefix='crossdesk-harmony-test-') as temporary:
+with tempfile.TemporaryDirectory(prefix='cacrremote-harmony-test-') as temporary:
     work = Path(temporary)
     for directory in ['multimodalinput', 'info', 'multimedia', 'ohaudio', 'hilog', 'native_window', 'native_buffer', 'native_image']:
         (work / directory).symlink_to(HEADERS / directory, target_is_directory=True)
@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='crossdesk-harmony-test-') as temporary:
     yuv_headers = list(packages.glob('l/libyuv/*/*/include'))
     if not yuv_headers:
         raise SystemExit('Build the native dependencies first to obtain libyuv.')
-    run([*common, '-I' + str(yuv_headers[0]), '-I' + str(ROOT / 'deps/submodules/minirtc/src/api'),
+    run([*common, '-I' + str(yuv_headers[0]), '-I' + str(ROOT / 'deps/minirtc/src/api'),
          APP / 'tests/capture_test.cpp', APP / 'native/capture.cpp', '-o', work / 'capture_test'])
     run([work / 'capture_test'])
     print('Capture authorization timing, frames/audio, privacy pause/resume and cleanup tests passed.')
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='crossdesk-harmony-test-') as temporary:
         android = ROOT / 'apps/android'
         for test in ['controller_protocol_test', 'video_pipeline_test']:
             run([*common, '-pthread', '-I' + str(headers[0]), '-I' + str(android / 'native'),
-                 '-I' + str(ROOT / 'deps/submodules/minirtc/src/api'),
+                 '-I' + str(ROOT / 'deps/minirtc/src/api'),
                  android / 'test/native' / (test + '.cpp'), ROOT / 'libs/wire/src/remote_action.cpp', '-o', work / test])
             run([work / test])
         run([*common, '-I' + str(ROOT / 'libs/controller/include'),
@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix='crossdesk-harmony-test-') as temporary:
         desktop = ROOT / 'apps/desktop/src'
         includes = [APP / 'desktop-port', headers[0], desktop, desktop / 'screen_capturer',
                     desktop / 'speaker_capturer', desktop / 'device_controller',
-                    desktop / 'common', desktop / 'gui', ROOT / 'deps/submodules/minirtc/src/api']
+                    desktop / 'common', desktop / 'gui', ROOT / 'deps/minirtc/src/api']
         run([*common, '-std=c++20', *['-I' + str(p) for p in includes],
              APP / 'tests/desktop_devices_test.cpp', APP / 'desktop-port/devices.cpp',
              APP / 'desktop-port/keyboard_hook.cpp', *sources,

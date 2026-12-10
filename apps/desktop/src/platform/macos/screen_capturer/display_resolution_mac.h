@@ -20,7 +20,7 @@
 #include "display_info.h"
 #include <display_resolution.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline DisplayResolution MacDisplayResolution(CGDisplayModeRef mode) {
   if (!mode)
@@ -139,7 +139,7 @@ public:
     return result;
   }
 
-  // Change only refresh rate on CrossDesk's own headless display.
+  // Change only refresh rate on CaCrRemote's own headless display.
   CGDisplayModeRef AtRefreshRate(int hz) const {
     if (!current || !modes_) return nullptr;
     const auto size = MacDisplayResolution(current);
@@ -271,6 +271,6 @@ CaptureMacDisplayResolution(const std::vector<DisplayInfo> &displays,
   };
 }
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

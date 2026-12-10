@@ -10,7 +10,7 @@
 #include "shared_identity.h"
 #include "platform/windows/winrt_apartment.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 int GuiApplication::RunUnattended(void* stop_event, UnattendedPower& power) {
   if (!stop_event || !IsLocalSystemProcess() ||
@@ -22,7 +22,7 @@ int GuiApplication::RunUnattended(void* stop_event, UnattendedPower& power) {
   if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || session == 0)
     return 1;
 
-  path_manager_ = std::make_unique<PathManager>("CrossDesk");
+  path_manager_ = std::make_unique<PathManager>("CaCrRemote");
   std::string identity_error;
   shared_identity_ = SharedHostIdentity::AcquireHost(identity_error);
   if (!shared_identity_) {
@@ -153,4 +153,4 @@ int GuiApplication::RunUnattended(void* stop_event, UnattendedPower& power) {
   SDL_Quit();
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

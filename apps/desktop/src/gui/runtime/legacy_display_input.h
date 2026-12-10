@@ -15,7 +15,7 @@
 
 #include "minirtc.h"
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 // Hosts predating per-packet display targeting inject into their selected
 // capture. Serialize selection, mouse and keyboard on one reliable stream.
@@ -44,6 +44,6 @@ class LegacyDisplayInput {
   std::deque<Packet> pending_;
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

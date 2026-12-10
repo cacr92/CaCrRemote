@@ -12,7 +12,7 @@
 #include "private_file.h"
 #include "unattended_config.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Json = nlohmann::json;
 constexpr wchar_t kSnapshot[] = L"shared-identity.json";
@@ -464,4 +464,4 @@ bool SharedHostIdentity::CommitInitialSnapshot(const std::string& contents, std:
   } catch (const std::exception& failure) { error = failure.what(); return false; }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

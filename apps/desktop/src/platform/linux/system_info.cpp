@@ -12,7 +12,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::string GetMac() {
   const int socket_fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -78,4 +78,4 @@ bool IsWaylandSession() {
   return display && display[0] != '\0';
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

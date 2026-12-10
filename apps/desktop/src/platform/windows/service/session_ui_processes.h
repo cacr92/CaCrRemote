@@ -12,7 +12,7 @@
 
 #include <cwchar>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct SessionUiProcesses {
   bool logon = false;
@@ -44,6 +44,6 @@ inline SessionUiProcesses QuerySessionUiProcesses(DWORD session_id) {
   return result;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

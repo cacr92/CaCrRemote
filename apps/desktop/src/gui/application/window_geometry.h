@@ -9,7 +9,7 @@
 
 #include <algorithm>
 
-namespace crossdesk::window_geometry {
+namespace cacrremote::window_geometry {
 
 struct PhysicalRect {
   int x = 0;
@@ -44,6 +44,6 @@ constexpr PhysicalPosition BottomRightPosition(const PhysicalRect& bounds,
   };
 }
 
-}  // namespace crossdesk::window_geometry
+}  // namespace cacrremote::window_geometry
 
 #endif

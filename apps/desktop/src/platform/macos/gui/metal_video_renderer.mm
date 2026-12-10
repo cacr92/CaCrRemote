@@ -22,34 +22,34 @@
 #include "rd_log.h"
 
 // Input belongs to the Slint surface and the native window frame.
-@interface CrossDeskDecorationView : NSView
+@interface CaCrRemoteDecorationView : NSView
 @end
 
-@implementation CrossDeskDecorationView
+@implementation CaCrRemoteDecorationView
 - (NSView*)hitTest:(NSPoint)point {
   return nil;
 }
 @end
 
-@interface CrossDeskMetalVideoView : CrossDeskDecorationView
+@interface CaCrRemoteMetalVideoView : CaCrRemoteDecorationView
 @property(nonatomic, readonly) CAMetalLayer* surface;
 - (NSSize)updateViewport;
 @end
 
-@interface CrossDeskStreamTitleView : NSView
+@interface CaCrRemoteStreamTitleView : NSView
 @property(nonatomic, copy) BOOL (^windowLayoutHandler)(NSWindow* window);
 @property(nonatomic, copy) void (^surfaceInvalidationHandler)(void);
 @property(nonatomic, copy) void (^resizeVideoHandler)(NSWindow*);
 @property(nonatomic) BOOL windowLayoutPending;
 - (instancetype)initWithWindow:(NSWindow*)window;
-- (crossdesk::MacMetalVideoRenderer::DisplayTabHover)hoveredDisplayTab;
+- (cacrremote::MacMetalVideoRenderer::DisplayTabHover)hoveredDisplayTab;
 - (void)setSelectedDisplay:(int)selected animated:(BOOL)animated;
 - (void)setDisplays:(const std::vector<std::string>&)labels fullNames:(const std::vector<std::string>&)fullNames selected:(int)selected
           canOpen:(BOOL)canOpen openLabel:(const std::string&)openLabel openHelp:(const std::string&)openHelp
           activate:(std::function<void(int, bool)>)activate;
 @end
 
-@implementation CrossDeskMetalVideoView
+@implementation CaCrRemoteMetalVideoView
 
 - (instancetype)initWithFrame:(NSRect)frame {
   self = [super initWithFrame:frame];
@@ -72,7 +72,7 @@
 - (NSSize)updateViewport {
   const NSSize content = self.window.contentView.bounds.size;
   bool transitioning = false;
-  const CGFloat inset = crossdesk::StreamWindowVideoTransitionInset(
+  const CGFloat inset = cacrremote::StreamWindowVideoTransitionInset(
       (__bridge void*)self, content.width, content.height, &transitioning);
   NSRect viewport = self.bounds;
   viewport.size.height = std::max<CGFloat>(1, NSHeight(viewport) - inset);
@@ -92,7 +92,7 @@
 
 @end
 
-@implementation CrossDeskStreamTitleView {
+@implementation CaCrRemoteStreamTitleView {
   NSScrollView* _displayTabs;
   NSMutableArray<NSButton*>* _displaySelectors;
   std::function<void(int, bool)> _activateDisplay;
@@ -107,7 +107,7 @@
     // backing behind the floating controls while it composites two Space sizes.
     NSView* content = window.contentView;
     NSView* frame = content.superview;
-    _titlebarBackground = [[CrossDeskDecorationView alloc] initWithFrame:NSZeroRect];
+    _titlebarBackground = [[CaCrRemoteDecorationView alloc] initWithFrame:NSZeroRect];
     _titlebarBackground.wantsLayer = YES;
     _titlebarBackground.layer.backgroundColor = NSColor.whiteColor.CGColor;
     _titlebarBackground.translatesAutoresizingMaskIntoConstraints = NO;
@@ -173,7 +173,7 @@
   if (button.enabled && _activateDisplay) _activateDisplay(static_cast<int>(button.tag), true);
 }
 
-- (crossdesk::MacMetalVideoRenderer::DisplayTabHover)hoveredDisplayTab {
+- (cacrremote::MacMetalVideoRenderer::DisplayTabHover)hoveredDisplayTab {
   NSWindow* window = self.window;
   if (!_displayTabs || !window.isVisible || self.isHiddenOrHasHiddenAncestor) return {};
   NSPoint point = window.mouseLocationOutsideOfEventStream;
@@ -306,7 +306,7 @@
   if (self.resizeVideoHandler) self.resizeVideoHandler(notification.object);
   // The compositor scales the existing image during the Space animation.
   // The titlebar and cached frame only need refreshing at its final size.
-  if (crossdesk::IsStreamWindowFullscreenTransitioning(
+  if (cacrremote::IsStreamWindowFullscreenTransitioning(
           (__bridge void*)_streamWindow.contentView)) return;
   [self invalidateVideoSurface];
   self.windowLayoutPending = YES;
@@ -357,7 +357,7 @@
 
 @end
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 // Six pending frames cover 50 ms of 120 Hz presentation. Metal can own two
@@ -484,7 +484,7 @@ bool ConfigureStreamWindowChrome(NSWindow* window) {
 NSTitlebarAccessoryViewController* InstallStreamTitlebar(NSWindow* window) {
   auto* controller = [[NSTitlebarAccessoryViewController alloc] init];
   controller.layoutAttribute = NSLayoutAttributeLeading;
-  auto* title = [[CrossDeskStreamTitleView alloc] initWithWindow:window];
+  auto* title = [[CaCrRemoteStreamTitleView alloc] initWithWindow:window];
   controller.view = title;
   [window addTitlebarAccessoryViewController:controller];
   window.titleVisibility = NSWindowTitleHidden;
@@ -776,16 +776,16 @@ bool ConfigureDetachedDisplayTab(void* slint_view, const std::string& label, con
   @autoreleasepool {
     NSWindow* window = ((__bridge NSView*)slint_view).window;
     if (!window.contentView.superview || !(window.styleMask & NSWindowStyleMaskTitled)) return false;
-    CrossDeskStreamTitleView* title = nil;
+    CaCrRemoteStreamTitleView* title = nil;
     for (NSTitlebarAccessoryViewController* controller in window.titlebarAccessoryViewControllers) {
-      if ([controller.view isKindOfClass:CrossDeskStreamTitleView.class]) {
-        title = static_cast<CrossDeskStreamTitleView*>(controller.view);
+      if ([controller.view isKindOfClass:CaCrRemoteStreamTitleView.class]) {
+        title = static_cast<CaCrRemoteStreamTitleView*>(controller.view);
         break;
       }
     }
     if (!title) {
       ConfigureStreamWindowChrome(window);
-      title = static_cast<CrossDeskStreamTitleView*>(InstallStreamTitlebar(window).view);
+      title = static_cast<CaCrRemoteStreamTitleView*>(InstallStreamTitlebar(window).view);
     }
     [title setDisplays:{label} fullNames:{full_name} selected:0 canOpen:NO openLabel:{} openHelp:{} activate:{}];
     return true;
@@ -800,7 +800,7 @@ struct MacMetalVideoRenderer::Impl {
   std::shared_ptr<SharedFrameState> frames =
       std::make_shared<SharedFrameState>();
   NSView* slint_view = nil;
-  CrossDeskMetalVideoView* video_view = nil;
+  CaCrRemoteMetalVideoView* video_view = nil;
   NSLayoutConstraint* video_top = nil;
   NSTitlebarAccessoryViewController* title_accessory_controller = nil;
   CAMetalLayer* metal_layer = nil;
@@ -935,7 +935,7 @@ struct MacMetalVideoRenderer::Impl {
       drawable_request.reset();
       drawable_ready = {};
       NSWindow* window = slint_view.window;
-      ((CrossDeskStreamTitleView*)title_accessory_controller.view).resizeVideoHandler = nil;
+      ((CaCrRemoteStreamTitleView*)title_accessory_controller.view).resizeVideoHandler = nil;
       if (video_view != nil) {
         [video_view removeFromSuperview];
       }
@@ -1322,7 +1322,7 @@ bool MacMetalVideoRenderer::Attach(void* opaque_slint_view,
     impl_->slint_view.layer.backgroundColor = NSColor.clearColor.CGColor;
 
     impl_->video_view =
-        [[CrossDeskMetalVideoView alloc] initWithFrame:requested_view.frame];
+        [[CaCrRemoteMetalVideoView alloc] initWithFrame:requested_view.frame];
     impl_->video_view.translatesAutoresizingMaskIntoConstraints = NO;
     impl_->metal_layer = impl_->video_view.surface;
     impl_->metal_layer.device = impl_->device;
@@ -1355,7 +1355,7 @@ bool MacMetalVideoRenderer::Attach(void* opaque_slint_view,
 
     if (main_window) {
       impl_->title_accessory_controller = InstallStreamTitlebar(window);
-      auto* title_view = static_cast<CrossDeskStreamTitleView*>(impl_->title_accessory_controller.view);
+      auto* title_view = static_cast<CaCrRemoteStreamTitleView*>(impl_->title_accessory_controller.view);
       const auto surface_dirty_flag = impl_->native_surface_needs_redraw;
       title_view.surfaceInvalidationHandler = ^{
         surface_dirty_flag->store(true, std::memory_order_release);
@@ -1390,18 +1390,18 @@ void MacMetalVideoRenderer::SetDisplayTabs(const std::vector<std::string>& label
                                            bool can_open, const std::string& open_label,
                                            const std::string& open_help,
                                            std::function<void(int, bool)> activate) {
-  auto* title = static_cast<CrossDeskStreamTitleView*>(impl_->title_accessory_controller.view);
+  auto* title = static_cast<CaCrRemoteStreamTitleView*>(impl_->title_accessory_controller.view);
   [title setDisplays:labels fullNames:full_names selected:selected canOpen:can_open openLabel:open_label
             openHelp:open_help activate:std::move(activate)];
 }
 
 void MacMetalVideoRenderer::SetSelectedDisplayTab(int selected) {
-  auto* title = static_cast<CrossDeskStreamTitleView*>(impl_->title_accessory_controller.view);
+  auto* title = static_cast<CaCrRemoteStreamTitleView*>(impl_->title_accessory_controller.view);
   [title setSelectedDisplay:selected animated:YES];
 }
 
 MacMetalVideoRenderer::DisplayTabHover MacMetalVideoRenderer::HoveredDisplayTab() const {
-  auto* title = static_cast<CrossDeskStreamTitleView*>(impl_->title_accessory_controller.view);
+  auto* title = static_cast<CaCrRemoteStreamTitleView*>(impl_->title_accessory_controller.view);
   return title ? [title hoveredDisplayTab] : DisplayTabHover{};
 }
 
@@ -1726,4 +1726,4 @@ bool MacMetalVideoRenderer::CopyLatestNv12(
          0;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

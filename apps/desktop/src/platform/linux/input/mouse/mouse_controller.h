@@ -21,7 +21,7 @@ struct DBusConnection;
 struct DBusMessageIter;
 struct _XDisplay;
 
-namespace crossdesk {
+namespace cacrremote {
 
 class PlatformMouseController final : public MouseController {
  public:
@@ -87,5 +87,5 @@ class PlatformMouseController final : public MouseController {
   double wayland_absolute_scale_ = 1.0;
   bool using_shared_wayland_session_ = false;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

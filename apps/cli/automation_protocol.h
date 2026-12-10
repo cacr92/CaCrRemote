@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk::cli::automation {
+namespace cacrremote::cli::automation {
 using nlohmann::json;
 void Fields(const json &, std::initializer_list<const char *> names);
 int Number(const json &, const char *key, int low, int high, int fallback);
@@ -39,6 +39,6 @@ std::vector<Step> BuildInputSteps(const json &action,
 std::vector<std::vector<Step>> BuildInputSequence(const json &action,
                                                 const InputGeometry &geometry);
 std::vector<Step> BuildUnlockSteps(const std::string &password, bool macos);
-} // namespace crossdesk::cli::automation
+} // namespace cacrremote::cli::automation
 
 #endif

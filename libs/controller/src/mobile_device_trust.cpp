@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 // The platform must durably save the seed in its secure store before using it.
 // A missing seed may be generated on first use; a malformed one must never be
 // replaced automatically, since that would invalidate existing pairings.
@@ -47,7 +47,7 @@ class DeviceTrustIdentity::Impl {
 
   std::string PairingInfo(const std::string& device_id, const std::string& name) const {
     Require(Label(device_id) && Label(name));
-    return nlohmann::json{{"type", "crossdesk-pairing"}, {"version", 1},
+    return nlohmann::json{{"type", "cacrremote-pairing"}, {"version", 1},
         {"public_key", public_key_}, {"device_id", device_id}, {"name", name}}.dump();
   }
 
@@ -66,7 +66,7 @@ class DeviceTrustIdentity::Impl {
           !message.at("nonce").is_string()) return std::string{};
       const auto nonce = message.at("nonce").get<std::string>();
       if (!IsHex(nonce, 32) || !Label(device_id) || !Label(name)) return std::string{};
-      const auto transcript = nlohmann::json::array({"crossdesk.device-trust.v1", nonce,
+      const auto transcript = nlohmann::json::array({"cacrremote.device-trust.v1", nonce,
           public_key_, device_id, name}).dump();
       std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
       std::array<unsigned char, 64> signature{};
@@ -137,4 +137,4 @@ bool DeviceTrustIdentity::IsChallenge(std::string_view data) noexcept {
     return message.is_object() && message.contains("type") && message["type"] == "device_trust_challenge";
   } catch (const std::exception&) { return false; }
 }
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller

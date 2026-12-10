@@ -14,7 +14,7 @@
 
 #include "private_file.h"
 
-namespace crossdesk::device_identity_store {
+namespace cacrremote::device_identity_store {
 namespace {
 void Require(bool ok) {
   if (!ok) throw std::runtime_error("Device identity store unavailable or invalid");
@@ -104,4 +104,4 @@ void Update(const std::filesystem::path& directory,
     private_file::Write(directory / "identity.json", after.value);
 }
 
-}  // namespace crossdesk::device_identity_store
+}  // namespace cacrremote::device_identity_store

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool PreferUserDesktopInput(bool user_desktop_active,
                                    bool consent_ui_visible) {
@@ -76,5 +76,5 @@ bool DispatchDesktopInput(ProbeUserDesktop probe_user, SendUser send_user,
   return (current_user ? send_user() : send_secure()).delivered;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif  // _DESKTOP_TRANSITION_POLICY_H_

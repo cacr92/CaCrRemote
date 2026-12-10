@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use crossdesk_controller::file_transfer_core::{ReceiveState, ReceiveStatus, SendFn};
-use crossdesk_core::file_receiver::FileReceiver;
+use cacrremote_controller::file_transfer_core::{ReceiveState, ReceiveStatus, SendFn};
+use cacrremote_core::file_receiver::FileReceiver;
 use serde::Serialize;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -158,11 +158,11 @@ mod tests {
     #[test]
     fn configured_directory_applies_to_new_and_existing_receivers() {
         let transfers = Transfers::default();
-        let directory = std::env::temp_dir().join("crossdesk-received");
+        let directory = std::env::temp_dir().join("cacrremote-received");
         transfers.set_directory(Some(directory.clone()));
         let receiver = transfers.receiver("111111111", Arc::new(|_, _| 0));
         assert_eq!(receiver.output_dir(), directory);
-        let next = std::env::temp_dir().join("crossdesk-received-next");
+        let next = std::env::temp_dir().join("cacrremote-received-next");
         transfers.set_directory(Some(next.clone()));
         assert_eq!(receiver.output_dir(), next);
         transfers.set_directory(None);

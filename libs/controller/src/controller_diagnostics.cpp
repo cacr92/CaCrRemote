@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 // Signaling errors and SDP can contain credentials. Only audited transport
 // events reach this sink; arbitrary MiniRTC messages remain suppressed.
@@ -79,7 +79,7 @@ public:
       : file_(directory + "/transport.log", 1024 * 1024, 2) {}
   void Write(const std::string &event, const MiniRtcLogRecord *record = nullptr) {
     if (event.empty()) return;
-    spdlog::details::log_msg message("crossdesk", spdlog::level::info, event);
+    spdlog::details::log_msg message("cacrremote", spdlog::level::info, event);
     if (record) {
       message.level = static_cast<spdlog::level::level_enum>(record->level);
       message.time = spdlog::log_clock::time_point(std::chrono::microseconds(record->timestamp_us));
@@ -125,4 +125,4 @@ void WriteControllerDiagnostic(const std::string &message) noexcept {
     if (writer) writer->Write(message);
   } catch (...) {}
 }
-} // namespace crossdesk
+} // namespace cacrremote

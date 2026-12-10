@@ -49,7 +49,7 @@ if [ ! -x "$oracle" ] || [ "$here/cpp/main.cpp" -nt "$oracle" ] ||
   "$cxx" -std=c++20 -O1 -ffp-contract=off -I "$repo/libs/wire/include" \
     -I "$repo/libs/controller/include" -I "$repo/libs/terminal/include" \
     -I "$repo/apps/cli" \
-    -I "$repo/deps/submodules/minirtc/src/api" \
+    -I "$repo/deps/minirtc/src/api" \
     -I "$deps" \
     "$here/cpp/main.cpp" \
     "$repo/libs/wire/src/remote_action.cpp" \
@@ -78,7 +78,7 @@ mkdir -p "$fixture/sub"
 printf 'hello' >"$fixture/a.txt"
 printf 'bee' >"$fixture/B.txt"
 printf 'binary' >"$fixture/sub/c.bin"
-printf 'hidden' >"$fixture/.crossdesk-hidden"
+printf 'hidden' >"$fixture/.cacrremote-hidden"
 ln -s a.txt "$fixture/link"
 touch -t 202401020304.05 "$fixture/sub/c.bin" "$fixture/a.txt" "$fixture/B.txt" "$fixture/sub"
 export DIFFTEST_FIXTURE="$fixture"

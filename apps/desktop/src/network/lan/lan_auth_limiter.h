@@ -16,8 +16,8 @@
 #include <unordered_map>
 #include <utility>
 
-namespace crossdesk::lan {
-// Keep password verification and retry policy aligned with crossdesk-server.
+namespace cacrremote::lan {
+// Keep password verification and retry policy aligned with cacrremote-server.
 // Failure budgets keyed by transport peer IP and credential target, never a
 // connection handle. Use separate instances for independent auth domains.
 class DeviceAuthLimiter {
@@ -81,6 +81,6 @@ class CredentialWorkLimiter {
   std::unordered_map<std::string, Window> sources_;
 };
 
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan
 
 #endif

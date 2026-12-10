@@ -13,17 +13,22 @@
 #include <stdexcept>
 #include <vector>
 
-#ifndef CROSSDESK_UPDATE_PUBLIC_KEY
-#define CROSSDESK_UPDATE_PUBLIC_KEY ""
+#ifndef CACRREMOTE_UPDATE_PUBLIC_KEY
+#define CACRREMOTE_UPDATE_PUBLIC_KEY ""
 #endif
-#ifndef CROSSDESK_VERSION
-#define CROSSDESK_VERSION "0.0.0"
+#ifndef CACRREMOTE_VERSION
+#define CACRREMOTE_VERSION "0.0.0"
 #endif
 
-namespace crossdesk::updater {
+namespace cacrremote::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
+constexpr const char* kDownloadOrigin = "https://github.com";
+constexpr const char* kDownloadPathPrefix = "/cacr92/CaCrRemote/releases/download/v";
+
+std::string ReleaseUrl(const std::string& filename, const std::string& version) {
+  return std::string(kDownloadOrigin) + kDownloadPathPrefix + version + "/" + filename;
+}
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -51,26 +56,26 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
   if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
     throw std::runtime_error("Invalid release filename version");
-  if (platform == "windows-x64") return "crossdesk-win-x64-v" + version + ".exe";
-  if (platform == "windows-x86") return "crossdesk-win-x86-v" + version + ".exe";
+  if (platform == "windows-x64") return "cacrremote-win-x64-v" + version + ".exe";
+  if (platform == "windows-x86") return "cacrremote-win-x86-v" + version + ".exe";
   if (platform == "windows-x64-portable")
-    return "crossdesk-win-x64-portable-v" + version + ".zip";
+    return "cacrremote-win-x64-portable-v" + version + ".zip";
   if (platform == "windows-x86-portable")
-    return "crossdesk-win-x86-portable-v" + version + ".zip";
+    return "cacrremote-win-x86-portable-v" + version + ".zip";
   if (platform == "macos-x64" || platform == "macos-arm64")
-    return "crossdesk-" + platform + "-v" + version + ".pkg";
+    return "cacrremote-" + platform + "-v" + version + ".pkg";
   for (const std::string arch : {"amd64", "arm64"}) {
     if (platform == "linux-" + arch)
-      return "crossdesk-linux-" + arch + "-v" + version + ".deb";
+      return "cacrremote-linux-" + arch + "-v" + version + ".deb";
     if (platform == "linux-" + arch + "-virtual-desktop-xfce")
-      return "crossdesk-virtual-desktop-xfce-linux-" + arch + "-v" + version + ".deb";
+      return "cacrremote-virtual-desktop-xfce-linux-" + arch + "-v" + version + ".deb";
   }
   throw std::runtime_error("Unsupported update platform");
 }
 }  // namespace
 
-std::string PublicKey() { return CROSSDESK_UPDATE_PUBLIC_KEY; }
-std::string BuildVersion() { return CROSSDESK_VERSION; }
+std::string PublicKey() { return CACRREMOTE_UPDATE_PUBLIC_KEY; }
+std::string BuildVersion() { return CACRREMOTE_VERSION; }
 std::string PathUtf8(const fs::path& path) { return path.u8string(); }
 
 Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_key,
@@ -104,7 +109,7 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != ReleaseUrl(artifact.filename, artifact.version))
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -136,8 +141,8 @@ std::string PlatformKey(const fs::path& executable, bool portable) {
   std::ifstream marker(executable.parent_path() / "package-name");
   std::string package;
   if (!std::getline(marker, package)) return {};
-  if (package == "crossdesk-virtual-desktop-xfce") key += "-virtual-desktop-xfce";
-  else if (package != "crossdesk") return {};
+  if (package == "cacrremote-virtual-desktop-xfce") key += "-virtual-desktop-xfce";
+  else if (package != "cacrremote") return {};
   return key;
 #else
   (void)executable; (void)portable;
@@ -150,11 +155,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = ReleaseUrl(filename, version);
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://crossdesk.cn";
+  return "https://github.com/cacr92/CaCrRemote/releases/latest";
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
@@ -199,7 +204,7 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   client.set_read_timeout(30);
   client.set_write_timeout(10);
   client.set_max_timeout(std::chrono::minutes(30));
-  client.set_follow_location(false);
+  client.set_follow_location(true);
 #if defined(__linux__)
   for (const char* bundle : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"}) {
     if (fs::exists(bundle)) { client.set_ca_cert_path(bundle); break; }
@@ -217,11 +222,12 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   };
   bool success;
   if (proxy.url.empty()) {
-    const auto response = client.Get(("/" + artifact.filename).c_str(),
+    const std::string path = std::string(kDownloadPathPrefix) + artifact.version + "/" + artifact.filename;
+    const auto response = client.Get(path.c_str(),
         [&](const httplib::Response& headers) { return headers.status == 200 && !cancel.load(); }, receive);
     success = response && response->status == 200;
   } else {
-    success = GetViaProxy(proxy, artifact.url, false, 1800, receive, [&] { return cancel.load(); }).ok;
+    success = GetViaProxy(proxy, artifact.url, true, 1800, receive, [&] { return cancel.load(); }).ok;
   }
   file.close();
   if (!success || !file || received != artifact.size || cancel.load())
@@ -276,4 +282,4 @@ void ExecuteInstall(const InstallActions& actions) {
   actions.wait_for_exit();
   actions.install();
 }
-}  // namespace crossdesk::updater
+}  // namespace cacrremote::updater

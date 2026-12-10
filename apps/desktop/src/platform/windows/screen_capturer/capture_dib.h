@@ -10,7 +10,7 @@
 #include <windows.h>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class CaptureDib {
  public:
@@ -70,6 +70,6 @@ class CaptureDib {
   int height_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

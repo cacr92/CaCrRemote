@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_WINDOWS_CURSOR_IMAGE_H_
-#define CROSSDESK_WINDOWS_CURSOR_IMAGE_H_
+#ifndef CACRREMOTE_WINDOWS_CURSOR_IMAGE_H_
+#define CACRREMOTE_WINDOWS_CURSOR_IMAGE_H_
 
 #include <windows.h>
 
@@ -8,7 +8,7 @@
 
 #include "common/captured_cursor_image.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline std::shared_ptr<const CapturedCursorImage> ReadWindowsCursorImage(
     HCURSOR cursor) {
@@ -128,6 +128,6 @@ inline std::shared_ptr<const CapturedCursorImage> ReadWindowsCursorImage(
   return image;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

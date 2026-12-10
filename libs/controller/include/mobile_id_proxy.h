@@ -10,7 +10,7 @@
 #include <minirtc.h>
 #include <string>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 inline MiniRtcPeerPtr* CreateIdPeer(const MiniRtcParams& params, const std::string& url,
                                     bool proxy_remote_session) {
   if (url.empty() || !proxy_remote_session)
@@ -18,6 +18,6 @@ inline MiniRtcPeerPtr* CreateIdPeer(const MiniRtcParams& params, const std::stri
   const MiniRtcNetworkProxy proxy{sizeof(proxy), MiniRtcNetworkProxyVersion, url.c_str(), nullptr, nullptr};
   return MiniRtcCreatePeerWithNetworkProxy(&params, nullptr, MiniRtcVideoCodec::H264, &proxy);
 }
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

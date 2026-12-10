@@ -1,5 +1,5 @@
 #ifdef _WIN32
-#ifdef CROSSDESK_DEBUG
+#ifdef CACRREMOTE_DEBUG
 #pragma comment(linker, "/subsystem:\"console\"")
 #else
 #pragma comment(linker, "/subsystem:\"windows\" /entry:\"mainCRTStartup\"")
@@ -41,7 +41,7 @@
 #include "platform/single_instance.h"
 #include "rd_log.h"
 #include "render.h"
-#if CROSSDESK_HAS_UPDATER
+#if CACRREMOTE_HAS_UPDATER
 #include "updater/update_platform.h"
 #endif
 
@@ -84,8 +84,8 @@ void EnsureConsoleForCli() {
 
 void PrintServiceCliUsage() {
   std::cout
-      << "CrossDesk service management commands\n"
-      << "  --service-install    Install the sibling crossdesk_service.exe\n"
+      << "CaCrRemote service management commands\n"
+      << "  --service-install    Install the sibling cacrremote_service.exe\n"
       << "  --service-repair     Update the service path and restart it\n"
       << "  --service-uninstall  Remove the installed Windows service\n"
       << "  --service-start      Start the Windows service\n"
@@ -104,7 +104,7 @@ void PrintServiceCliUsage() {
 }
 
 std::filesystem::path GetSiblingServiceExecutablePath() {
-  return crossdesk::platform::SiblingExecutablePath(L"crossdesk_service.exe");
+  return cacrremote::platform::SiblingExecutablePath(L"cacrremote_service.exe");
 }
 
 bool IsServiceCliCommand(const char* arg) {
@@ -131,20 +131,20 @@ bool IsServiceCliCommand(const char* arg) {
 void TryStartManagedWindowsService() {
   const auto service_path = GetSiblingServiceExecutablePath();
   const auto registration =
-      crossdesk::QueryCrossDeskServiceRegistration(service_path.wstring());
-  if (registration != crossdesk::ServiceRegistrationState::current) {
+      cacrremote::QueryCaCrRemoteServiceRegistration(service_path.wstring());
+  if (registration != cacrremote::ServiceRegistrationState::current) {
     // The optional portable service can be repaired from its existing prompt.
     // Never start a host belonging to a different copy on ordinary launch.
     return;
   }
 
-  if (crossdesk::SupportsServiceAutostart() && crossdesk::IsUnattendedEnabled() &&
-      !crossdesk::IsSharedIdentityServiceConfigured()) {
-    if (!crossdesk::RepairCrossDeskService(service_path.wstring()))
-      crossdesk::get_logger()->warn("Could not prepare the service for shared-identity migration");
+  if (cacrremote::SupportsServiceAutostart() && cacrremote::IsUnattendedEnabled() &&
+      !cacrremote::IsSharedIdentityServiceConfigured()) {
+    if (!cacrremote::RepairCaCrRemoteService(service_path.wstring()))
+      cacrremote::get_logger()->warn("Could not prepare the service for shared-identity migration");
     return;
   }
-  crossdesk::StartCrossDeskService();
+  cacrremote::StartCaCrRemoteService();
 }
 
 int HandleServiceCliCommand(const std::string& command) {
@@ -156,17 +156,17 @@ int HandleServiceCliCommand(const std::string& command) {
   }
 
   if (command.rfind("--unattended-", 0) == 0) {
-    if (!crossdesk::IsAdministratorProcess()) {
+    if (!cacrremote::IsAdministratorProcess()) {
       std::cerr << "Run this command from an administrator terminal.\n";
       return 1;
     }
     if (command == "--unattended-status") {
-      std::cout << crossdesk::ReadUnattendedStatus() << '\n';
+      std::cout << cacrremote::ReadUnattendedStatus() << '\n';
       return 0;
     }
     const bool enabled = command == "--unattended-enable";
     std::string error;
-    if (!crossdesk::SetServiceAutostart(enabled, error)) {
+    if (!cacrremote::SetServiceAutostart(enabled, error)) {
       std::cerr << error << '\n';
       return 1;
     }
@@ -179,7 +179,7 @@ int HandleServiceCliCommand(const std::string& command) {
   if (command == "--service-install" || command == "--service-repair") {
     std::filesystem::path service_path = GetSiblingServiceExecutablePath();
     if (service_path.empty()) {
-      std::cerr << "Failed to locate crossdesk_service.exe" << std::endl;
+      std::cerr << "Failed to locate cacrremote_service.exe" << std::endl;
       return 1;
     }
     if (!std::filesystem::exists(service_path)) {
@@ -189,60 +189,60 @@ int HandleServiceCliCommand(const std::string& command) {
     }
 
     bool success = command == "--service-repair"
-                       ? crossdesk::RepairCrossDeskService(service_path.wstring())
-                       : crossdesk::InstallCrossDeskService(service_path.wstring());
+                       ? cacrremote::RepairCaCrRemoteService(service_path.wstring())
+                       : cacrremote::InstallCaCrRemoteService(service_path.wstring());
     std::cout << (success ? "install ok" : "install failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--purge-unattended-profile" || command == "--purge-local-data") {
-    crossdesk::platform::SingleInstanceGuard gui;
+    cacrremote::platform::SingleInstanceGuard gui;
     std::string error;
-    if (gui.TryAcquire(crossdesk::platform::InstanceRole::kClient, error) !=
-            crossdesk::platform::InstanceResult::kAcquired ||
-        crossdesk::SharedHostIdentity::GuiPresent() ||
-        crossdesk::QueryCrossDeskServiceRegistration(GetSiblingServiceExecutablePath().wstring()) !=
-            crossdesk::ServiceRegistrationState::not_installed) {
-      std::cerr << "Close CrossDesk and remove its service before deleting the machine profile.\n";
+    if (gui.TryAcquire(cacrremote::platform::InstanceRole::kClient, error) !=
+            cacrremote::platform::InstanceResult::kAcquired ||
+        cacrremote::SharedHostIdentity::GuiPresent() ||
+        cacrremote::QueryCaCrRemoteServiceRegistration(GetSiblingServiceExecutablePath().wstring()) !=
+            cacrremote::ServiceRegistrationState::not_installed) {
+      std::cerr << "Close CaCrRemote and remove its service before deleting the machine profile.\n";
       return 1;
     }
     const auto result = command == "--purge-local-data"
-        ? crossdesk::RemoveUninstallData()
-        : crossdesk::unattended_detail::RemovePrivateDirectory(crossdesk::UnattendedDataPath());
-    if (result) std::cerr << "Could not delete CrossDesk data (Win32 " << result << ").\n";
+        ? cacrremote::RemoveUninstallData()
+        : cacrremote::unattended_detail::RemovePrivateDirectory(cacrremote::UnattendedDataPath());
+    if (result) std::cerr << "Could not delete CaCrRemote data (Win32 " << result << ").\n";
     return static_cast<int>(result);
   }
 
   if (command == "--service-uninstall") {
-    bool success = crossdesk::UninstallCrossDeskService();
+    bool success = cacrremote::UninstallCaCrRemoteService();
     std::cout << (success ? "uninstall ok" : "uninstall failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--service-start") {
-    bool success = crossdesk::StartCrossDeskService();
+    bool success = cacrremote::StartCaCrRemoteService();
     std::cout << (success ? "start ok" : "start failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--service-stop") {
-    bool success = crossdesk::StopCrossDeskService();
+    bool success = cacrremote::StopCaCrRemoteService();
     std::cout << (success ? "stop ok" : "stop failed") << std::endl;
     return success ? 0 : 1;
   }
 
   if (command == "--service-sas") {
-    std::cout << crossdesk::QueryCrossDeskService("sas") << std::endl;
+    std::cout << cacrremote::QueryCaCrRemoteService("sas") << std::endl;
     return 0;
   }
 
   if (command == "--service-ping") {
-    std::cout << crossdesk::QueryCrossDeskService("ping") << std::endl;
+    std::cout << cacrremote::QueryCaCrRemoteService("ping") << std::endl;
     return 0;
   }
 
   if (command == "--service-status") {
-    std::cout << crossdesk::QueryCrossDeskService("status") << std::endl;
+    std::cout << cacrremote::QueryCaCrRemoteService("status") << std::endl;
     return 0;
   }
 
@@ -260,56 +260,56 @@ static bool HasArgument(int argc, char* argv[], const char* argument) {
   return false;
 }
 
-static crossdesk::platform::InstanceResult AcquireInstance(
-    crossdesk::platform::SingleInstanceGuard& guard,
-    crossdesk::platform::InstanceRole role) {
+static cacrremote::platform::InstanceResult AcquireInstance(
+    cacrremote::platform::SingleInstanceGuard& guard,
+    cacrremote::platform::InstanceRole role) {
   std::string error;
   const auto result = guard.TryAcquire(role, error);
-  if (result == crossdesk::platform::InstanceResult::kAlreadyRunning) {
-    std::cerr << "CrossDesk is already running for this user.\n";
-  } else if (result == crossdesk::platform::InstanceResult::kError) {
-    std::cerr << "CrossDesk cannot start: " << error << '\n';
+  if (result == cacrremote::platform::InstanceResult::kAlreadyRunning) {
+    std::cerr << "CaCrRemote is already running for this user.\n";
+  } else if (result == cacrremote::platform::InstanceResult::kError) {
+    std::cerr << "CaCrRemote cannot start: " << error << '\n';
   }
   return result;
 }
 
 static int ExitForExistingInstance(
-    crossdesk::platform::InstanceResult result, bool interactive_launch) {
+    cacrremote::platform::InstanceResult result, bool interactive_launch) {
   if (interactive_launch &&
-      result == crossdesk::platform::InstanceResult::kAlreadyRunning) {
+      result == cacrremote::platform::InstanceResult::kAlreadyRunning) {
     std::string error;
-    if (!crossdesk::platform::RequestInstanceActivation(error)) {
+    if (!cacrremote::platform::RequestInstanceActivation(error)) {
       std::cerr << error << '\n';
 #ifdef _WIN32
       MessageBoxW(nullptr,
-                  L"CrossDesk is already running, but its window could not be "
+                  L"CaCrRemote is already running, but its window could not be "
                   L"activated.\n\nIt may still be starting or be running in "
                   L"another Windows session. Please check the system tray.",
-                  L"CrossDesk", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+                  L"CaCrRemote", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 #endif
     }
   }
-  return result == crossdesk::platform::InstanceResult::kAlreadyRunning ? 0 : 1;
+  return result == cacrremote::platform::InstanceResult::kAlreadyRunning ? 0 : 1;
 }
 
 static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The instance guards are held before any configuration or logger is opened.
-  auto path_manager = std::make_unique<crossdesk::PathManager>("CrossDesk");
-  crossdesk::InitLogger(path_manager->GetLogPath());
+  auto path_manager = std::make_unique<cacrremote::PathManager>("CaCrRemote");
+  cacrremote::InitLogger(path_manager->GetLogPath());
 
 #ifdef _WIN32
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
   // The first configuration save runs before the GUI creates its cache.
   path_manager->CreateDirectories(path_manager->GetCachePath());
 #endif
-  crossdesk::get_logger()->info(
-      "CrossDesk executable: {}",
-      std::filesystem::path(crossdesk::platform::CurrentExecutablePath()).u8string());
+  cacrremote::get_logger()->info(
+      "CaCrRemote executable: {}",
+      std::filesystem::path(cacrremote::platform::CurrentExecutablePath()).u8string());
 #endif
 
   if (HasArgument(argc, argv, "--child")) {
     // Compatibility with a supervisor from an older, still-running build.
-    crossdesk::Render render;
+    cacrremote::Render render;
     return render.Run(login_launch);
   }
 
@@ -318,12 +318,12 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 #endif
 
   // Keep the startup configuration: loading it also repairs invalid settings.
-  auto config = std::make_unique<crossdesk::ConfigCenter>(
+  auto config = std::make_unique<cacrremote::ConfigCenter>(
       path_manager->GetCachePath() / "config.ini");
   bool enable_daemon = config->IsEnableDaemon();
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (!config->MigrateAutostart()) {
-    crossdesk::get_logger()->warn(
+    cacrremote::get_logger()->warn(
         "Could not migrate the legacy autostart entry");
   }
 #endif
@@ -332,27 +332,27 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The headless supervisor owns the display and application lifetime. A
   // detached daemon would outlive its display; systemd can restart the whole
   // session instead.
-  if (std::getenv("CROSSDESK_HEADLESS_ACTIVE") ||
-      crossdesk::HeadlessConsole::Instance().active()) enable_daemon = false;
+  if (std::getenv("CACRREMOTE_HEADLESS_ACTIVE") ||
+      cacrremote::HeadlessConsole::Instance().active()) enable_daemon = false;
 
-  auto& runtime_daemon = crossdesk::platform::LinuxRuntimeDaemon::Instance();
+  auto& runtime_daemon = cacrremote::platform::LinuxRuntimeDaemon::Instance();
   runtime_daemon.Initialize(
-      argc, argv, !std::getenv("CROSSDESK_HEADLESS_ACTIVE") &&
-                      !crossdesk::HeadlessConsole::Instance().active());
+      argc, argv, !std::getenv("CACRREMOTE_HEADLESS_ACTIVE") &&
+                      !cacrremote::HeadlessConsole::Instance().active());
 #elif defined(_WIN32)
-  auto& runtime_daemon = crossdesk::platform::WindowsRuntimeDaemon::Instance();
+  auto& runtime_daemon = cacrremote::platform::WindowsRuntimeDaemon::Instance();
   runtime_daemon.Initialize();
 #elif defined(__APPLE__)
-  auto& runtime_daemon = crossdesk::platform::MacRuntimeDaemon::Instance();
+  auto& runtime_daemon = cacrremote::platform::MacRuntimeDaemon::Instance();
   runtime_daemon.Initialize(argc, argv);
 #endif
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
   std::string daemon_error;
   if (!runtime_daemon.SetEnabled(enable_daemon, daemon_error)) {
-    crossdesk::get_logger()->warn("Could not start daemon: {}", daemon_error);
+    cacrremote::get_logger()->warn("Could not start daemon: {}", daemon_error);
   }
 #endif
-  crossdesk::Render render(std::move(config));
+  cacrremote::Render render(std::move(config));
   const int result = render.Run(login_launch);
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
   runtime_daemon.Shutdown(result != 0);
@@ -363,49 +363,49 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 int main(int argc, char* argv[]) {
 #ifdef _WIN32
   if (argc > 1 && std::strcmp(argv[1], "--windows-privacy-display-guard") == 0) {
-    crossdesk::PathManager paths("CrossDesk");
-    crossdesk::InitLogger(paths.GetLogPath(), "crossdesk-display-guard");
-    return crossdesk::RunWindowsPrivacyDisplayGuard(argc, argv);
+    cacrremote::PathManager paths("CaCrRemote");
+    cacrremote::InitLogger(paths.GetLogPath(), "cacrremote-display-guard");
+    return cacrremote::RunWindowsPrivacyDisplayGuard(argc, argv);
   }
 #endif
 #ifdef __APPLE__
   if (argc == 2 && std::strcmp(argv[1], "--mac-privacy-display-guard") == 0) {
-    crossdesk::PathManager paths("CrossDesk");
-    crossdesk::InitLogger(paths.GetLogPath(), "crossdesk-display-guard");
-    return crossdesk::RunMacPrivacyDisplayGuard();
+    cacrremote::PathManager paths("CaCrRemote");
+    cacrremote::InitLogger(paths.GetLogPath(), "cacrremote-display-guard");
+    return cacrremote::RunMacPrivacyDisplayGuard();
   }
 #endif
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (argc == 2 && std::strcmp(argv[1], "--autostart-migrate") == 0) {
-    crossdesk::PathManager paths("CrossDesk");
+    cacrremote::PathManager paths("CaCrRemote");
     const auto config = paths.GetCachePath() / "config.ini";
     std::error_code error;
     if (!std::filesystem::exists(config, error))
-      return !error && crossdesk::platform::MigrateLegacyAutostart("CrossDesk") ? 0 : 1;
-    crossdesk::platform::SingleInstanceGuard client;
+      return !error && cacrremote::platform::MigrateLegacyAutostart("CaCrRemote") ? 0 : 1;
+    cacrremote::platform::SingleInstanceGuard client;
     std::string reason;
-    const auto acquired = client.TryAcquire(crossdesk::platform::InstanceRole::kClient, reason);
-    if (acquired == crossdesk::platform::InstanceResult::kError) return 1;
-    crossdesk::InitLogger(paths.GetLogPath(), "crossdesk-autostart-cli");
-    return crossdesk::ConfigCenter::MigrateAutostartFromFile(
-        config.string(), acquired == crossdesk::platform::InstanceResult::kAlreadyRunning) ? 0 : 1;
+    const auto acquired = client.TryAcquire(cacrremote::platform::InstanceRole::kClient, reason);
+    if (acquired == cacrremote::platform::InstanceResult::kError) return 1;
+    cacrremote::InitLogger(paths.GetLogPath(), "cacrremote-autostart-cli");
+    return cacrremote::ConfigCenter::MigrateAutostartFromFile(
+        config.string(), acquired == cacrremote::platform::InstanceResult::kAlreadyRunning) ? 0 : 1;
   }
 #endif
 #ifdef __APPLE__
   if (argc >= 2 &&
-      std::strcmp(argv[1], crossdesk::platform::kMacDaemonArgument) == 0) {
-    return crossdesk::platform::RunMacRuntimeDaemon(argc, argv);
+      std::strcmp(argv[1], cacrremote::platform::kMacDaemonArgument) == 0) {
+    return cacrremote::platform::RunMacRuntimeDaemon(argc, argv);
   }
 #endif
 #ifdef _WIN32
   if (argc >= 2 &&
-      std::strcmp(argv[1], crossdesk::platform::kWindowsDaemonArgument) == 0) {
-    return crossdesk::platform::RunWindowsRuntimeDaemon();
+      std::strcmp(argv[1], cacrremote::platform::kWindowsDaemonArgument) == 0) {
+    return cacrremote::platform::RunWindowsRuntimeDaemon();
   }
   // Apply in every GUI process, including legacy --child launches. The watcher
   // keeps the default shutdown priority so it ends before this remote host.
-  const DWORD shutdown_error = crossdesk::ConfigureWindowsShutdownOrder(
-      crossdesk::WindowsShutdownRole::host);
+  const DWORD shutdown_error = cacrremote::ConfigureWindowsShutdownOrder(
+      cacrremote::WindowsShutdownRole::host);
   if (shutdown_error != ERROR_SUCCESS) {
     std::cerr << "Could not configure Windows host shutdown order, error="
               << shutdown_error << '\n';
@@ -414,22 +414,22 @@ int main(int argc, char* argv[]) {
 #ifdef __linux__
   // Run before GUI, configuration, logging or display initialization.
   if (argc >= 2 &&
-      std::strcmp(argv[1], crossdesk::platform::kLinuxDaemonArgument) == 0) {
-    return crossdesk::platform::RunLinuxRuntimeDaemon(argc, argv);
+      std::strcmp(argv[1], cacrremote::platform::kLinuxDaemonArgument) == 0) {
+    return cacrremote::platform::RunLinuxRuntimeDaemon(argc, argv);
   }
   if (argc == 2 &&
-      std::strcmp(argv[1], crossdesk::kLinuxPrivacyGuardArgument) == 0) {
-    return crossdesk::RunLinuxPrivacyGuard();
+      std::strcmp(argv[1], cacrremote::kLinuxPrivacyGuardArgument) == 0) {
+    return cacrremote::RunLinuxPrivacyGuard();
   }
-  auto& console = crossdesk::HeadlessConsole::Instance();
+  auto& console = cacrremote::HeadlessConsole::Instance();
   if (argc == 2 && std::strcmp(argv[1], "--headless-help") == 0) {
-    crossdesk::PathManager paths("CrossDesk");
+    cacrremote::PathManager paths("CaCrRemote");
     CSimpleIniA config;
     config.SetUnicode(true);
     config.LoadFile((paths.GetCachePath() / "config.ini").string().c_str());
     const auto language = config.GetLongValue(
-        "Settings", "language", crossdesk::ConfigCenter::kSystemLanguageSetting);
-    console.SetLanguage(static_cast<int>(crossdesk::ConfigCenter::LanguageFromSetting(language)));
+        "Settings", "language", cacrremote::ConfigCenter::kSystemLanguageSetting);
+    console.SetLanguage(static_cast<int>(cacrremote::ConfigCenter::LanguageFromSetting(language)));
     std::cout << console.Text("console_cli_help");
     return 0;
   }
@@ -438,18 +438,18 @@ int main(int argc, char* argv[]) {
   if (argc > 1 && std::strcmp(argv[1], "--unattended-host") == 0) {
     // Internal service entry point: never elevate an ordinary invocation into
     // a SYSTEM host, and never open the GUI or the per-user daemon here.
-    if (argc != 4 || !crossdesk::IsLocalSystemProcess() ||
-        !crossdesk::RepairUnattendedDirectory(false) ||
-        (!crossdesk::IsUnattendedEnabled() &&
-         !crossdesk::SharedHostIdentity::GuiPresent()))
+    if (argc != 4 || !cacrremote::IsLocalSystemProcess() ||
+        !cacrremote::RepairUnattendedDirectory(false) ||
+        (!cacrremote::IsUnattendedEnabled() &&
+         !cacrremote::SharedHostIdentity::GuiPresent()))
       return 1;
     const std::string name(argv[2]);
-    if (name.rfind("Global\\CrossDeskUnattendedStop-", 0) != 0) return 1;
+    if (name.rfind("Global\\CaCrRemoteUnattendedStop-", 0) != 0) return 1;
     const std::wstring wide_name(name.begin(), name.end());
     HANDLE stop = OpenEventW(SYNCHRONIZE, FALSE, wide_name.c_str());
     if (!stop) return 1;
     const std::string lifetime_name(argv[3]);
-    crossdesk::ServiceLifetimeWatcher lifetime;
+    cacrremote::ServiceLifetimeWatcher lifetime;
     if (!lifetime.Start(
             std::wstring(lifetime_name.begin(), lifetime_name.end()))) {
       CloseHandle(stop);
@@ -457,14 +457,14 @@ int main(int argc, char* argv[]) {
     }
     // Runtime members can log during construction. Select the protected host
     // log before constructing Render, not after its logger has already opened.
-    const auto log_directory = crossdesk::UnattendedLogPath();
+    const auto log_directory = cacrremote::UnattendedLogPath();
     if (log_directory.empty()) {
       CloseHandle(stop);
       return 1;
     }
-    crossdesk::InitLogger(log_directory);
-    crossdesk::UnattendedPower power(wide_name);
-    crossdesk::Render render;
+    cacrremote::InitLogger(log_directory);
+    cacrremote::UnattendedPower power(wide_name);
+    cacrremote::Render render;
     const int result = render.RunUnattended(stop, power);
     CloseHandle(stop);
     return result;
@@ -472,65 +472,65 @@ int main(int argc, char* argv[]) {
   // Installer maintenance must not start the GUI or the process supervisor.
   if (argc == 2 && (std::strcmp(argv[1], "--install-display-driver") == 0 ||
                     std::strcmp(argv[1], "--install-audio-driver") == 0)) {
-    if (!crossdesk::IsAdministratorProcess()) return ERROR_ELEVATION_REQUIRED;
-    crossdesk::PathManager paths("CrossDesk");
-    crossdesk::InitLogger(paths.GetLogPath(), "crossdesk-driver-setup");
+    if (!cacrremote::IsAdministratorProcess()) return ERROR_ELEVATION_REQUIRED;
+    cacrremote::PathManager paths("CaCrRemote");
+    cacrremote::InitLogger(paths.GetLogPath(), "cacrremote-driver-setup");
     if (std::strcmp(argv[1], "--install-audio-driver") == 0)
-      return static_cast<int>(crossdesk::InstallVbCableDriver());
+      return static_cast<int>(cacrremote::InstallVbCableDriver());
     std::string error;
-    const auto result = crossdesk::InstallUsbmmiddDriver(crossdesk::LocateUsbmmiddPackage(), &error);
-    if (!error.empty()) crossdesk::get_logger()->warn("Virtual display driver setup: {}", error);
+    const auto result = cacrremote::InstallUsbmmiddDriver(cacrremote::LocateUsbmmiddPackage(), &error);
+    if (!error.empty()) cacrremote::get_logger()->warn("Virtual display driver setup: {}", error);
     return static_cast<int>(result);
   }
   if (argc == 2 && (std::strcmp(argv[1], "--autostart-migrate") == 0 ||
                     std::strcmp(argv[1], "--autostart-uninstall") == 0)) {
-    crossdesk::PathManager paths("CrossDesk");
-    crossdesk::InitLogger(paths.GetLogPath(),
-                          "crossdesk-autostart-cli");
+    cacrremote::PathManager paths("CaCrRemote");
+    cacrremote::InitLogger(paths.GetLogPath(),
+                          "cacrremote-autostart-cli");
     std::string migration_error;
     const bool success =
         std::strcmp(argv[1], "--autostart-migrate") == 0
-            ? crossdesk::MigrateServiceAutostart(false, migration_error)
-            : crossdesk::platform::RemoveInstalledAutostart("CrossDesk");
+            ? cacrremote::MigrateServiceAutostart(false, migration_error)
+            : cacrremote::platform::RemoveInstalledAutostart("CaCrRemote");
     return success ? 0 : 1;
   }
   if (argc == 2 &&
-      std::strcmp(argv[1], crossdesk::kSlintRendererProbeArgument) == 0) {
-    return crossdesk::RunSlintRendererProbe();
+      std::strcmp(argv[1], cacrremote::kSlintRendererProbeArgument) == 0) {
+    return cacrremote::RunSlintRendererProbe();
   }
   if (argc > 1 && IsServiceCliCommand(argv[1])) {
     EnsureConsoleForCli();
-    crossdesk::platform::SingleInstanceGuard cli_instance;
+    cacrremote::platform::SingleInstanceGuard cli_instance;
     // Unattended changes acquire this lease in the shared GUI/CLI entry point.
     const bool unattended_change = std::strcmp(argv[1], "--unattended-enable") == 0 ||
         std::strcmp(argv[1], "--unattended-disable") == 0;
     if (!unattended_change &&
-        AcquireInstance(cli_instance, crossdesk::platform::InstanceRole::kServiceCli) !=
-            crossdesk::platform::InstanceResult::kAcquired) return 1;
+        AcquireInstance(cli_instance, cacrremote::platform::InstanceRole::kServiceCli) !=
+            cacrremote::platform::InstanceResult::kAcquired) return 1;
     // The uninstaller removes the log directory, so never open a sink in it.
     if (std::strcmp(argv[1], "--purge-local-data") != 0) {
-      crossdesk::PathManager paths("CrossDesk");
-      crossdesk::InitLogger(paths.GetLogPath(), "crossdesk-service-cli");
+      cacrremote::PathManager paths("CaCrRemote");
+      cacrremote::InitLogger(paths.GetLogPath(), "cacrremote-service-cli");
     }
     return HandleServiceCliCommand(argv[1]);
   }
 #endif
 
-  using crossdesk::platform::InstanceResult;
-#if CROSSDESK_HAS_UPDATER
+  using cacrremote::platform::InstanceResult;
+#if CACRREMOTE_HAS_UPDATER
   // Installer CLI commands above stay available during maintenance. Ordinary
   // launches (including daemon restarts) must not reopen the installation.
   try {
-    if (crossdesk::updater::MaintenanceActive(crossdesk::updater::ExecutablePath()))
+    if (cacrremote::updater::MaintenanceActive(cacrremote::updater::ExecutablePath()))
       return 0;
   } catch (const std::exception& error) {
     std::cerr << "Cannot check update maintenance: " << error.what() << '\n';
     return 1;
   }
 #endif
-  using crossdesk::platform::InstanceRole;
-  crossdesk::platform::SingleInstanceGuard launcher_instance;
-  crossdesk::platform::SingleInstanceGuard client_instance;
+  using cacrremote::platform::InstanceRole;
+  cacrremote::platform::SingleInstanceGuard launcher_instance;
+  cacrremote::platform::SingleInstanceGuard client_instance;
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
   if (!child) {
@@ -543,9 +543,9 @@ int main(int argc, char* argv[]) {
     return ExitForExistingInstance(result, !child && !login_launch);
 
 #ifdef __linux__
-  const int exit_code = crossdesk::RunWithLinuxDisplay(
+  const int exit_code = cacrremote::RunWithLinuxDisplay(
       argc, argv, [&] { return RunApplication(argc, argv, login_launch); }, [&] {
-        crossdesk::PathManager paths("CrossDesk");
+        cacrremote::PathManager paths("CaCrRemote");
         if (console.Enable(paths.GetLogPath(), paths.GetCachePath() / "config.ini")) return true;
         std::cerr << "无法初始化日志或控制台，启动失败。\n";
         return false;
@@ -560,20 +560,20 @@ int main(int argc, char* argv[]) {
   try {
     return RunApplication(argc, argv, login_launch);
   } catch (const std::exception& error) {
-    crossdesk::platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
-    std::string message = "CrossDesk could not continue.\n\n";
+    cacrremote::platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
+    std::string message = "CaCrRemote could not continue.\n\n";
     message += error.what();
     if (const auto* system = dynamic_cast<const std::system_error*>(&error)) {
       message += " (" + std::string(system->code().category().name()) + " " +
                  std::to_string(system->code().value()) + ")";
     }
     try {
-      crossdesk::get_logger()->error("{}", message);
+      cacrremote::get_logger()->error("{}", message);
     } catch (const std::exception&) {
       // The failure itself may have prevented the file logger from opening.
       std::cerr << message << '\n';
     }
-    MessageBoxA(nullptr, message.c_str(), "CrossDesk", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    MessageBoxA(nullptr, message.c_str(), "CaCrRemote", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     return 1;
   }
 #else

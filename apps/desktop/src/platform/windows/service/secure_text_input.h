@@ -12,7 +12,7 @@
 
 #include "remote_action.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr char kSecureTextInputCommandPrefix[] = "text:";
 // JSON can escape each text byte as six ASCII bytes. Leave room for metadata.
@@ -55,6 +55,6 @@ inline bool ParseSecureTextInputCommand(const std::string& command,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

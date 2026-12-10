@@ -17,7 +17,7 @@
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class ScreenCapturerLinux : public ScreenCapturer {
  public:
@@ -82,6 +82,6 @@ class ScreenCapturerLinux : public ScreenCapturer {
   mutable std::atomic<bool> invalid_stream_id_logged_{false};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

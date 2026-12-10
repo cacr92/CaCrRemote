@@ -10,7 +10,7 @@
 #include <functional>
 #include <memory>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Coalesces decoded-frame notifications onto the AppKit main thread. There is
 // at most one queued wakeup, carrying no pixels or session identity. The Metal
@@ -37,6 +37,6 @@ class MacVideoFrameScheduler {
   std::shared_ptr<State> state_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

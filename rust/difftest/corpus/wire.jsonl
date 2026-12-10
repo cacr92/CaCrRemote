@@ -114,7 +114,7 @@
 {"op":"ra_make_host","host_name":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","displays":[],"supports_privacy_screen":false,"app_version":"1111111111111111111111111111111111111111111111111111111111111111","platform":"unknown"}
 {"op":"ra_make_host","host_name":"a\u0000b","displays":[],"supports_privacy_screen":false,"app_version":"1\u0000x","platform":"linux"}
 {"op":"ra_relative_mouse"}
-{"op":"ver_parse","json":"{\"latest_version\": \"1.5.3-2-20260928\", \"releaseName\": \"CrossDesk 1.5.3\", \"releaseNotes\": \"notes\", \"releaseDate\": \"2026-09-28\", \"patch\": 2}"}
+{"op":"ver_parse","json":"{\"latest_version\": \"1.5.3-2-20260928\", \"releaseName\": \"CaCrRemote 1.5.3\", \"releaseNotes\": \"notes\", \"releaseDate\": \"2026-09-28\", \"patch\": 2}"}
 {"op":"ver_parse","json":"{\"version\": \"v1.5.3\", \"releaseName\": \"r\", \"releaseNotes\": \"n\", \"releaseDate\": \"2026-09-28\"}"}
 {"op":"ver_parse","json":"{\"version\": \"1.5.3+4\", \"patch\": \"3\"}"}
 {"op":"ver_parse","json":"{\"version\": \"abc\"}"}

@@ -2,7 +2,7 @@
 
 #include "platform/autostart_backend.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 bool EnableAutostart(const std::string& app_name) {
   const std::string executable_path = platform::GetAutostartExecutablePath();
@@ -18,4 +18,4 @@ bool IsAutostartEnabled(const std::string& app_name) {
   return platform::IsAutostartEnabled(app_name);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

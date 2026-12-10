@@ -9,8 +9,8 @@
 
 #include <utility>
 
-namespace crossdesk::harmony {
-// CrossDesk's keyboard wire format uses Windows virtual-key values. HarmonyOS
+namespace cacrremote::harmony {
+// CaCrRemote's keyboard wire format uses Windows virtual-key values. HarmonyOS
 // key codes are shared by ArkUI KeyEvent and the native Input Kit.
 inline constexpr std::pair<int, int> kSpecialKeys[] = {
     {2045, 0xA4}, {2046, 0xA5}, {2047, 0xA0}, {2048, 0xA1},
@@ -61,6 +61,6 @@ inline int FromVirtualKey(int key, unsigned scan = 0, bool extended = false) {
   for (auto [native, wire] : kSpecialKeys) if (key == wire) return native;
   return 0;
 }
-}  // namespace crossdesk::harmony
+}  // namespace cacrremote::harmony
 
 #endif

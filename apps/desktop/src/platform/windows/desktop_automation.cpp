@@ -9,7 +9,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using nlohmann::json;
 using Microsoft::WRL::ComPtr;
@@ -196,4 +196,4 @@ nlohmann::json DesktopOpenUrl(const std::string& url) {
     throw std::runtime_error("UI_ACTION_FAILED");
   return {{"accepted", true}};
 }
-} // namespace crossdesk
+} // namespace cacrremote

@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 enum class KeyboardLayoutMode { Physical, Text, WindowsIme };
 
@@ -32,6 +32,6 @@ inline int WindowsImeTypingKey(uint32_t character, bool shift) {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

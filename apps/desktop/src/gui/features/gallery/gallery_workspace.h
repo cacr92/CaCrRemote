@@ -24,7 +24,7 @@
 #include "network/lan/lan_identity.h"
 #include "thumbnail.h"
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 struct Member {
   std::string id;
   std::string group;
@@ -466,6 +466,6 @@ private:
                  groups.end());
   }
 };
-} // namespace crossdesk::gallery
+} // namespace cacrremote::gallery
 
 #endif

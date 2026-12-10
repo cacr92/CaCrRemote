@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Keep these values aligned with Slint's MouseCursor enum. The wire
 // intentionally carries a semantic cursor instead of a platform handle so a
@@ -46,6 +46,6 @@ enum class RemoteCursorShape : uint8_t {
   nwse_resize,
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

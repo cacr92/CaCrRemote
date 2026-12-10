@@ -10,7 +10,7 @@
 #include "interactive_desktop.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 struct InputResult {
@@ -130,4 +130,4 @@ UINT SendInputOnUserDesktop(INPUT* inputs, UINT count) {
   return result.sent;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

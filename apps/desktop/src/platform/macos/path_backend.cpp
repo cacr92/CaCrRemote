@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
 std::filesystem::path Home() {
@@ -46,4 +46,4 @@ std::filesystem::path GetLogPath(const std::string& app_name) {
   return Home() / "Library" / "Logs" / app_name;
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

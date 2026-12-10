@@ -7,12 +7,12 @@
 #ifndef _FILE_BROWSER_WINDOW_H_
 #define _FILE_BROWSER_WINDOW_H_
 
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 #include "features/file_transfer/file_transfer_manager.h"
 #include <optional>
 #include <set>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class FileBrowserWindow {
  public:
@@ -100,6 +100,6 @@ class FileBrowserWindow {
   std::chrono::steady_clock::time_point next_sync_{}, refresh_at_{};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

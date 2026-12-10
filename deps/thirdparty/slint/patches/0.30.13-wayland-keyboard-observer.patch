@@ -7,7 +7,7 @@ index 27c055aa20081c28813be91084c431f48c397c76..db404b41a00208facca4608de1ee3577
      }
  
 +    #[cfg(wayland_platform)]
-+    pub fn crossdesk_modifier_masks(&self) -> u32 {
++    pub fn cacrremote_modifier_masks(&self) -> u32 {
 +        let mut masks = 0;
 +        for (bit, name) in [
 +            xkb::XKB_MOD_NAME_SHIFT,
@@ -46,7 +46,7 @@ index 0000000000000000000000000000000000000000..3807f0bd511246d11969394789901cff
 --- /dev/null
 +++ b/src/platform_impl/linux/wayland/event_loop/keyboard_observer.rs
 @@ -0,0 +1,75 @@
-+// CrossDesk's focused-window keyboard observer. Mark the original position of
++// CaCrRemote's focused-window keyboard observer. Mark the original position of
 +// an input in the sink so window translation, repeats and pointer events keep
 +// compositor order, even when a virtual keyboard supplies zero timestamps.
 +use std::cell::Cell;
@@ -61,7 +61,7 @@ index 0000000000000000000000000000000000000000..3807f0bd511246d11969394789901cff
 +}
 +
 +#[no_mangle]
-+pub extern "C" fn crossdesk_set_wayland_keyboard_observer(
++pub extern "C" fn cacrremote_set_wayland_keyboard_observer(
 +    callback: Option<Observer>,
 +    data: *mut c_void,
 +) {
@@ -249,7 +249,7 @@ index f84c3867355062aff5d2a6de0964cb69002c55a9..e1bffaf9d18e50e40bc90bee7d4e5894
 +                            window_id,
 +                            data.seat.id().protocol_id(),
 +                            Kind::Modifiers,
-+                            xkb_state.crossdesk_modifier_masks(),
++                            xkb_state.cacrremote_modifier_masks(),
 +                        ));
 +                    }
                      state.events_sink.push_window_event(
@@ -276,7 +276,7 @@ index f84c3867355062aff5d2a6de0964cb69002c55a9..e1bffaf9d18e50e40bc90bee7d4e5894
 +                    window_id,
 +                    data.seat.id().protocol_id(),
 +                    Kind::Modifiers,
-+                    xkb_state.crossdesk_modifier_masks(),
++                    xkb_state.cacrremote_modifier_masks(),
 +                ));
                  state.events_sink.push_window_event(
                      WindowEvent::ModifiersChanged(seat_state.modifiers.into()),

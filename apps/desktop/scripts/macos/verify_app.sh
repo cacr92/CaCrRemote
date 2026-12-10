@@ -9,7 +9,7 @@ fi
 APP_BUNDLE="$1"
 EXPECTED_ARCH="$2"
 EXPECTED_SDK_VERSION="${3:-}"
-APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/CrossDesk"
+APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/CaCrRemote"
 FRAMEWORKS_DIR="$APP_BUNDLE/Contents/Frameworks"
 INFO_PLIST="$APP_BUNDLE/Contents/Info.plist"
 
@@ -70,16 +70,16 @@ verify_dependencies() {
     done < <(otool -L "$macho" | tail -n +2 | awk '{ print $1 }')
 }
 
-MICROPHONE_PACKAGE="$APP_BUNDLE/Contents/Resources/CrossDeskMicrophone.pkg"
+MICROPHONE_PACKAGE="$APP_BUNDLE/Contents/Resources/CaCrRemoteMicrophone.pkg"
 if ! pkgutil --payload-files "$MICROPHONE_PACKAGE" | awk '
-    /CrossDeskMicrophone[.]driver\/Contents\/MacOS\/CrossDeskMicrophone$/ { found = 1 }
+    /CaCrRemoteMicrophone[.]driver\/Contents\/MacOS\/CaCrRemoteMicrophone$/ { found = 1 }
     END { exit(found ? 0 : 1) }'; then
-    echo "The built-in CrossDesk Microphone is missing from the application" >&2
+    echo "The built-in CaCrRemote Microphone is missing from the application" >&2
     exit 1
 fi
 
 verify_dependencies "$APP_EXECUTABLE"
-UPDATER="$APP_BUNDLE/Contents/MacOS/crossdesk_updater"
+UPDATER="$APP_BUNDLE/Contents/MacOS/cacrremote_updater"
 if [[ ! -x "$UPDATER" ]] || ! lipo "$UPDATER" -verify_arch "$EXPECTED_ARCH" >/dev/null 2>&1; then
     echo "Missing updater or incorrect updater architecture" >&2
     exit 1
@@ -138,7 +138,7 @@ codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 # A distribution build must not silently fall back to an ad-hoc/development
 # identity, omit a secure timestamp, or leave its updater/runtime unsigned.
 APP_SIGNATURE="$(codesign --display --verbose=4 "$APP_BUNDLE" 2>&1)"
-if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ||
+if [[ "${CACRREMOTE_MACOS_SIGN_IDENTITY:--}" != "-" ||
       "$APP_SIGNATURE" == *"Authority=Developer ID Application: "* ]]; then
     EXPECTED_TEAM="$(printf '%s\n' "$APP_SIGNATURE" | sed -n 's/^TeamIdentifier=//p')"
     verify_distribution_signature() {
@@ -160,8 +160,8 @@ if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ||
             echo "Signing team mismatch: $target" >&2
             return 1
         fi
-        if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]] &&
-           ! printf '%s\n' "$signature" | grep -Fxq "Authority=$CROSSDESK_MACOS_SIGN_IDENTITY"; then
+        if [[ "${CACRREMOTE_MACOS_SIGN_IDENTITY:--}" != "-" ]] &&
+           ! printf '%s\n' "$signature" | grep -Fxq "Authority=$CACRREMOTE_MACOS_SIGN_IDENTITY"; then
             echo "Unexpected signing identity: $target" >&2
             return 1
         fi

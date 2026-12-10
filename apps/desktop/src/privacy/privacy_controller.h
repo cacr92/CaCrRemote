@@ -10,7 +10,7 @@
 #include <thread>
 #include "privacy_backend.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Display-off activation requires live capture, even while publication of
 // desktop frames is deferred. Backend failure releases the optional privacy mode.
@@ -75,5 +75,5 @@ class PrivacyController {
   uint64_t started_ = 0;
   uint64_t last_capability_check_ = 0;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

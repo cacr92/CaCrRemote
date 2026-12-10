@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crossdesk::ui {
+namespace cacrremote::ui {
 
 // A reset invalidates row-count bindings even if the count is unchanged.
 // Repeating it from a timer can continually restart dependent size animations.
@@ -29,6 +29,6 @@ void UpdateModelRows(slint::VectorModel<Row>& model, std::vector<Row> rows) {
   }
 }
 
-}  // namespace crossdesk::ui
+}  // namespace cacrremote::ui
 
 #endif

@@ -8,7 +8,7 @@ After cloning, run build and packaging commands from the repository root. The [X
 
 ## Build requirements
 
-The default configuration builds the desktop client. Use `--CROSSDESK_BUILD_DESKTOP=n --CROSSDESK_BUILD_CLI=y` for the terminal controller alone, or enable both options to build both clients. See the [CLI guide](../apps/cli/README.md) (Chinese) for dependency preparation, usage and installation.
+The default configuration builds the desktop client. Use `--CACRREMOTE_BUILD_DESKTOP=n --CACRREMOTE_BUILD_CLI=y` for the terminal controller alone, or enable both options to build both clients. See the [CLI guide](../apps/cli/README.md) (Chinese) for dependency preparation, usage and installation.
 
 - Git, [Xmake](https://xmake.io/guide/quick-start.html) (3.1.1 or newer for both desktop and mobile), and the platform toolchain listed below.
 - The build scripts use Xmake to manage **CMake 3.x (≥ 3.21, < 4.0)**, **Rust 1.95.0**, and other dependencies. The first build downloads tools and source archives. See the [Slint package configuration](../deps/thirdparty/slint/xmake.lua) for the constraints.
@@ -20,7 +20,7 @@ The HarmonyOS Slint desktop port compiles the shared desktop UI and application 
 `apps/desktop-tauri` is the desktop client rewritten in Rust + Tauri 2; its business layer and platform backends live under `rust/`, with progress tracked in [`rust/MAP.md`](../rust/MAP.md). It links the same MiniRTC static library, so build that once:
 
 ```bash
-cd deps/submodules/minirtc
+cd deps/minirtc
 xmake config -P . -m release
 xmake build -P . minirtc
 cd -
@@ -34,18 +34,18 @@ cargo build
 cargo run
 ```
 
-Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the submodule or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CROSSDESK_VERSION` and `CROSSDESK_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and ship `crossdesk_updater` beside the main executable so the signed update check and installer work. Windows/Linux backends, the Windows privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen, inject input and run the privacy screen (cover, black screen, display off), and the updater can download and run the system installer.
+Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the vendored MiniRTC source or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and ship `cacrremote_updater` beside the main executable so the signed update check and installer work. Windows/Linux backends, the Windows privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen, inject input and run the privacy screen (cover, black screen, display off), and the updater can download and run the system installer.
 
 ## Windows
 
 Install Visual Studio 2022 with the **Desktop development with C++** workload, Windows SDK, and **C++ Clang Compiler for Windows** component, plus Xmake. Windows x64 builds use clang-cl for libyuv to enable SIMD conversion and scaling; the application still uses MSVC. In a developer PowerShell, run:
 
 ```powershell
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
-xmake f -c -p windows -a x64 -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy crossdesk
-xmake r crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
+xmake f -c -p windows -a x64 -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
+xmake b -vy cacrremote
+xmake r cacrremote
 ```
 
 Use `release` for performance measurements; `debug` keeps symbols and disables application compiler optimizations.
@@ -53,9 +53,9 @@ Use `release` for performance measurements; `debug` keeps symbols and disables a
 To build the x86 portable client for 32-bit Windows 10 on an x64 build machine:
 
 ```powershell
-xmake f -c -p windows -a x86 -m release --CROSSDESK_PORTABLE=true --USE_CUDA=false -y
-xmake b crossdesk
-.\build\windows\x86\release\crossdesk.exe
+xmake f -c -p windows -a x86 -m release --CACRREMOTE_PORTABLE=true --USE_CUDA=false -y
+xmake b cacrremote
+.\build\windows\x86\release\cacrremote.exe
 ```
 
 Distribute the EXEs, DLLs and `usbmmidd_v2` folder from that output directory together. High-band privacy masking requires an x64 process.
@@ -63,14 +63,14 @@ Distribute the EXEs, DLLs and `usbmmidd_v2` folder from that output directory to
 Installer packaging requires NSIS with `makensis` on `PATH`. To build the x86 installer with the updater and Windows service, use a separate output directory for the non-portable build:
 
 ```powershell
-xmake f -c -p windows -a x86 -m release -o build/installer --CROSSDESK_VERSION=1.7.8 --CROSSDESK_PORTABLE=false --USE_CUDA=false -y
-xmake b crossdesk
+xmake f -c -p windows -a x86 -m release -o build/installer --CACRREMOTE_VERSION=1.7.8 --CACRREMOTE_PORTABLE=false --USE_CUDA=false -y
+xmake b cacrremote
 .\apps\desktop\scripts\windows\pkg.ps1 -Arch x86 -Version v1.7.8 -BuildRoot build/installer
 ```
 
-The installer is written to `apps/desktop/scripts/windows/crossdesk-win-x86-v1.7.8.exe`. For the x64 installer, use `x64` in both architecture arguments. See the [Windows packaging script](../apps/desktop/scripts/windows/pkg.ps1) and [CI workflow](../.github/workflows/build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](../README.md#windows-service).
+The installer is written to `apps/desktop/scripts/windows/cacrremote-win-x86-v1.7.8.exe`. For the x64 installer, use `x64` in both architecture arguments. See the [Windows packaging script](../apps/desktop/scripts/windows/pkg.ps1) and [CI workflow](../.github/workflows/build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](../README.md#windows-service).
 
-After a portable build, use `pkg.ps1 -Arch x86 -Version v1.7.8 -Portable` to create the ZIP. The build workflow uploads installers and portable ZIPs for both x86 and x64. Only x64 enables CUDA. Desktop version tags publish all four files to GitHub Releases and the download server and update `version.json`.
+After a portable build, use `pkg.ps1 -Arch x86 -Version v1.7.8 -Portable` to create the ZIP. The build workflow uploads installers and portable ZIPs for both x86 and x64. Only x64 enables CUDA. Desktop version tags publish all four files to GitHub Releases and commit the updated `version.json` back to the default branch.
 
 The manual `sign_windows_test` option submits both installers for test signing. Before using it for both architectures, sync the SignPath project's artifact configuration with the [repository XML](../apps/desktop/scripts/windows/signpath-installer.xml) so it accepts the `arch` and `version` parameters.
 
@@ -79,11 +79,11 @@ The manual `sign_windows_test` option submits both installers for test signing. 
 Install Xcode and its command-line tools, plus Xmake, then run:
 
 ```bash
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
-xmake f -c -m release --target_minver=14.0 --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy crossdesk
-xmake r crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
+xmake f -c -m release --target_minver=14.0 --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
+xmake b -vy cacrremote
+xmake r cacrremote
 ```
 
 The current CI sets macOS 14.0 as the minimum target for both Intel and Apple Silicon. Check the [workflow](../.github/workflows/build.yml) for its Xcode/SDK versions. Package with the script matching your architecture:
@@ -97,21 +97,21 @@ The current CI sets macOS 14.0 as the minimum target for both Intel and Apple Si
 
 The scripts create an `.app` and `.pkg` containing the Slint runtime. Release updates can normally retain Screen Recording, Accessibility and other grants when they use Developer ID signing from the same team, the same bundle ID and compatible code signing requirements. Use a consistent application path when testing host functionality.
 
-Developer ID installers inspect the old app in `preinstall`. For unsigned or ad-hoc builds, they atomically record a migration marker at `/Library/Application Support/CrossDesk/permission-migration.json` on the target volume. After installation, quit the old app and launch the new version. The Developer ID app migrates Accessibility and Screen Recording in the background for the current user. The marker also supports offline target volumes and users who log in later.
+Developer ID installers inspect the old app in `preinstall`. For unsigned or ad-hoc builds, they atomically record a migration marker at `/Library/Application Support/CaCrRemote/permission-migration.json` on the target volume. After installation, quit the old app and launch the new version. The Developer ID app migrates Accessibility and Screen Recording in the background for the current user. The marker also supports offline target volumes and users who log in later.
 
-Per-service progress is stored in `~/Library/Application Support/cn.crossdesk.app/PermissionMigration/progress.json` for each user. On first use of this path, the app imports existing progress from the old directory. Completed services and valid grants are preserved. Failed or interrupted services can be retried from **Settings → System permissions → Retry migration**. Choose **Later** to continue using the app while migration is running or needs attention. Affected host features become available after authorization. Failure to record the installer marker is logged and installation continues. For stale grants from earlier installations or changes between certificate signing identities, see [macOS permission repair](FAQ.md#repair-macos-permissions).
+Per-service progress is stored in `~/Library/Application Support/com.cacr92.cacrremote/PermissionMigration/progress.json` for each user. On first use of this path, the app imports existing progress from the old directory. Completed services and valid grants are preserved. Failed or interrupted services can be retried from **Settings → System permissions → Retry migration**. Choose **Later** to continue using the app while migration is running or needs attention. Affected host features become available after authorization. Failure to record the installer marker is logged and installation continues. For stale grants from earlier installations or changes between certificate signing identities, see [macOS permission repair](FAQ.md#repair-macos-permissions).
 
 ### Developer ID signing and notarization
 
 By default, packaging uses ad-hoc app signatures and leaves the installer unsigned for local development. For distribution, install both `Developer ID Application` and `Developer ID Installer` certificates and their private keys from the same team in your keychain. Configure their full names and your team ID:
 
 ```bash
-export CROSSDESK_MACOS_SIGN_IDENTITY='Developer ID Application: Your Organization (TEAMID)'
-export CROSSDESK_MACOS_INSTALLER_IDENTITY='Developer ID Installer: Your Organization (TEAMID)'
+export CACRREMOTE_MACOS_SIGN_IDENTITY='Developer ID Application: Your Organization (TEAMID)'
+export CACRREMOTE_MACOS_INSTALLER_IDENTITY='Developer ID Installer: Your Organization (TEAMID)'
 
 # One-time setup: enter your Apple ID and app-specific password when prompted.
-xcrun notarytool store-credentials crossdesk-notary --team-id TEAMID
-export CROSSDESK_MACOS_NOTARY_PROFILE=crossdesk-notary
+xcrun notarytool store-credentials cacrremote-notary --team-id TEAMID
+export CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary
 
 # Build in release mode first, as above. Use pkg_x64.sh for Intel.
 ./apps/desktop/scripts/macos/pkg_arm64.sh 1.4.3
@@ -122,21 +122,21 @@ The scripts sign the Slint runtime, updater and app, enable Hardened Runtime wit
 To notarize an existing signed installer separately:
 
 ```bash
-CROSSDESK_MACOS_NOTARY_PROFILE=crossdesk-notary \
-  bash apps/desktop/scripts/macos/notarize_pkg.sh crossdesk-macos-arm64-1.4.3.pkg
+CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary \
+  bash apps/desktop/scripts/macos/notarize_pkg.sh cacrremote-macos-arm64-1.4.3.pkg
 ```
 
-After a successful upload, the submission ID is printed immediately and saved in `.notary-submit.json`. The result and log are saved next to the installer as `.notary.json` and `.notary-log.json`. Failure or timeout stops packaging and preserves the artifact and submission ID. The default wait is 30 minutes; override it with `CROSSDESK_MACOS_NOTARY_TIMEOUT`. After a timeout, resume waiting with `xcrun notarytool wait <submission-id> --keychain-profile crossdesk-notary`; after confirming `Accepted`, run `xcrun stapler staple <package>`, `xcrun stapler validate <package>` and `spctl --assess --type install --verbose=2 <package>`.
+After a successful upload, the submission ID is printed immediately and saved in `.notary-submit.json`. The result and log are saved next to the installer as `.notary.json` and `.notary-log.json`. Failure or timeout stops packaging and preserves the artifact and submission ID. The default wait is 30 minutes; override it with `CACRREMOTE_MACOS_NOTARY_TIMEOUT`. After a timeout, resume waiting with `xcrun notarytool wait <submission-id> --keychain-profile cacrremote-notary`; after confirming `Accepted`, run `xcrun stapler staple <package>`, `xcrun stapler validate <package>` and `spctl --assess --type install --verbose=2 <package>`.
 
-If accelerated uploads time out, set `CROSSDESK_MACOS_NOTARY_S3_ACCELERATION=false` to retry using the standard S3 upload endpoint; the default is `true`. A failed upload may still allocate a submission record at Apple, so check `xcrun notarytool history --keychain-profile crossdesk-notary` before retrying.
+If accelerated uploads time out, set `CACRREMOTE_MACOS_NOTARY_S3_ACCELERATION=false` to retry using the standard S3 upload endpoint; the default is `true`. A failed upload may still allocate a submission record at Apple, so check `xcrun notarytool history --keychain-profile cacrremote-notary` before retrying.
 
-Set `CROSSDESK_MACOS_KEYCHAIN` to use a custom keychain containing both signing identities and the notary profile. Never commit private keys, P12 files or passwords. See Apple's [Developer ID certificate guide](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) and [notarization requirements](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+Set `CACRREMOTE_MACOS_KEYCHAIN` to use a custom keychain containing both signing identities and the notary profile. Never commit private keys, P12 files or passwords. See Apple's [Developer ID certificate guide](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) and [notarization requirements](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
 ### Signing and notarization in GitHub Actions
 
-The [Build and Release workflow](../.github/workflows/build.yml) automatically signs, notarizes and staples macOS installers for `v*` release tags. Manual runs can enable `sign_macos`; ordinary branch pushes and unchecked manual runs retain ad-hoc signing. Each architecture is processed on its own runner. Signed builds upload their normal artifacts only after notarization and Gatekeeper verification succeed; missing secrets or notarization failures block publication.
+The [Build and Release workflow](../.github/workflows/build.yml) automatically signs, notarizes and staples macOS installers for `v*` release tags. Manual runs can enable `sign_macos`; branch builds triggered by a version change and unchecked manual runs retain ad-hoc signing. Each architecture is processed on its own runner. Signed builds upload their normal artifacts only after notarization and Gatekeeper verification succeed; missing secrets or notarization failures block publication.
 
-In **Keychain Access → My Certificates**, export the `Developer ID Application` and `Developer ID Installer` identities **with their private keys** into two `.p12` files, using the same export password for both. A `.cer` file alone is insufficient. Keep these files outside the repository, for example `~/Downloads/crossdesk-application.p12` and `~/Downloads/crossdesk-installer.p12`.
+In **Keychain Access → My Certificates**, export the `Developer ID Application` and `Developer ID Installer` identities **with their private keys** into two `.p12` files, using the same export password for both. A `.cer` file alone is insufficient. Keep these files outside the repository, for example `~/Downloads/cacrremote-application.p12` and `~/Downloads/cacrremote-installer.p12`.
 
 Add these repository secrets under **Settings → Secrets and variables → Actions → New repository secret**:
 
@@ -152,11 +152,11 @@ Add these repository secrets under **Settings → Secrets and variables → Acti
 Run these commands separately and paste each clipboard value into its corresponding Base64 secret. Save the first secret before running the second command:
 
 ```bash
-base64 -i "$HOME/Downloads/crossdesk-application.p12" | pbcopy
-base64 -i "$HOME/Downloads/crossdesk-installer.p12" | pbcopy
+base64 -i "$HOME/Downloads/cacrremote-application.p12" | pbcopy
+base64 -i "$HOME/Downloads/cacrremote-installer.p12" | pbcopy
 ```
 
-Your local `crossdesk-notary` profile does not synchronize to GitHub runners. The workflow recreates it in a temporary keychain, selects valid identities matching the team ID, allows signing tools to access only those imported keys without interactive prompts, and deletes signing/notarization credentials at the end of the job. No extra keychain password secret or provisioning profile is required for the current Developer ID distribution setup.
+Your local `cacrremote-notary` profile does not synchronize to GitHub runners. The workflow recreates it in a temporary keychain, selects valid identities matching the team ID, allows signing tools to access only those imported keys without interactive prompts, and deletes signing/notarization credentials at the end of the job. No extra keychain password secret or provisioning profile is required for the current Developer ID distribution setup.
 
 After committing and pushing the workflow and supporting scripts, first run it manually with `desktop_version` set and `sign_macos` enabled. Confirm that `Notarize and staple macOS installer` succeeds for both ARM64 and Intel before pushing a release tag.
 
@@ -190,26 +190,23 @@ Ubuntu 20.04's default GCC 9 lacks parts of the C++20 standard library needed
 by Slint's C++ API, so the commands above install GCC 10 and the configuration
 below selects it explicitly.
 
-Clone the submodules and build a release binary:
+Clone the source and build a release binary:
 
 ```bash
-git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+git clone https://github.com/cacr92/CaCrRemote.git
+cd CaCrRemote
 
-# Run this when the repository has already been cloned
-git submodule update --init --recursive
-
-xmake f -c -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
-xmake b -vy crossdesk
+xmake f -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
+xmake b -vy cacrremote
 ```
 
-Use `--toolchain=gcc-10` so that both CrossDesk and third-party packages such
+Use `--toolchain=gcc-10` so that both CaCrRemote and third-party packages such
 as libyuv, which xmake builds during configuration, use GCC 10. Specifying only
 `--cc`/`--cxx` may still let dependency builds fall back to the system
 `/bin/cc` and `/bin/c++`. Keep `-c` when switching compilers to clear the old
 configuration.
 
-The amd64 binary is written to `build/linux/x86_64/release/crossdesk`; the arm64 binary is written to `build/linux/arm64/release/crossdesk`.
+The amd64 binary is written to `build/linux/x86_64/release/cacrremote`; the arm64 binary is written to `build/linux/arm64/release/cacrremote`.
 
 The base X11 build uses D-Bus for power management during screen sharing. DRM capture also needs `libdrm-dev`, and Wayland capture needs the PipeWire development headers.
 Ubuntu 20.04 uses the repository's PipeWire header SDK; Ubuntu 22.04 and later
@@ -221,8 +218,8 @@ sudo apt-get install -y libdrm-dev
 sudo ./docker/linux-build/install-pipewire-sdk.sh
 
 xmake f -c -m release --USE_WAYLAND=true --USE_DRM=true --USE_CUDA=false \
-  --CROSSDESK_VERSION=1.4.3 --toolchain=gcc-10 -y
-xmake b -vy crossdesk
+  --CACRREMOTE_VERSION=1.4.3 --toolchain=gcc-10 -y
+xmake b -vy cacrremote
 ```
 
 Build a Debian package after compiling a release binary on the matching architecture:
@@ -235,10 +232,10 @@ Build a Debian package after compiling a release binary on the matching architec
 ./apps/desktop/scripts/linux/pkg_arm64.sh 1.4.3
 ```
 
-Each packaging run uses the same compiled application to create the standard `crossdesk-linux-<arch>-<version>.deb` and `crossdesk-virtual-desktop-xfce-linux-<arch>-<version>.deb`. Both contain the complete application; only the latter requires Xvfb, Xfce and D-Bus session tools. Building and packaging need none of these optional runtime components. To run a complete virtual desktop from source, install them as described in [headless operation](HEADLESS_EN.md). The build image and CI can retain them for testing.
+Each packaging run uses the same compiled application to create the standard `cacrremote-linux-<arch>-<version>.deb` and `cacrremote-virtual-desktop-xfce-linux-<arch>-<version>.deb`. Both contain the complete application; only the latter requires Xvfb, Xfce and D-Bus session tools. Building and packaging need none of these optional runtime components. To run a complete virtual desktop from source, install them as described in [headless operation](HEADLESS_EN.md). The build image and CI can retain them for testing.
 
-The package scripts install the shared Slint runtime in the private `/usr/lib/crossdesk` directory, so users do not need to install `libslint_cpp.so` separately. The package-managed `package-name` file beside it identifies the update download variant without changing user settings.
-PipeWire is not a mandatory runtime dependency. CrossDesk detects the host's
+The package scripts install the shared Slint runtime in the private `/usr/lib/cacrremote` directory, so users do not need to install `libslint_cpp.so` separately. The package-managed `package-name` file beside it identifies the update download variant without changing user settings.
+PipeWire is not a mandatory runtime dependency. CaCrRemote detects the host's
 PipeWire 0.3 runtime dynamically and can still use X11 capture (and DRM when
 enabled at build time) when it is unavailable.
 
@@ -248,43 +245,43 @@ enabled at build time) when it is unavailable.
 --USE_CUDA=true/false: Enable CUDA hardware codec acceleration, disabled by default
 --USE_WAYLAND=true/false: Enable Wayland/PipeWire capture on Linux, disabled by default
 --USE_DRM=true/false: Enable DRM capture on Linux, disabled by default
---CROSSDESK_PORTABLE=true/false: Build the portable variant, disabled by default
---CROSSDESK_VERSION=xxx: Set the CrossDesk version
---CROSSDESK_UPDATE_PUBLIC_KEY=xxx: Optional Ed25519 update verification key, 64 lowercase hex characters; empty by default, disabling in-app update installation
+--CACRREMOTE_PORTABLE=true/false: Build the portable variant, disabled by default
+--CACRREMOTE_VERSION=xxx: Set the CaCrRemote version
+--CACRREMOTE_UPDATE_PUBLIC_KEY=xxx: Optional Ed25519 update verification key, 64 lowercase hex characters; empty by default, disabling in-app update installation
 --MINIRTC_ENABLE_AOM=true/false: Build the optional libaom backend, disabled by default. AV1 software fallback uses SVT-AV1 and dav1d.
 
 # Example
-xmake f --CROSSDESK_VERSION=1.4.3 --USE_CUDA=true
+xmake f --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true
 ```
 
 Run:
 
 ```bash
-xmake r crossdesk
+xmake r cacrremote
 ```
 
 <a id="update-public-key"></a>
 
 ### Update public key (optional)
 
-`CROSSDESK_UPDATE_PUBLIC_KEY` is embedded in the desktop client at build time to verify Ed25519 signatures on update manifests. Your own builds can omit it: the app still builds, runs, and checks for new versions, but only offers manual downloads without in-app update installation.
+`CACRREMOTE_UPDATE_PUBLIC_KEY` is embedded in the desktop client at build time to verify Ed25519 signatures on update manifests. Your own builds can omit it: the app still builds, runs, and checks for new versions, but only offers manual downloads without in-app update installation.
 
 For in-app update installation, add this option to your platform's `xmake f` configuration command before building. For example, after configuring the platform, run the following with the placeholder replaced by your actual public key:
 
 ```sh
-xmake f --CROSSDESK_UPDATE_PUBLIC_KEY="<64 lowercase hex characters>"
-xmake b crossdesk
+xmake f --CACRREMOTE_UPDATE_PUBLIC_KEY="<64 lowercase hex characters>"
+xmake b cacrremote
 ```
 
 You can also set the environment variable with the same name before building; the Xmake configuration value takes precedence. The value must encode a 32-byte Ed25519 public key as 64 lowercase hexadecimal characters. A nonempty value with an invalid format fails build configuration. Update manifests must be signed with the matching private key, and the installation must meet the other updater requirements, including a supported installation location. Portable builds always use manual downloads.
 
-GitHub Actions reads `CROSSDESK_UPDATE_PUBLIC_KEY` from repository variables. The matching private key is needed only when signing release manifests. See [updater build and release](UPDATER.md#升级器构建与发布) for key generation, manifest signing, and installation requirements.
+GitHub Actions reads `CACRREMOTE_UPDATE_PUBLIC_KEY` from repository variables. The matching private key is needed only when signing release manifests. See [updater build and release](UPDATER.md#升级器构建与发布) for key generation, manifest signing, and installation requirements.
 
 <a id="build-without-cuda"></a>
 
 ## Build with CUDA on a machine without the toolkit
 
-For **Linux developers who do not have a CUDA environment installed and want to enable hardware codec feature**, a preconfigured [Ubuntu 20.04 compatibility build image](https://hub.docker.com/r/crossdesk/ubuntu20.04) is provided.
+For **Linux developers who do not have a CUDA environment installed and want to enable hardware codec feature**, a preconfigured [Ubuntu 20.04 compatibility build image](https://hub.docker.com/r/cacrremote/ubuntu20.04) is provided.
 This image contains the required build dependencies and produces both Linux package variants with the glibc 2.31 baseline.
 
 See the [build image notes](../docker/linux-build/README.md) for image tags and architecture differences. The CUDA example below targets the amd64 image. Inside the container, download the project and run:
@@ -293,8 +290,8 @@ See the [build image notes](../docker/linux-build/README.md) for image tags and 
 export CUDA_PATH=/usr/local/cuda
 export XMAKE_GLOBALDIR=/data
 
-xmake f --root -c -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=true --toolchain=gcc-10 -y
-xmake b --root -vy crossdesk
+xmake f --root -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true --toolchain=gcc-10 -y
+xmake b --root -vy cacrremote
 ```
 
 For **Windows developers without a CUDA environment** installed, run the following command to install the CUDA build environment:
@@ -322,7 +319,7 @@ Then re-run:
 
 ```powershell
 xmake f --USE_CUDA=true
-xmake b -vy crossdesk
+xmake b -vy cacrremote
 ```
 
 ### Connection issues at runtime
@@ -365,14 +362,14 @@ xmake f -m debug
 -y : Automatically confirm prompts
 
 # Example
-xmake b -vy crossdesk
+xmake b -vy cacrremote
 ```
 
 ### Run Options
 
 ```bash
 # Launch the current build in a debugger; this does not select Debug build mode
-xmake r -d crossdesk
+xmake r -d cacrremote
 ```
 
 For more information, please refer to the [official Xmake documentation](https://xmake.io/guide/quick-start.html).

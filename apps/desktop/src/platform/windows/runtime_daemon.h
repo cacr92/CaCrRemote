@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_PLATFORM_WINDOWS_RUNTIME_DAEMON_H_
-#define CROSSDESK_PLATFORM_WINDOWS_RUNTIME_DAEMON_H_
+#ifndef CACRREMOTE_PLATFORM_WINDOWS_RUNTIME_DAEMON_H_
+#define CACRREMOTE_PLATFORM_WINDOWS_RUNTIME_DAEMON_H_
 
 #include <windows.h>
 
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 
 inline constexpr char kWindowsDaemonArgument[] = "--windows-daemon";
 
@@ -37,6 +37,6 @@ class WindowsRuntimeDaemon {
 // Reads the Unicode command line itself, including the original GUI arguments.
 int RunWindowsRuntimeDaemon();
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform
 
 #endif

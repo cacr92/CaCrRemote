@@ -9,11 +9,11 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::string GetMac();
 std::string GetHostName();
 bool IsWaylandSession();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

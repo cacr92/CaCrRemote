@@ -47,9 +47,9 @@
 
 namespace {
 
-using crossdesk::get_logger;
-using crossdesk::InitLogger;
-using crossdesk::ScopedInteractiveDesktop;
+using cacrremote::get_logger;
+using cacrremote::InitLogger;
+using cacrremote::ScopedInteractiveDesktop;
 using Json = nlohmann::json;
 
 constexpr DWORD kSessionHelperStatePollMs = 1000;
@@ -79,7 +79,7 @@ struct HelperState {
   ULONGLONG last_update_tick = 0;
 };
 
-struct SecureCaptureRequest : crossdesk::SharedCaptureConfiguration {
+struct SecureCaptureRequest : cacrremote::SharedCaptureConfiguration {
   std::string interactive_stage;
   std::string interactive_desktop;
   std::shared_ptr<void> owner_process;
@@ -106,7 +106,7 @@ struct SecureSharedCaptureState {
   std::atomic<ULONGLONG> last_owner_refresh{0};
   std::atomic<int> frame_rate{30};
   // Last member: joins/cleans the producer before any captured state is destroyed.
-  crossdesk::SharedCaptureLifecycle lifecycle;
+  cacrremote::SharedCaptureLifecycle lifecycle;
 };
 
 struct IpcSecurityAttributes {
@@ -140,7 +140,7 @@ struct IpcSecurityAttributes {
 void InitializeHelperLogger() {
   static std::once_flag once_flag;
   std::call_once(once_flag, []() {
-    crossdesk::PathManager path_manager("CrossDesk");
+    cacrremote::PathManager path_manager("CaCrRemote");
     const auto initialize = [&](const std::filesystem::path& log_path) {
       if (log_path.empty() || !path_manager.CreateDirectories(log_path)) return false;
       try {
@@ -156,7 +156,7 @@ void InitializeHelperLogger() {
     if (initialize(path_manager.GetLogPath() / "session_helper")) return;
     // The ordinary session helper uses the user's token. A portable helper
     // installed in Program Files cannot append to a SYSTEM-owned capture log.
-    if (initialize(crossdesk::platform::GetLogPath("CrossDesk") /
+    if (initialize(cacrremote::platform::GetLogPath("CaCrRemote") /
                    "session_helper")) return;
     InitLogger("logs/session_helper");
   });
@@ -357,11 +357,11 @@ void UpdateHelperState(HelperState* helper_state) {
   }
 
   const ULONGLONG sample_started = GetTickCount64();
-  const auto processes = crossdesk::QuerySessionUiProcesses(helper_state->session_id);
+  const auto processes = cacrremote::QuerySessionUiProcesses(helper_state->session_id);
   // Process enumeration can straddle an unlock. Observe the input desktop
   // afterwards, and expose the sample's start time for service-side rejection.
   InputDesktopInfo desktop_info = GetInputDesktopInfo();
-  const bool secure_desktop_active = crossdesk::IsSecureInputDesktop(
+  const bool secure_desktop_active = cacrremote::IsSecureInputDesktop(
       desktop_info.available, desktop_info.name, desktop_info.error_code);
   bool session_locked = false;
   if (!QuerySessionLockState(helper_state->session_id, &session_locked)) {
@@ -434,7 +434,7 @@ struct VirtualDisplayJobState {
   // only these, so a monitor the user plugged for other software survives.
   int plugged_by_helper = 0;
   int plugged_for_privacy = 0;
-  crossdesk::UsbmmiddPrivacyPlug privacy_plug;
+  cacrremote::UsbmmiddPrivacyPlug privacy_plug;
   int& OwnedMonitors(bool for_privacy) {
     return for_privacy ? plugged_for_privacy : plugged_by_helper;
   }
@@ -452,7 +452,7 @@ struct VirtualDisplayJobState {
 // The helper pipe grants read/write to every authenticated user so that the
 // GUI can poll status without elevation. Plug/unplug install a driver and
 // change the interactive desktop's topology as SYSTEM, so those commands are
-// accepted only from a CrossDesk executable in this helper's own directory.
+// accepted only from a CaCrRemote executable in this helper's own directory.
 bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
   ULONG client_pid = 0;
   if (!GetNamedPipeClientProcessId(pipe, &client_pid)) return false;
@@ -471,7 +471,7 @@ bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
   if (own_length == 0 || own_length >= MAX_PATH) return false;
   std::error_code ignored;
   const std::filesystem::path client(image);
-  if (_wcsicmp(client.filename().c_str(), L"CrossDesk.exe") != 0) return false;
+  if (_wcsicmp(client.filename().c_str(), L"CaCrRemote.exe") != 0) return false;
   const std::filesystem::path client_directory =
       std::filesystem::weakly_canonical(client.parent_path(), ignored);
   const std::filesystem::path own_directory = std::filesystem::weakly_canonical(
@@ -480,7 +480,7 @@ bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
 }
 
 std::string BuildVirtualDisplayStatusResponse(VirtualDisplayJobState* job) {
-  const crossdesk::UsbmmiddStatus status = crossdesk::QueryUsbmmiddStatus();
+  const cacrremote::UsbmmiddStatus status = cacrremote::QueryUsbmmiddStatus();
   Json json;
   json["ok"] = true;
   json["package_available"] = status.package_available;
@@ -517,7 +517,7 @@ std::string StartVirtualDisplayJob(
       const int count = owned;
       lock.unlock();
       std::string release_error;
-      const bool released = crossdesk::ReleaseUsbmmiddDisplays(
+      const bool released = cacrremote::ReleaseUsbmmiddDisplays(
           count, &release_error, for_privacy ? &job->privacy_plug : nullptr);
       lock.lock();
       if (released) owned = 0;
@@ -547,14 +547,14 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
                                        VirtualDisplayJobState* job,
                                        bool* handled) {
   *handled = true;
-  if (command == crossdesk::kCrossDeskVirtualDisplayStatusCommand) {
+  if (command == cacrremote::kCaCrRemoteVirtualDisplayStatusCommand) {
     return BuildVirtualDisplayStatusResponse(job);
   }
-  const bool privacy_unplug = command == crossdesk::kCrossDeskPrivacyDisplayUnplugCommand;
-  const bool unplug = privacy_unplug || command == crossdesk::kCrossDeskVirtualDisplayUnplugCommand;
+  const bool privacy_unplug = command == cacrremote::kCaCrRemotePrivacyDisplayUnplugCommand;
+  const bool unplug = privacy_unplug || command == cacrremote::kCaCrRemoteVirtualDisplayUnplugCommand;
   const bool mutating =
       unplug ||
-      command.rfind(crossdesk::kCrossDeskVirtualDisplayPlugCommandPrefix, 0) ==
+      command.rfind(cacrremote::kCaCrRemoteVirtualDisplayPlugCommandPrefix, 0) ==
           0;
   if (mutating && !IsTrustedVirtualDisplayClient(pipe)) {
     LOG_WARN("Session helper rejected virtual display command '{}' from an "
@@ -581,28 +581,28 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
         std::lock_guard<std::mutex> lock(job->mutex);
         count = job->OwnedMonitors(privacy_unplug);
       }
-      if (!crossdesk::ReleaseUsbmmiddDisplays(count, error, privacy_unplug ? &job->privacy_plug : nullptr))
+      if (!cacrremote::ReleaseUsbmmiddDisplays(count, error, privacy_unplug ? &job->privacy_plug : nullptr))
         return false;
       std::lock_guard<std::mutex> lock(job->mutex);
       job->OwnedMonitors(privacy_unplug) = 0;
       return true;
     });
   }
-  crossdesk::VirtualDisplayMode mode;
-  const bool for_privacy = command == crossdesk::kCrossDeskPrivacyDisplayPlugCommand ||
-      crossdesk::ParseVirtualDisplayPlugCommand(command, &mode, true);
-  if (for_privacy || crossdesk::ParseVirtualDisplayPlugCommand(command, &mode)) {
+  cacrremote::VirtualDisplayMode mode;
+  const bool for_privacy = command == cacrremote::kCaCrRemotePrivacyDisplayPlugCommand ||
+      cacrremote::ParseVirtualDisplayPlugCommand(command, &mode, true);
+  if (for_privacy || cacrremote::ParseVirtualDisplayPlugCommand(command, &mode)) {
     const char* action = for_privacy ? "privacy-plug" : "plug";
     return StartVirtualDisplayJob(job, action, for_privacy, [job, mode, for_privacy](std::string* error) {
       int plugged = 0;
-      const bool ok = crossdesk::ProvisionUsbmmiddDisplay(
+      const bool ok = cacrremote::ProvisionUsbmmiddDisplay(
           mode, &plugged, error, for_privacy ? &job->privacy_plug : nullptr);
       std::lock_guard<std::mutex> lock(job->mutex);
       job->OwnedMonitors(for_privacy) += plugged;
       return ok;
     });
   }
-  if (command.rfind(crossdesk::kCrossDeskVirtualDisplayPlugCommandPrefix, 0) ==
+  if (command.rfind(cacrremote::kCaCrRemoteVirtualDisplayPlugCommandPrefix, 0) ==
       0) {
     return BuildErrorJson("invalid_virtual_display_mode");
   }
@@ -620,7 +620,7 @@ void HelperIpcServerLoop(HANDLE stop_event, DWORD session_id,
   }
 
   std::wstring pipe_name =
-      crossdesk::GetCrossDeskSessionHelperPipeName(session_id);
+      cacrremote::GetCaCrRemoteSessionHelperPipeName(session_id);
   while (stop_event == nullptr ||
          WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
     HANDLE pipe = CreateNamedPipeW(
@@ -682,7 +682,7 @@ void HelperIpcServerLoop(HANDLE stop_event, DWORD session_id,
       std::string command(buffer, buffer + bytes_read);
       std::string response;
       bool handled = false;
-      if (command == crossdesk::kCrossDeskSessionHelperStatusCommand) {
+      if (command == cacrremote::kCaCrRemoteSessionHelperStatusCommand) {
         response = BuildHelperStatusResponse(helper_state);
       } else if (command == "ping") {
         response = "{\"ok\":true,\"reply\":\"pong\"}";
@@ -705,7 +705,7 @@ void HelperIpcServerLoop(HANDLE stop_event, DWORD session_id,
 }
 
 std::wstring GetCurrentThreadDesktopNameW() {
-  return crossdesk::GetDesktopNameW(GetThreadDesktop(GetCurrentThreadId()));
+  return cacrremote::GetDesktopNameW(GetThreadDesktop(GetCurrentThreadId()));
 }
 
 std::wstring DesktopNameForInteractiveStage(
@@ -844,7 +844,7 @@ InputInjectionResult InjectKeyboardInput(
   }
 
   INPUT input =
-      crossdesk::BuildWindowsKeyboardInput(key_code, is_down, scan_code,
+      cacrremote::BuildWindowsKeyboardInput(key_code, is_down, scan_code,
                                            extended);
 
   SetLastError(ERROR_SUCCESS);
@@ -860,9 +860,9 @@ InputInjectionResult InjectKeyboardInput(
 }
 
 InputInjectionResult InjectTextInput(
-    const crossdesk::SecureTextInputRequest& request) {
+    const cacrremote::SecureTextInputRequest& request) {
   std::vector<INPUT> inputs;
-  if (!crossdesk::BuildWindowsTextInputs(request.text, inputs)) {
+  if (!cacrremote::BuildWindowsTextInputs(request.text, inputs)) {
     return BuildInputFailure("invalid_text_input", ERROR_INVALID_PARAMETER,
                             BuildDesktopSwitchDetails(request.stage,
                                                        request.desktop));
@@ -874,7 +874,7 @@ InputInjectionResult InjectTextInput(
     return BuildInputFailure("switch_interactive_desktop_failed", GetLastError(),
                              desktop_switch);
   }
-  const UINT sent = crossdesk::SendWindowsTextInputs(
+  const UINT sent = cacrremote::SendWindowsTextInputs(
       inputs, [](INPUT* batch, UINT count) {
         return SendInput(count, batch, sizeof(INPUT));
       });
@@ -930,13 +930,13 @@ bool ParseSecureInputKeyboardCommand(const std::string& command,
     interactive_desktop_out->clear();
   }
 
-  if (command.rfind(crossdesk::kCrossDeskSecureInputKeyboardCommandPrefix, 0) !=
+  if (command.rfind(cacrremote::kCaCrRemoteSecureInputKeyboardCommandPrefix, 0) !=
       0) {
     return false;
   }
 
   const size_t key_begin =
-      std::strlen(crossdesk::kCrossDeskSecureInputKeyboardCommandPrefix);
+      std::strlen(cacrremote::kCaCrRemoteSecureInputKeyboardCommandPrefix);
   const size_t separator = command.find(':', key_begin);
   if (separator == std::string::npos) {
     return false;
@@ -1009,16 +1009,16 @@ bool ParseSecureInputMouseCommand(const std::string& command,
     return false;
   }
 
-  request_out->relative = command.rfind(crossdesk::kCrossDeskRelativeMouseCommandPrefix, 0) == 0;
-  if (!request_out->relative && command.rfind(crossdesk::kCrossDeskSecureInputMouseCommandPrefix, 0) != 0) {
+  request_out->relative = command.rfind(cacrremote::kCaCrRemoteRelativeMouseCommandPrefix, 0) == 0;
+  if (!request_out->relative && command.rfind(cacrremote::kCaCrRemoteSecureInputMouseCommandPrefix, 0) != 0) {
     return false;
   }
   request_out->interactive_stage.clear();
   request_out->interactive_desktop.clear();
 
   const size_t x_begin = request_out->relative
-      ? sizeof(crossdesk::kCrossDeskRelativeMouseCommandPrefix) - 1
-      : sizeof(crossdesk::kCrossDeskSecureInputMouseCommandPrefix) - 1;
+      ? sizeof(cacrremote::kCaCrRemoteRelativeMouseCommandPrefix) - 1
+      : sizeof(cacrremote::kCaCrRemoteSecureInputMouseCommandPrefix) - 1;
   size_t separator = command.find(':', x_begin);
   if (separator == std::string::npos) {
     return false;
@@ -1075,7 +1075,7 @@ bool ParseSecureInputCaptureCommand(const std::string& command,
     return false;
   }
 
-  if (command.rfind(crossdesk::kCrossDeskSecureInputCaptureCommandPrefix, 0) !=
+  if (command.rfind(cacrremote::kCaCrRemoteSecureInputCaptureCommandPrefix, 0) !=
       0) {
     return false;
   }
@@ -1083,7 +1083,7 @@ bool ParseSecureInputCaptureCommand(const std::string& command,
   request_out->interactive_desktop.clear();
 
   const size_t values_begin =
-      std::strlen(crossdesk::kCrossDeskSecureInputCaptureCommandPrefix);
+      std::strlen(cacrremote::kCaCrRemoteSecureInputCaptureCommandPrefix);
   int parsed_values[5] = {0};
   size_t token_begin = values_begin;
   size_t separator = std::string::npos;
@@ -1125,14 +1125,14 @@ bool ParseSecureInputCaptureStartCommand(const std::string& command,
   }
 
   if (command.rfind(
-          crossdesk::kCrossDeskSecureInputCaptureStartCommandPrefix, 0) != 0) {
+          cacrremote::kCaCrRemoteSecureInputCaptureStartCommandPrefix, 0) != 0) {
     return false;
   }
   request_out->interactive_stage.clear();
   request_out->interactive_desktop.clear();
 
   const size_t values_begin = std::strlen(
-      crossdesk::kCrossDeskSecureInputCaptureStartCommandPrefix);
+      cacrremote::kCaCrRemoteSecureInputCaptureStartCommandPrefix);
   int parsed_values[6] = {0};
   size_t token_begin = values_begin;
   size_t separator = std::string::npos;
@@ -1171,7 +1171,7 @@ bool ParseSecureInputCaptureStartCommand(const std::string& command,
 INPUT BuildAbsoluteMouseMoveInput(int x, int y) {
   INPUT input = {0};
   input.type = INPUT_MOUSE;
-  input.mi.dwExtraInfo = crossdesk::kInjectedMouseInputMarker;
+  input.mi.dwExtraInfo = cacrremote::kInjectedMouseInputMarker;
 
   const int virtual_left = GetSystemMetrics(SM_XVIRTUALSCREEN);
   const int virtual_top = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -1179,9 +1179,9 @@ INPUT BuildAbsoluteMouseMoveInput(int x, int y) {
   const int virtual_height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
 
   input.mi.dx =
-      crossdesk::NormalizeAbsoluteMouseCoordinate(x, virtual_left, virtual_width);
+      cacrremote::NormalizeAbsoluteMouseCoordinate(x, virtual_left, virtual_width);
   input.mi.dy =
-      crossdesk::NormalizeAbsoluteMouseCoordinate(y, virtual_top, virtual_height);
+      cacrremote::NormalizeAbsoluteMouseCoordinate(y, virtual_top, virtual_height);
   input.mi.dwFlags =
       MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
   return input;
@@ -1194,7 +1194,7 @@ std::vector<INPUT> BuildMouseInputs(const SecureMouseRequest& request) {
 
   INPUT action_input = {0};
   action_input.type = INPUT_MOUSE;
-  action_input.mi.dwExtraInfo = crossdesk::kInjectedMouseInputMarker;
+  action_input.mi.dwExtraInfo = cacrremote::kInjectedMouseInputMarker;
   switch (request.flag) {
     case 0:
       if (request.relative) {
@@ -1229,9 +1229,9 @@ std::vector<INPUT> BuildMouseInputs(const SecureMouseRequest& request) {
       action_input.mi.dwFlags = MOUSEEVENTF_HWHEEL;
       action_input.mi.mouseData = static_cast<DWORD>(request.wheel) * WHEEL_DELTA;
       break;
-    case crossdesk::kServicePreciseWheelVertical:
-    case crossdesk::kServicePreciseWheelHorizontal:
-      action_input.mi.dwFlags = request.flag == crossdesk::kServicePreciseWheelVertical
+    case cacrremote::kServicePreciseWheelVertical:
+    case cacrremote::kServicePreciseWheelHorizontal:
+      action_input.mi.dwFlags = request.flag == cacrremote::kServicePreciseWheelVertical
                                     ? MOUSEEVENTF_WHEEL : MOUSEEVENTF_HWHEEL;
       action_input.mi.mouseData = static_cast<DWORD>(request.wheel);
       break;
@@ -1292,9 +1292,9 @@ struct SecureDesktopCaptureResources {
   void* bits = nullptr;
   const char* error = nullptr;
   DWORD error_code = ERROR_SUCCESS;
-  crossdesk::SecureDesktopCursorSnapshot cursor_snapshot{};
-  std::unique_ptr<crossdesk::SecureDesktopDxgiCapture> dxgi;
-  std::unique_ptr<crossdesk::SecureDesktopWgcCapture> wgc;
+  cacrremote::SecureDesktopCursorSnapshot cursor_snapshot{};
+  std::unique_ptr<cacrremote::SecureDesktopDxgiCapture> dxgi;
+  std::unique_ptr<cacrremote::SecureDesktopWgcCapture> wgc;
   ULONGLONG next_gpu_attempt = 0, dxgi_started = 0, wgc_started = 0;
   bool wgc_attempted = false;
   bool using_dxgi = false;
@@ -1303,7 +1303,7 @@ struct SecureDesktopCaptureResources {
   const uint8_t* frame_bits = nullptr;
   int frame_stride = 0;
   const std::vector<uint8_t>* frame_nv12 = nullptr;
-  crossdesk::SecureDesktopNv12Cache nv12;
+  cacrremote::SecureDesktopNv12Cache nv12;
 
   ~SecureDesktopCaptureResources() {
     if (old_bitmap != nullptr && old_bitmap != HGDI_ERROR) {
@@ -1367,10 +1367,10 @@ struct SecureDesktopCaptureResources {
     using_dxgi = using_wgc = false;
     frame_nv12 = nullptr;
     frame_bits = nullptr;
-    for (const auto backend : crossdesk::WindowsCaptureBackendOrder()) {
-      if (backend == crossdesk::ScreenCaptureMethod::Dxgi) {
+    for (const auto backend : cacrremote::WindowsCaptureBackendOrder()) {
+      if (backend == cacrremote::ScreenCaptureMethod::Dxgi) {
         if (!dxgi && retry_gpu) {
-          auto candidate = std::make_unique<crossdesk::SecureDesktopDxgiCapture>();
+          auto candidate = std::make_unique<cacrremote::SecureDesktopDxgiCapture>();
           const HRESULT result = candidate->Initialize(request.left, request.top,
                                                         request.width, request.height);
           if (SUCCEEDED(result)) {
@@ -1400,10 +1400,10 @@ struct SecureDesktopCaptureResources {
           dxgi.reset();
           next_gpu_attempt = now + 5000;
         }
-      } else if (backend == crossdesk::ScreenCaptureMethod::Wgc) {
+      } else if (backend == cacrremote::ScreenCaptureMethod::Wgc) {
         if (!wgc && !wgc_attempted) {
           wgc_attempted = true;
-          auto candidate = std::make_unique<crossdesk::SecureDesktopWgcCapture>(live_frame_rate);
+          auto candidate = std::make_unique<cacrremote::SecureDesktopWgcCapture>(live_frame_rate);
           const int result = candidate->Initialize(request.left, request.top, request.width,
                   request.height, request.fps, request.show_cursor);
           if (result == 0) {
@@ -1444,8 +1444,8 @@ struct SecureDesktopCaptureResources {
     CURSORINFO cursor{};
     cursor.cbSize = sizeof(cursor);
     if (GetCursorInfo(&cursor)) {
-      static thread_local crossdesk::WindowsCursorState cursor_state;
-      crossdesk::CursorState state{};
+      static thread_local cacrremote::WindowsCursorState cursor_state;
+      cacrremote::CursorState state{};
       // Preserve the host's pointer on UAC and sign-in screens. Suppress the
       // controller's pointer only when the backend already includes it.
       const bool embedded = (using_dxgi && dxgi->CursorEmbedded(cursor)) ||
@@ -1481,12 +1481,12 @@ struct SecureDesktopCaptureResources {
         frame_stride = request.width * 4;
       }
       if (request.show_cursor && !embedded && mem_dc &&
-          crossdesk::DrawCursorInCapture(mem_dc, cursor, request.left,
+          cacrremote::DrawCursorInCapture(mem_dc, cursor, request.left,
                                         request.top, request.width,
                                         request.height)) {
         cursor_snapshot.visible = 0;
         cursor_snapshot.render_mode =
-            static_cast<uint32_t>(crossdesk::CursorRenderMode::embedded);
+            static_cast<uint32_t>(cacrremote::CursorRenderMode::embedded);
       }
     }
     // Complete GDI writes before libyuv reads the DIB's pixel memory.
@@ -1505,7 +1505,7 @@ std::vector<uint8_t> CaptureSecureDesktopFrame(
 
   const size_t nv12_size =
       static_cast<size_t>(request.width) * request.height * 3 / 2;
-  crossdesk::CrossDeskSecureDesktopFrameHeader header{};
+  cacrremote::CaCrRemoteSecureDesktopFrameHeader header{};
   // Each pipe client handles one command, so an intermediate capture buffer
   // cannot be reused. Convert straight into the response payload.
   std::vector<uint8_t> response(sizeof(header) + nv12_size);
@@ -1521,8 +1521,8 @@ std::vector<uint8_t> CaptureSecureDesktopFrame(
     return BuildTextResponseBytes(BuildErrorJson("argb_to_nv12_failed"));
   }
 
-  header.magic = crossdesk::kCrossDeskSecureDesktopFrameMagic;
-  header.version = crossdesk::kCrossDeskSecureDesktopFrameVersion;
+  header.magic = cacrremote::kCaCrRemoteSecureDesktopFrameMagic;
+  header.version = cacrremote::kCaCrRemoteSecureDesktopFrameVersion;
   header.left = request.left;
   header.top = request.top;
   header.width = static_cast<uint32_t>(request.width);
@@ -1571,8 +1571,8 @@ void SecureDesktopSharedCaptureThread(SecureSharedCaptureState* capture_state) {
     return;
   }
 
-  crossdesk::ScopedWindowsPhysicalCoordinates physical_coordinates;
-  crossdesk::CaptureFramePacer pacer;
+  cacrremote::ScopedWindowsPhysicalCoordinates physical_coordinates;
+  cacrremote::CaptureFramePacer pacer;
   std::unique_ptr<SecureDesktopCaptureResources> capture;
   ULONGLONG last_error_tick = 0;
   auto stats_started = std::chrono::steady_clock::now();
@@ -1650,12 +1650,12 @@ void SecureDesktopSharedCaptureThread(SecureSharedCaptureState* capture_state) {
         const bool pixels_updated = capture->frame_nv12 ? capture->wgc->updated() : capture->nv12.updated();
         const auto converted_at = std::chrono::steady_clock::now();
         auto* header = reinterpret_cast<
-            crossdesk::CrossDeskSecureDesktopSharedFrameHeader*>(frame_view);
+            cacrremote::CaCrRemoteSecureDesktopSharedFrameHeader*>(frame_view);
         uint8_t* payload = frame_view + sizeof(*header);
         header->writing = 1;
         MemoryBarrier();
-        header->magic = crossdesk::kCrossDeskSecureDesktopFrameMagic;
-        header->version = crossdesk::kCrossDeskSecureDesktopFrameVersion;
+        header->magic = cacrremote::kCaCrRemoteSecureDesktopFrameMagic;
+        header->version = cacrremote::kCaCrRemoteSecureDesktopFrameVersion;
         header->left = request.left;
         header->top = request.top;
         header->width = static_cast<uint32_t>(request.width);
@@ -1728,7 +1728,7 @@ std::vector<uint8_t> PrepareSecureDesktopSharedCapture(
   const size_t payload_size =
       static_cast<size_t>(request.width) * request.height * 3 / 2;
   const size_t mapping_size =
-      sizeof(crossdesk::CrossDeskSecureDesktopSharedFrameHeader) + payload_size;
+      sizeof(cacrremote::CaCrRemoteSecureDesktopSharedFrameHeader) + payload_size;
   if (payload_size == 0 || mapping_size > MAXDWORD) {
     return BuildTextResponseBytes(BuildErrorJson("invalid_capture_size"));
   }
@@ -1749,10 +1749,10 @@ std::vector<uint8_t> PrepareSecureDesktopSharedCapture(
   }
 
   const std::wstring mapping_name =
-      crossdesk::GetCrossDeskSecureDesktopFrameMappingName(
+      cacrremote::GetCaCrRemoteSecureDesktopFrameMappingName(
           capture_state->session_id);
   const std::wstring event_name =
-      crossdesk::GetCrossDeskSecureDesktopFrameReadyEventName(
+      cacrremote::GetCaCrRemoteSecureDesktopFrameReadyEventName(
           capture_state->session_id);
 
   HANDLE frame_mapping =
@@ -1786,10 +1786,10 @@ std::vector<uint8_t> PrepareSecureDesktopSharedCapture(
 
   std::memset(frame_view, 0, mapping_size);
   auto* header =
-      reinterpret_cast<crossdesk::CrossDeskSecureDesktopSharedFrameHeader*>(
+      reinterpret_cast<cacrremote::CaCrRemoteSecureDesktopSharedFrameHeader*>(
           frame_view);
-  header->magic = crossdesk::kCrossDeskSecureDesktopFrameMagic;
-  header->version = crossdesk::kCrossDeskSecureDesktopFrameVersion;
+  header->magic = cacrremote::kCaCrRemoteSecureDesktopFrameMagic;
+  header->version = cacrremote::kCaCrRemoteSecureDesktopFrameVersion;
   header->left = request.left;
   header->top = request.top;
   header->width = static_cast<uint32_t>(request.width);
@@ -1837,10 +1837,10 @@ std::vector<uint8_t> StartSecureDesktopSharedCapture(
         }
         return reuse;
       });
-  if (result == crossdesk::SharedCaptureLifecycle::StartResult::ShuttingDown) {
+  if (result == cacrremote::SharedCaptureLifecycle::StartResult::ShuttingDown) {
     return BuildTextResponseBytes(BuildErrorJson("capture_shutting_down"));
   }
-  if (result != crossdesk::SharedCaptureLifecycle::StartResult::Started) {
+  if (result != cacrremote::SharedCaptureLifecycle::StartResult::Started) {
     return error.empty()
                ? BuildTextResponseBytes(BuildErrorJson("capture_start_failed"))
                : error;
@@ -1859,9 +1859,9 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
     const std::string& command,
     SecureSharedCaptureState* capture_state,
     const std::shared_ptr<void>& owner_process, DWORD owner_pid) {
-  if (command.rfind(crossdesk::kSecureTextInputCommandPrefix, 0) == 0) {
-    crossdesk::SecureTextInputRequest request;
-    if (!crossdesk::ParseSecureTextInputCommand(command, request))
+  if (command.rfind(cacrremote::kSecureTextInputCommandPrefix, 0) == 0) {
+    cacrremote::SecureTextInputRequest request;
+    if (!cacrremote::ParseSecureTextInputCommand(command, request))
       return BuildTextResponseBytes(BuildErrorJson("invalid_text_input"));
     const auto result = InjectTextInput(request);
     if (!result.ok) {
@@ -1878,7 +1878,7 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
     return BuildTextResponseBytes("{\"ok\":true,\"reply\":\"pong\"}");
   }
 
-  if (command == crossdesk::kCrossDeskSecureInputCaptureStopCommand) {
+  if (command == cacrremote::kCaCrRemoteSecureInputCaptureStopCommand) {
     return StopSecureDesktopSharedCapture(capture_state);
   }
 
@@ -1967,10 +1967,10 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
 void HandleSecureInputHelperPipeClient(
     HANDLE pipe, HANDLE event_handle,
     std::shared_ptr<SecureSharedCaptureState> capture_state) {
-  char buffer[crossdesk::kSecureInputCommandBufferBytes] = {0};
+  char buffer[cacrremote::kSecureInputCommandBufferBytes] = {0};
   DWORD bytes_read = 0;
   DWORD error = ERROR_SUCCESS;
-  if (crossdesk::pipe_deadline_detail::Transfer(
+  if (cacrremote::pipe_deadline_detail::Transfer(
           pipe, event_handle, false, buffer, sizeof(buffer) - 1,
           GetTickCount64() + 1000, &bytes_read, &error) &&
       bytes_read > 0) {
@@ -1989,7 +1989,7 @@ void HandleSecureInputHelperPipeClient(
         owner_process, owner_pid);
     DWORD bytes_written = 0;
     if (!response.empty()) {
-      if (crossdesk::pipe_deadline_detail::Transfer(
+      if (cacrremote::pipe_deadline_detail::Transfer(
               pipe, event_handle, true, response.data(),
               static_cast<DWORD>(response.size()), GetTickCount64() + 1000,
               &bytes_written, &error)) {
@@ -2016,14 +2016,14 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   }
 
   std::wstring pipe_name =
-      crossdesk::GetCrossDeskSecureInputHelperPipeName(session_id);
+      cacrremote::GetCaCrRemoteSecureInputHelperPipeName(session_id);
   while (stop_event == nullptr ||
          WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
     HANDLE pipe = CreateNamedPipeW(
         pipe_name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
         PIPE_UNLIMITED_INSTANCES,
-        crossdesk::kCrossDeskSecureInputPipeBufferBytes, 4096, 0,
+        cacrremote::kCaCrRemoteSecureInputPipeBufferBytes, 4096, 0,
         pipe_attributes);
     if (pipe == INVALID_HANDLE_VALUE) {
       LOG_ERROR("CreateNamedPipeW failed in secure input helper, error={}",
@@ -2085,7 +2085,7 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
 }
 
 void PrintUsage() {
-  std::cout << "CrossDesk session helper\n"
+  std::cout << "CaCrRemote session helper\n"
             << "  --session-helper             Run helper loop\n"
             << "  --secure-input-helper        Run Winlogon input helper\n"
             << "  --session-id <id>            Expected target session id\n"
@@ -2095,8 +2095,8 @@ void PrintUsage() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  const DWORD shutdown_error = crossdesk::ConfigureWindowsShutdownOrder(
-      crossdesk::WindowsShutdownRole::helper);
+  const DWORD shutdown_error = cacrremote::ConfigureWindowsShutdownOrder(
+      cacrremote::WindowsShutdownRole::helper);
   EnablePerMonitorDpiAwareness();
 
   InitializeHelperLogger();
@@ -2140,7 +2140,7 @@ int main(int argc, char* argv[]) {
   }
 
   DWORD current_session_id = 0xFFFFFFFF;
-  crossdesk::ServiceLifetimeWatcher lifetime;
+  cacrremote::ServiceLifetimeWatcher lifetime;
   if (!service_lifetime_name.empty() && !lifetime.Start(service_lifetime_name))
     return 1;
   ProcessIdToSessionId(GetCurrentProcessId(), &current_session_id);

@@ -1,6 +1,6 @@
 #include "application/gui_application.h"
 
-#if _WIN32 && CROSSDESK_PORTABLE
+#if _WIN32 && CACRREMOTE_PORTABLE
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -11,7 +11,7 @@
 #include "rd_log.h"
 #include "service_host.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 std::filesystem::path GetCurrentExecutablePath() {
@@ -40,9 +40,9 @@ bool InstallServiceWithElevation() {
   }
 
   const std::filesystem::path service_path =
-      executable_path.parent_path() / L"crossdesk_service.exe";
+      executable_path.parent_path() / L"cacrremote_service.exe";
   const std::filesystem::path helper_path =
-      executable_path.parent_path() / L"crossdesk_session_helper.exe";
+      executable_path.parent_path() / L"cacrremote_session_helper.exe";
   std::error_code error;
   if (!std::filesystem::is_regular_file(service_path, error) ||
       !std::filesystem::is_regular_file(helper_path, error)) {
@@ -85,7 +85,7 @@ bool InstallServiceWithElevation() {
     return false;
   }
 
-  return QueryCrossDeskServiceRegistration(service_path.wstring()) ==
+  return QueryCaCrRemoteServiceRegistration(service_path.wstring()) ==
          ServiceRegistrationState::current;
 }
 
@@ -98,10 +98,10 @@ void GuiApplication::CheckPortableWindowsService() {
   portable_service_prompt_checked_ = true;
   const auto executable_path = GetCurrentExecutablePath();
   DWORD error = ERROR_SUCCESS;
-  const auto registration = QueryCrossDeskServiceRegistration(
+  const auto registration = QueryCaCrRemoteServiceRegistration(
       executable_path.empty() ? std::wstring{}
                               : (executable_path.parent_path() /
-                                 L"crossdesk_service.exe").wstring(),
+                                 L"cacrremote_service.exe").wstring(),
       &error);
   portable_service_installed_ = registration == ServiceRegistrationState::current;
   portable_service_needs_repair_ =
@@ -156,6 +156,6 @@ void GuiApplication::JoinPortableWindowsServiceInstallThread() {
   }
 }
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

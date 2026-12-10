@@ -13,7 +13,7 @@
 #include <display_resolution.h>
 #include "display_info.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Native X11/RandR outputs only. Wayland/Xwayland cannot change the physical
 // desktop through RandR and must not advertise these modes to controllers.
@@ -25,6 +25,6 @@ std::function<bool()> CaptureLinuxDisplayResolution(
     const std::vector<DisplayInfo>& displays,
     const DisplayResolutionChange& change);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -15,7 +15,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Subscribe in the interactive host: Modern Standby can suspend this process
 // while the service in session zero still gets time to run its watchdog.
@@ -84,6 +84,6 @@ class UnattendedPower {
   HPOWERNOTIFY registration_ = nullptr;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

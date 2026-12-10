@@ -11,7 +11,7 @@
 #include <nlohmann/json.hpp>
 #include <functional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // A managed GUI has a local endpoint instead of another signaling login.
 // Viewer peers and direct LAN peers continue to use MiniRTC normally.
@@ -29,6 +29,6 @@ int PeerReconnectSignal(MiniRtcPeerPtr*);
 int PeerDisconnectPeerConnection(MiniRtcPeerPtr*, const char*, const char*);
 int PeerUpdateConnectionParams(MiniRtcPeerPtr* peer, const MiniRtcConnectionParams& params);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

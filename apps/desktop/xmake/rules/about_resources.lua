@@ -1,5 +1,5 @@
 -- Embed notices so the About pages also work in offline/portable installations.
-rule("crossdesk.about_resources")
+rule("cacrremote.about_resources")
     after_load(function(target)
         target:add("includedirs", path.join(target:autogendir(), "about"))
     end)
@@ -20,11 +20,11 @@ rule("crossdesk.about_resources")
         local repository = "https://github.com/cacr92/CaCrRemote"
         local revision = git(root, {"rev-parse", "HEAD"})
         local source = repository .. (revision ~= "" and "/tree/" .. revision or "")
-        local mini_root = path.join(root, "deps/submodules/minirtc")
+        local mini_root = path.join(root, "deps/minirtc")
         local mini_revision = git(mini_root, {"rev-parse", "HEAD"})
         local mini_source = "https://github.com/cacr92/minirtc" ..
             (mini_revision ~= "" and "/tree/" .. mini_revision or "")
-        local catalog = json.decode(read("apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json"))
+        local catalog = json.decode(read("apps/ios/CaCrRemoteMobile/Resources/ThirdPartyLicenses.json"))
         local known = {}
         for _, component in ipairs(catalog.components) do known[component.id] = component end
 
@@ -39,13 +39,13 @@ rule("crossdesk.about_resources")
             aom = {"libaom", "https://aomedia.googlesource.com/aom/+/v"}
         }
         local components = {{
-            id = "crossdesk", name = "CrossDesk", version = config.get("CROSSDESK_VERSION") or "0.0.0",
+            id = "cacrremote", name = "CaCrRemote", version = config.get("CACRREMOTE_VERSION") or "0.0.0",
             license = "GPL-3.0-only", sourceURL = source,
             documents = {{title = "GNU GPL v3", text = read("LICENSE")}}
         }, {
             id = "minirtc", name = "MiniRTC", version = mini_revision:sub(1, 12),
             license = "LGPL-3.0-only", sourceURL = mini_source,
-            documents = {{title = "GNU LGPL v3", text = read("deps/submodules/minirtc/LICENSE")},
+            documents = {{title = "GNU LGPL v3", text = read("deps/minirtc/LICENSE")},
                          {title = "GNU GPL v3", text = read("LICENSE")}}
         }}
         if target:is_plat("windows") then
@@ -129,8 +129,8 @@ rule("crossdesk.about_resources")
         end
         table.sort(components, function(a, b)
             if a.id == b.id then return false end
-            if a.id == "crossdesk" then return true end
-            if b.id == "crossdesk" then return false end
+            if a.id == "cacrremote" then return true end
+            if b.id == "cacrremote" then return false end
             return a.name:lower() < b.name:lower()
         end)
         local data = json.encode({components = components, revision = revision:sub(1, 12),

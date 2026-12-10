@@ -3,7 +3,7 @@ set -euo pipefail
 
 PIPEWIRE_VERSION="0.3.48"
 PIPEWIRE_ARCHIVE_SHA256="0d218be86b3d2b548c06259c47ad8d110ee1c09f071e17c4393eeef5c880fa6f"
-INSTALL_PREFIX="${1:-/opt/crossdesk-pipewire-sdk}"
+INSTALL_PREFIX="${1:-/opt/cacrremote-pipewire-sdk}"
 IFS='.' read -r PIPEWIRE_VERSION_MAJOR PIPEWIRE_VERSION_MINOR \
     PIPEWIRE_VERSION_MICRO <<< "${PIPEWIRE_VERSION}"
 
@@ -12,7 +12,7 @@ if [[ "${INSTALL_PREFIX}" != /* ]]; then
     exit 2
 fi
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/crossdesk-pipewire-sdk.XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cacrremote-pipewire-sdk.XXXXXX")"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
 ARCHIVE_PATH="${WORK_DIR}/pipewire-${PIPEWIRE_VERSION}.tar.gz"

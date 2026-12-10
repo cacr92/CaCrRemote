@@ -20,7 +20,7 @@ function releasePlan() {
   const dryRun = process.env.RELEASE_DRY_RUN === 'true';
   const version = project.version;
   compareVersions(version, version);
-  assert.equal(project.name, '@chunkdash/crossdesk-mcp', 'Unexpected MCP package name.');
+  assert.equal(project.name, '@cacr92/cacrremote-mcp', 'Unexpected MCP package name.');
   for (const manifest of [lock, lock.packages?.['']]) {
     assert.equal(manifest?.name, project.name, 'package-lock.json name must match package.json.');
     assert.equal(manifest?.version, version, 'package-lock.json version must match package.json.');
@@ -59,7 +59,7 @@ function archiveRead(file, member) {
 }
 
 function collectPackage(directory, { version, nativeVersion }) {
-  const filename = `chunkdash-crossdesk-mcp-${version}.tgz`;
+  const filename = `cacr92-cacrremote-mcp-${version}.tgz`;
   assert.deepEqual(fs.readdirSync(directory), [filename], 'Expected exactly one universal MCP tarball from this workflow run.');
   const file = path.join(directory, filename);
   const manifest = JSON.parse(archiveRead(file, 'package.json'));
@@ -71,7 +71,7 @@ function collectPackage(directory, { version, nativeVersion }) {
   assert.deepEqual(manifest.publishConfig, { access: 'public', registry }, 'Unexpected publishConfig.');
   for (const field of ['repository', 'dependencies', 'engines', 'peerDependencies', 'peerDependenciesMeta', 'main', 'exports', 'dsh'])
     assert.deepEqual(manifest[field], project[field], `Artifact ${field} differs from source metadata.`);
-  assert.deepEqual(manifest.bin, { 'crossdesk-mcp': 'dist/main.js' });
+  assert.deepEqual(manifest.bin, { 'cacrremote-mcp': 'dist/main.js' });
   assert.deepEqual(manifest.optionalDependencies,
     Object.fromEntries(Object.values(platforms).map(({ packageName }) => [packageName, nativeVersion])),
     'MCP must pin all native platform dependencies to NATIVE_VERSION.');

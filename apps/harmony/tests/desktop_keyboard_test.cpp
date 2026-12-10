@@ -1,7 +1,7 @@
 #include "keyboard.h"
 #include <cassert>
 #include <iostream>
-using crossdesk::harmony::desktop::KeyboardState;
+using cacrremote::harmony::desktop::KeyboardState;
 int main() {
   KeyboardState keys;
   assert(keys.Translate(2017, true) == "a");

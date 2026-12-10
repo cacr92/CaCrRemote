@@ -7,7 +7,7 @@
 #ifndef _VB_CABLE_SETUP_H_
 #define _VB_CABLE_SETUP_H_
 
-namespace crossdesk {
+namespace cacrremote {
 
 enum class VbCableSetup { idle, installing, ready, check_device, restart_required, failed };
 
@@ -16,6 +16,6 @@ bool VbCableRestartPending();
 unsigned long InstallVbCableDriver();
 VbCableSetup PrepareVbCable();
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

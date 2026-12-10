@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-namespace crossdesk {
+namespace cacrremote {
 inline constexpr char kRdpHandoffCommand[] = "resume-rdp-session";
 
 struct RdpHandoffResult {
@@ -22,6 +22,6 @@ struct RdpHandoffResult {
 RdpHandoffResult HandoffDisconnectedRdpSession(HANDLE pipe, DWORD client_session,
                                               bool observed_rdp_session);
 bool IsCurrentProcessSessionDisconnected();
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

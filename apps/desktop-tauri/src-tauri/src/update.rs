@@ -1,8 +1,8 @@
 //! Desktop updater: version checks, package download and the install helper.
 //!
-//! `crossdesk-core` owns the signed envelopes, the download state machine and
+//! `cacrremote-core` owns the signed envelopes, the download state machine and
 //! the install ordering; this module supplies the macOS process, file and HTTP
-//! work behind them, and is also the `crossdesk_updater` helper binary.
+//! work behind them, and is also the `cacrremote_updater` helper binary.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -12,24 +12,24 @@ use std::time::Duration;
 #[cfg(target_os = "macos")]
 use std::time::Instant;
 
-use crossdesk_core::config_center::ProxySettings;
-use crossdesk_core::update_checker::UPDATE_SERVER_HOST;
-use crossdesk_core::update_controller::{Controller, ProxyRoute, State, UpdateRuntime};
-use crossdesk_core::updater::{self, verify_package, Artifact, UpdateResult};
-use crossdesk_minirtc::{valid_proxy_settings, ProxyKind};
+use cacrremote_core::config_center::ProxySettings;
+use cacrremote_core::update_checker::UPDATE_SERVER_HOST;
+use cacrremote_core::update_controller::{Controller, ProxyRoute, State, UpdateRuntime};
+use cacrremote_core::updater::{self, verify_package, Artifact, UpdateResult};
+use cacrremote_minirtc::{valid_proxy_settings, ProxyKind};
 #[cfg(target_os = "macos")]
-use crossdesk_platform::single_instance::{InstanceResult, InstanceRole, SingleInstanceGuard};
-use crossdesk_wire::app_version::{is_newer_version_with_metadata, parse_version_info_json};
+use cacrremote_platform::single_instance::{InstanceResult, InstanceRole, SingleInstanceGuard};
+use cacrremote_wire::app_version::{is_newer_version_with_metadata, parse_version_info_json};
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
-const UPDATE_APPLICATION: &str = "/Applications/CrossDesk.app/Contents/MacOS/CrossDesk";
+const UPDATE_APPLICATION: &str = "/Applications/CaCrRemote.app/Contents/MacOS/CaCrRemote";
 #[cfg(target_os = "macos")]
 const MAX_METADATA_BYTES: usize = 65_536;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 
-const DOWNLOAD_ORIGIN: &str = "https://crossdesk.cn";
+const DOWNLOAD_ORIGIN: &str = "https://github.com/cacr92/CaCrRemote/releases/latest";
 
 /// One result of a manual or scheduled version check.
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
@@ -59,8 +59,8 @@ pub fn update_proxy(settings: &ProxySettings) -> ProxyRoute {
         return ProxyRoute::default();
     }
     let kind = match settings.mode {
-        crossdesk_core::config_center::ProxyMode::Manual
-        | crossdesk_core::config_center::ProxyMode::System => Some(ProxyKind::Full),
+        cacrremote_core::config_center::ProxyMode::Manual
+        | cacrremote_core::config_center::ProxyMode::System => Some(ProxyKind::Full),
         _ => None,
     };
     ProxyRoute {
@@ -200,7 +200,7 @@ impl UpdateRuntime for DesktopUpdateRuntime {
     #[cfg(target_os = "macos")]
     fn supported_installation(&self, application: &Path) -> bool {
         application == Path::new(UPDATE_APPLICATION)
-            && crossdesk_platform::macos_update::helper_path(application).is_file()
+            && cacrremote_platform::macos_update::helper_path(application).is_file()
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -211,13 +211,13 @@ impl UpdateRuntime for DesktopUpdateRuntime {
     fn helper_path(&self, application: &Path) -> PathBuf {
         application
             .parent()
-            .map(|parent| parent.join("crossdesk_updater"))
+            .map(|parent| parent.join("cacrremote_updater"))
             .unwrap_or_default()
     }
 
     #[cfg(target_os = "macos")]
     fn private_directory(&self) -> UpdateResult<PathBuf> {
-        crossdesk_platform::macos_update::private_directory()
+        cacrremote_platform::macos_update::private_directory()
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -394,7 +394,7 @@ pub(crate) fn update_cancel(state: tauri::State<'_, crate::AppState>) {
     state.updates.cancel();
 }
 
-// The helper binary: `crossdesk_updater --coordinate <job>` waits for the
+// The helper binary: `cacrremote_updater --coordinate <job>` waits for the
 // application to exit and elevates `--install <job>` to finish the install.
 
 #[cfg(target_os = "macos")]
@@ -469,13 +469,13 @@ fn wait_for_commit(job: &Path, marker: &str) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn install(job: &Path) -> i32 {
-    if !crossdesk_platform::macos_update::is_privileged() {
+    if !cacrremote_platform::macos_update::is_privileged() {
         return 2;
     }
     let mut stage = PathBuf::new();
     let outcome = (|| -> Result<(), String> {
         let request = read_request(job)?;
-        stage = crossdesk_platform::macos_update::private_directory()?;
+        stage = cacrremote_platform::macos_update::private_directory()?;
         let package = stage.join(&request.artifact.filename);
         // A privileged installer never executes the caller's writable file:
         // copy into private storage, then verify the exact copy being installed.
@@ -488,7 +488,7 @@ fn install(job: &Path) -> i32 {
             return Err("Update cancelled before application exit".to_string());
         }
         let _maintenance =
-            crossdesk_platform::macos_update::MaintenanceLock::new(&request.application)?;
+            cacrremote_platform::macos_update::MaintenanceLock::new(&request.application)?;
         // An empty directory publishes readiness atomically without writing
         // through a caller-controlled file.
         if std::fs::create_dir(job.join("ready")).is_err() {
@@ -498,10 +498,10 @@ fn install(job: &Path) -> i32 {
         if !job.join("commit").exists() {
             return Err("Application did not commit the update".to_string());
         }
-        crossdesk_platform::macos_update::wait_for_application_exit(&request.application)?;
-        crossdesk_platform::macos_update::install_package(&package, &request.application)
+        cacrremote_platform::macos_update::wait_for_application_exit(&request.application)?;
+        cacrremote_platform::macos_update::install_package(&package, &request.application)
     })();
-    crossdesk_platform::macos_update::restore_services();
+    cacrremote_platform::macos_update::restore_services();
     if let Err(error) = &outcome {
         eprintln!("{error}");
     }
@@ -517,8 +517,8 @@ fn install(job: &Path) -> i32 {
 
 #[cfg(target_os = "macos")]
 fn coordinate(job: &Path) -> i32 {
-    let client = SingleInstanceGuard::new("CrossDesk");
-    let launcher = SingleInstanceGuard::new("CrossDesk");
+    let client = SingleInstanceGuard::new("CaCrRemote");
+    let launcher = SingleInstanceGuard::new("CaCrRemote");
     let mut application = PathBuf::new();
     let mut restart_arguments = Vec::new();
     let mut committed = false;
@@ -532,10 +532,10 @@ fn coordinate(job: &Path) -> i32 {
         // The root helper publishes ready only after authorization and
         // verification of its private package copy, then waits for the GUI's
         // commit before touching the installation.
-        let helper = crossdesk_platform::macos_update::helper_path(&application);
+        let helper = cacrremote_platform::macos_update::helper_path(&application);
         let elevated_job = job.to_path_buf();
         elevated = Some(std::thread::spawn(move || {
-            crossdesk_platform::macos_update::run_elevated(&helper, &elevated_job)
+            cacrremote_platform::macos_update::run_elevated(&helper, &elevated_job)
         }));
         while !job.join("commit").exists() {
             if elevated.as_ref().is_some_and(|handle| handle.is_finished()) {
@@ -566,7 +566,7 @@ fn coordinate(job: &Path) -> i32 {
                 break;
             }
             if Instant::now() >= exit_deadline {
-                return Err("CrossDesk did not exit; no files were installed".to_string());
+                return Err("CaCrRemote did not exit; no files were installed".to_string());
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -599,7 +599,7 @@ fn coordinate(job: &Path) -> i32 {
     client.release();
     launcher.release();
     if committed && exited {
-        match crossdesk_platform::macos_update::restart(&application, &restart_arguments) {
+        match cacrremote_platform::macos_update::restart(&application, &restart_arguments) {
             Ok(()) if success => {
                 let deadline = Instant::now() + Duration::from_secs(90);
                 while !job.join("started").exists() && Instant::now() < deadline {
@@ -607,7 +607,7 @@ fn coordinate(job: &Path) -> i32 {
                 }
                 if !job.join("started").exists() {
                     success = false;
-                    error = "Installation finished but the new application did not confirm startup. Open CrossDesk or run the installer manually.".to_string();
+                    error = "Installation finished but the new application did not confirm startup. Open CaCrRemote or run the installer manually.".to_string();
                     let _ = updater::write_text(
                         &job.join("result.json"),
                         &serde_json::json!({ "success": false, "error": error }).to_string(),
@@ -617,7 +617,7 @@ fn coordinate(job: &Path) -> i32 {
             Ok(()) => {}
             Err(restart_error) => {
                 success = false;
-                error = format!("Could not restart CrossDesk: {restart_error}");
+                error = format!("Could not restart CaCrRemote: {restart_error}");
                 let _ = updater::write_text(
                     &job.join("result.json"),
                     &serde_json::json!({ "success": false, "error": error }).to_string(),
@@ -646,7 +646,7 @@ fn coordinate(job: &Path) -> i32 {
     }
 }
 
-/// Entry point of the `crossdesk_updater` helper binary.
+/// Entry point of the `cacrremote_updater` helper binary.
 #[cfg(target_os = "macos")]
 pub fn run_helper(arguments: &[String]) -> i32 {
     if arguments.len() != 3 {
@@ -661,7 +661,7 @@ pub fn run_helper(arguments: &[String]) -> i32 {
     }
     match arguments[1].as_str() {
         "--install" => install(&job),
-        "--coordinate" if crossdesk_platform::macos_update::owned_job_directory(&job) => {
+        "--coordinate" if cacrremote_platform::macos_update::owned_job_directory(&job) => {
             coordinate(&job)
         }
         _ => 2,
@@ -677,8 +677,8 @@ pub fn run_helper(_arguments: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{encode_component, parse_manifest, proxy_from_route, update_proxy, ProxySettings};
-    use crossdesk_core::config_center::ProxyMode;
-    use crossdesk_core::update_controller::ProxyRoute;
+    use cacrremote_core::config_center::ProxyMode;
+    use cacrremote_core::update_controller::ProxyRoute;
     use serde_json::json;
 
     const MANIFEST: &str = r#"{
@@ -689,8 +689,8 @@ mod tests {
         "downloads": {
             "macos-arm64": {
                 "version": "9.9.9",
-                "filename": "crossdesk-macos-arm64-v9.9.9.pkg",
-                "url": "https://downloads.crossdesk.cn/crossdesk-macos-arm64-v9.9.9.pkg",
+                "filename": "cacrremote-macos-arm64-v9.9.9.pkg",
+                "url": "https://github.com/cacr92/CaCrRemote/releases/download/v9.9.9/cacrremote-macos-arm64-v9.9.9.pkg",
                 "sha256": "00",
                 "size": 1,
                 "update": {"payload": "e30=", "signature": "00"}
@@ -700,20 +700,20 @@ mod tests {
 
     #[test]
     fn a_newer_manifest_is_available_with_its_envelope() {
-        let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CrossDesk"), MANIFEST);
+        let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CaCrRemote"), MANIFEST);
         assert_eq!(check.status, "available");
         assert_eq!(check.version, "9.9.9");
         assert_eq!(check.release_name, "Autumn");
         assert_eq!(
             check.download_url,
-            "https://downloads.crossdesk.cn/crossdesk-macos-arm64-v9.9.9.pkg"
+            "https://github.com/cacr92/CaCrRemote/releases/download/v9.9.9/cacrremote-macos-arm64-v9.9.9.pkg"
         );
         assert!(!check.envelope.is_empty());
     }
 
     #[test]
     fn the_same_or_older_release_is_up_to_date() {
-        let check = parse_manifest("9.9.9", std::path::Path::new("/tmp/CrossDesk"), MANIFEST);
+        let check = parse_manifest("9.9.9", std::path::Path::new("/tmp/CaCrRemote"), MANIFEST);
         assert_eq!(check.status, "up-to-date");
         assert_eq!(check.current_version, "9.9.9");
     }
@@ -721,15 +721,15 @@ mod tests {
     #[test]
     fn a_manifest_without_a_platform_download_falls_back_to_the_release_site() {
         let manifest = json!({"latest_version": "9.9.9"}).to_string();
-        let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CrossDesk"), &manifest);
+        let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CaCrRemote"), &manifest);
         assert_eq!(check.status, "available");
-        assert_eq!(check.download_url, "https://crossdesk.cn");
+        assert_eq!(check.download_url, "https://github.com/cacr92/CaCrRemote/releases/latest");
         assert!(check.envelope.is_empty());
     }
 
     #[test]
     fn an_unparseable_manifest_fails_the_check() {
-        let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CrossDesk"), "not json");
+        let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CaCrRemote"), "not json");
         assert_eq!(check.status, "failed");
         assert!(check.version.is_empty());
     }

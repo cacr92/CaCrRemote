@@ -10,7 +10,7 @@ import re
 
 ANDROID = Path(__file__).resolve().parents[1]
 ROOT = ANDROID.parents[1]
-SOURCE = ROOT / 'deps/submodules/minirtc'
+SOURCE = ROOT / 'deps/minirtc'
 CACHE = ANDROID / '.native'
 XMAKE_MIN_VERSION = (3, 1, 1)
 
@@ -35,7 +35,7 @@ def main(configure_only=False):
         raise SystemExit('Install Android NDK 28.2.13676358 using SDK Manager.')
     xmake = find_xmake()
     if not (SOURCE / 'xmake.lua').is_file():
-        raise SystemExit('Initialize the MiniRTC submodule before building.')
+        raise SystemExit('The vendored MiniRTC source is missing; clone the repository again.')
     env = os.environ.copy()
     env['XMAKE_PKG_INSTALLDIR'] = str(CACHE / 'packages')
     env['ANDROID_NDK_HOME'] = str(ndk)
@@ -51,7 +51,7 @@ def main(configure_only=False):
                     '-o', str(CACHE / 'build')], cwd=work, env=env, check=True)
     if configure_only:
         return
-    subprocess.run([xmake, '-P', str(work), '-y', 'crossdesk_android'], cwd=work, env=env, check=True)
+    subprocess.run([xmake, '-P', str(work), '-y', 'cacrremote_android'], cwd=work, env=env, check=True)
 
 
 if __name__ == '__main__':

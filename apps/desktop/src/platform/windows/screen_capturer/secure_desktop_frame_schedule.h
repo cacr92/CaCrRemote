@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool IsPendingSecureCaptureStart(const std::string& error) {
   // Once a command was written, a lost response does not mean startup failed.
@@ -51,6 +51,6 @@ class SecureDesktopFrameSchedule {
   uint64_t next_start_attempt_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

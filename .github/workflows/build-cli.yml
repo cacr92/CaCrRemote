@@ -12,7 +12,55 @@ permissions:
   contents: read
 
 jobs:
+  version-check:
+    name: Check CLI version change
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check CLI version
+        run: python3 scripts/version.py check cli
+      - name: Compare CLI version with the pushed-from commit
+        id: check
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "${GITHUB_EVENT_NAME}" in
+            workflow_dispatch|workflow_call|release)
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            push)
+              if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+                echo "changed=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              ;;
+            pull_request) BEFORE="${BASE}" ;;
+            *) echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if [[ -z "${BEFORE}" || "${BEFORE}" =~ ^0+$ ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git worktree add --detach "${RUNNER_TEMP}/previous" "${BEFORE}"
+          previous=$(cd "${RUNNER_TEMP}/previous" && python3 scripts/version.py show cli --field version)
+          current=$(python3 scripts/version.py show cli --field version)
+          git worktree remove --force "${RUNNER_TEMP}/previous"
+          if [[ "${previous}" == "${current}" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -43,8 +91,6 @@ jobs:
       XMAKE_VERSION: "3.1.1"
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: recursive
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -61,11 +107,11 @@ jobs:
         run: |
           printf 'version=%s\n' "${ImageVersion:?Missing GitHub runner image version}" >> "$GITHUB_OUTPUT"
           # Keep installed packages separate from the project's build/config state.
-          printf 'XMAKE_PKG_INSTALLDIR=%s/crossdesk-cli-packages\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'XMAKE_PKG_INSTALLDIR=%s/cacrremote-cli-packages\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: ${{ env.XMAKE_VERSION }}
-          actions-cache-folder: ${{ runner.temp }}/crossdesk-cli-xmake-toolchain
+          actions-cache-folder: ${{ runner.temp }}/cacrremote-cli-xmake-toolchain
           actions-cache-key: cli-${{ matrix.runner }}-${{ matrix.target }}-image${{ steps.runner-image.outputs.version }}-xmake${{ env.XMAKE_VERSION }}
       - name: Configure MSVC (x64)
         if: runner.os == 'Windows'
@@ -104,12 +150,12 @@ jobs:
       # Windows, which makes host tools such as jom resolve for msys.
       - name: Read native dependency configuration
         id: dependency-config
-        run: xmake lua .github/scripts/cli-dependency-cache.lua "${{ matrix.plat }}" "${{ matrix.arch }}" "${{ runner.temp }}/crossdesk-cli-config.lua"
+        run: xmake lua .github/scripts/cli-dependency-cache.lua "${{ matrix.plat }}" "${{ matrix.arch }}" "${{ runner.temp }}/cacrremote-cli-config.lua"
       - name: Set native dependency cache key
         id: dependency-key
         shell: bash
         env:
-          CACHE_PREFIX: cli-deps-v2-${{ matrix.runner }}-${{ matrix.target }}-image${{ steps.runner-image.outputs.version }}-xmake${{ env.XMAKE_VERSION }}-${{ steps.dependency-config.outputs.configuration }}-${{ hashFiles('deps/thirdparty/openssl/**', 'deps/submodules/minirtc/thirdparty/**') }}
+          CACHE_PREFIX: cli-deps-v2-${{ matrix.runner }}-${{ matrix.target }}-image${{ steps.runner-image.outputs.version }}-xmake${{ env.XMAKE_VERSION }}-${{ steps.dependency-config.outputs.configuration }}-${{ hashFiles('deps/thirdparty/openssl/**', 'deps/minirtc/thirdparty/**') }}
           DEPENDENCY_HASH: ${{ steps.dependency-config.outputs.dependencies }}
         run: |
           printf 'prefix=%s-\n' "$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
@@ -124,7 +170,7 @@ jobs:
           key: ${{ steps.dependency-key.outputs.key }}
           restore-keys: ${{ steps.dependency-key.outputs.prefix }}
       - name: Configure native dependencies
-        run: xmake f -y --import="${{ runner.temp }}/crossdesk-cli-config.lua"
+        run: xmake f -y --import="${{ runner.temp }}/cacrremote-cli-config.lua"
       # xmake f installs required packages. Save before compiling or packaging the CLI,
       # so failures in those later steps do not discard successfully installed dependencies.
       - name: Save native dependencies
@@ -134,12 +180,12 @@ jobs:
           path: ${{ env.XMAKE_PKG_INSTALLDIR }}
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Build
-        run: xmake build crossdesk-cli
+        run: xmake build cacrremote-cli
       - name: Sign macOS CLI
         if: runner.os == 'macOS'
-        run: codesign --force --sign - build/macosx/${{ matrix.arch }}/release/crossdesk-cli
+        run: codesign --force --sign - build/macosx/${{ matrix.arch }}/release/cacrremote-cli
       - name: Report native environment
-        run: xmake run crossdesk-cli doctor --json
+        run: xmake run cacrremote-cli doctor --json
       - name: Package native program and npm entry
         run: npm --prefix apps/cli run pack:npm
       - uses: actions/upload-artifact@v6
@@ -157,7 +203,7 @@ jobs:
         run: |
           native_dir=$(mktemp -d)
           trap 'rm -rf "$native_dir"' EXIT
-          native_archives=(build/npm/chunkdash-crossdesk-cli-*-*.tgz)
+          native_archives=(build/npm/cacr92-cacrremote-cli-*-*.tgz)
           if [[ ${#native_archives[@]} -ne 1 || ! -f "${native_archives[0]}" ]]; then
             echo 'Expected exactly one native platform package' >&2
             exit 1
@@ -170,6 +216,6 @@ jobs:
           npm --prefix apps/mcp run pack:npm -- --native-package-dir "$native_package_dir"
       - uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-mcp-${{ matrix.target }}
+          name: cacrremote-mcp-${{ matrix.target }}
           path: build/npm-mcp/*.tgz
           if-no-files-found: error

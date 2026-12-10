@@ -6,7 +6,7 @@
 #include <windows.h>
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 #if defined(_WIN32)
 // The resizable DeskHub window uses winit's standard overlapped frame.
@@ -39,4 +39,4 @@ inline bool NativeWindowReady([[maybe_unused]] const slint::Window& window) {
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 id Attribute(AXUIElementRef element, CFStringRef name) {
   CFTypeRef result = nullptr;
@@ -139,4 +139,4 @@ std::filesystem::path DropDirectoryAtPoint(int x, int y) {
     return {};
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

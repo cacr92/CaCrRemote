@@ -16,7 +16,7 @@
 #include <string>
 
 #if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
-namespace crossdesk::unlock { struct HostExchange; }
+namespace cacrremote::unlock { struct HostExchange; }
 #endif
 
 #include "desktop_automation.h"
@@ -51,7 +51,7 @@ namespace crossdesk::unlock { struct HostExchange; }
 #include "runtime/local_host_status.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Shared GUI runtime. It owns subsystem controllers and cross-cutting session
 // state, but no window lifecycle, UI view, or transport callback methods.
@@ -439,6 +439,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   friend class PeerEventHandler;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

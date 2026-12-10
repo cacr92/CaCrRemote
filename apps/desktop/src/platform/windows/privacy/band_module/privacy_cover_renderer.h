@@ -9,12 +9,12 @@
 
 #include "../privacy_band_ipc.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Paints the local, opaque cover. The caller owns the HWND and its DPI context.
 bool DrawPrivacyCover(HDC dc, const RECT& rect, UINT dpi, HINSTANCE module,
                       const wchar_t* unlock_hint, PrivacyCoverStyle style);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // _PRIVACY_COVER_RENDERER_H_

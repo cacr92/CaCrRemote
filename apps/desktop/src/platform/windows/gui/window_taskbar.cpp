@@ -7,10 +7,10 @@
 #include <shellapi.h>
 #include <wrl/client.h>
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
-constexpr wchar_t kStreamAppId[] = L"CrossDesk.RemoteControl";
+constexpr wchar_t kStreamAppId[] = L"CaCrRemote.RemoteControl";
 constexpr UINT_PTR kTaskbarSubclassId = 1;
 
 void ClearTaskbarProperties(IPropertyStore* properties) {
@@ -76,4 +76,4 @@ bool ConfigureWindowsStreamTaskbar(HWND window) {
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

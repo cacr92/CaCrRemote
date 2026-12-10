@@ -23,11 +23,11 @@ if [[ ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
     exit 1
 fi
 
-SIGNING_DIR="$RUNNER_TEMP/crossdesk-macos-signing"
+SIGNING_DIR="$RUNNER_TEMP/cacrremote-macos-signing"
 KEYCHAIN_PATH="$SIGNING_DIR/signing.keychain-db"
 APP_P12="$SIGNING_DIR/application.p12"
 INSTALLER_P12="$SIGNING_DIR/installer.p12"
-NOTARY_PROFILE="crossdesk-notary"
+NOTARY_PROFILE="cacrremote-notary"
 
 # Refuse to overwrite anything left by an unrelated task. Each hosted matrix
 # runner has its own RUNNER_TEMP, and the workflow also cleans up with always().
@@ -100,9 +100,9 @@ xcrun notarytool store-credentials "$NOTARY_PROFILE" \
     --password "$APPLE_APP_SPECIFIC_PASSWORD" --keychain "$KEYCHAIN_PATH" --validate
 
 {
-    printf 'CROSSDESK_MACOS_KEYCHAIN=%s\n' "$KEYCHAIN_PATH"
-    printf 'CROSSDESK_MACOS_SIGN_IDENTITY=%s\n' "$APP_IDENTITY"
-    printf 'CROSSDESK_MACOS_INSTALLER_IDENTITY=%s\n' "$INSTALLER_IDENTITY"
+    printf 'CACRREMOTE_MACOS_KEYCHAIN=%s\n' "$KEYCHAIN_PATH"
+    printf 'CACRREMOTE_MACOS_SIGN_IDENTITY=%s\n' "$APP_IDENTITY"
+    printf 'CACRREMOTE_MACOS_INSTALLER_IDENTITY=%s\n' "$INSTALLER_IDENTITY"
 } >> "$GITHUB_ENV"
 # Keep notarization separate from packaging so CI can retain a signed package
 # and the submission ID when Apple's processing exceeds the wait timeout.

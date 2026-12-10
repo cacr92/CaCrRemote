@@ -5,16 +5,16 @@
 
 #include "platform/path_backend.h"
 
-#ifndef CROSSDESK_PORTABLE
-#define CROSSDESK_PORTABLE 0
+#ifndef CACRREMOTE_PORTABLE
+#define CACRREMOTE_PORTABLE 0
 #endif
 
 namespace {
 
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
 std::filesystem::path GetPortableRootPath() {
   std::filesystem::path executable_dir =
-      crossdesk::platform::GetExecutableDirectory();
+      cacrremote::platform::GetExecutableDirectory();
   if (!executable_dir.empty()) return executable_dir;
 
   std::error_code error;
@@ -26,7 +26,7 @@ std::filesystem::path GetPortableRootPath() {
 
 }  // namespace
 
-namespace crossdesk {
+namespace cacrremote {
 
 PathManager::PathManager(const std::string& app_name) : app_name_(app_name) {
 #ifdef _WIN32
@@ -38,7 +38,7 @@ PathManager::PathManager(const std::string& app_name) : app_name_(app_name) {
 }
 
 std::filesystem::path PathManager::GetConfigPath() {
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
   return GetPortableRootPath() / "data";
 #else
   return platform::GetConfigPath(app_name_);
@@ -46,7 +46,7 @@ std::filesystem::path PathManager::GetConfigPath() {
 }
 
 std::filesystem::path PathManager::GetCachePath() {
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
   return GetPortableRootPath() / "data";
 #else
   return platform::GetCachePath(app_name_);
@@ -54,7 +54,7 @@ std::filesystem::path PathManager::GetCachePath() {
 }
 
 std::filesystem::path PathManager::GetLogPath() {
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
   return GetPortableRootPath() / "logs";
 #else
   return platform::GetLogPath(app_name_);
@@ -67,4 +67,4 @@ bool PathManager::CreateDirectories(const std::filesystem::path& path) {
   return !error && (created || std::filesystem::exists(path));
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

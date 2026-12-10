@@ -14,7 +14,7 @@
 
 #include "captured_key_press.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Matches the ordered observations in the packaged Winit Wayland backend.
 enum class WaylandKeyEvent : uint32_t {
@@ -28,7 +28,7 @@ enum class WaylandKeyEvent : uint32_t {
 };
 using WaylandKeyObserver = void (*)(void*, uint64_t, uint32_t, WaylandKeyEvent,
                                     uint32_t, uint64_t);
-extern "C" void crossdesk_set_wayland_keyboard_observer(WaylandKeyObserver,
+extern "C" void cacrremote_set_wayland_keyboard_observer(WaylandKeyObserver,
                                                         void*);
 
 class WaylandKeyboardState {
@@ -74,6 +74,6 @@ class WaylandKeyboardState {
   std::map<uint32_t, Snapshot> modifiers_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

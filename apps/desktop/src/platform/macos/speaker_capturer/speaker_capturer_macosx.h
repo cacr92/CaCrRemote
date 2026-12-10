@@ -12,7 +12,7 @@
 
 #include "speaker_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class SpeakerCapturerMacosx : public SpeakerCapturer {
  public:
@@ -33,5 +33,5 @@ class SpeakerCapturerMacosx : public SpeakerCapturer {
   class Impl;
   Impl* impl_ = nullptr;
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

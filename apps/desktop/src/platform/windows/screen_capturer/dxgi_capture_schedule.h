@@ -11,7 +11,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 enum class DxgiAcquireOutcome {
   kNone,         // Initial iteration, after pause, or after duplication rebuild.
@@ -151,6 +151,6 @@ inline uint32_t ComputeDxgiAcquireTimeoutMs(const DxgiAcquireTimeoutInput& in) {
   return (std::max)(timeout_ms, uint32_t{1});
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

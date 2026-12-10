@@ -1,6 +1,6 @@
 #include "runtime/session_lifecycle.h"
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 CallbackGuard::CallbackGuard(SessionCallbackGate& callbacks)
     : callbacks_(callbacks), accepted_(callbacks.BeginCallback()) {}
@@ -56,4 +56,4 @@ void SessionCallbackGate::Close() {
   callbacks_finished_.wait(lock, [this] { return running_callbacks_ == 0; });
 }
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail

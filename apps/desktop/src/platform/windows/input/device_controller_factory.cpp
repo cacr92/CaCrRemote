@@ -3,7 +3,7 @@
 #include "keyboard_capturer.h"
 #include "mouse_controller.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 DeviceController* DeviceControllerFactory::Create(Device device) {
   switch (device) {
@@ -16,4 +16,4 @@ DeviceController* DeviceControllerFactory::Create(Device device) {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

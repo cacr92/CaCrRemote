@@ -12,7 +12,7 @@
 #include <atomic>
 #include <mutex>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Xlib's error handler is process-wide. Capture and RandR transactions must
 // share this lock so neither restores a handler while the other is using it.
@@ -54,6 +54,6 @@ class ScopedX11ErrorTrap {
   bool completed_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

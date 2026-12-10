@@ -1,7 +1,7 @@
 {
   "app": {
-    "bundleName": "com.chunkdash.crossdesk",
-    "vendor": "CrossDesk",
+    "bundleName": "com.cacr92.cacrremote",
+    "vendor": "CaCrRemote",
     "versionCode": 10004,
     "versionName": "1.7.9",
     "icon": "$media:app_icon",

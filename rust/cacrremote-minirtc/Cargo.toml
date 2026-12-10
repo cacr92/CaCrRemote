@@ -1,0 +1,11 @@
+[package]
+name = "cacrremote-minirtc"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-only"
+description = "Safe wrappers over the MiniRTC C API"
+
+[dependencies]
+cacrremote-minirtc-sys = { path = "../cacrremote-minirtc-sys" }
+cacrremote-platform = { path = "../cacrremote-platform" }

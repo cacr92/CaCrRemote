@@ -16,7 +16,7 @@
 
 #include "preview_resolution.h"
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 struct StreamSettings {
   // Persisted preset order: automatic, fixed bounds, then original size.
   static constexpr std::array<PreviewResolution, 8> kResolutions{{
@@ -89,5 +89,5 @@ struct StreamSettings {
     demand.frame_rate = std::max(30, frame_rate);
   }
 };
-}  // namespace crossdesk::gallery
+}  // namespace cacrremote::gallery
 #endif

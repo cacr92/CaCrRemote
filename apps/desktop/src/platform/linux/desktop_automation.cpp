@@ -15,14 +15,14 @@
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef CACRREMOTE_HAS_ATSPI
 #include <atspi/atspi.h>
 #include <dbus/dbus.h>
 #include <dlfcn.h>
 #endif
 extern char** environ;
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using nlohmann::json;
 class LaunchedProcesses {
@@ -105,7 +105,7 @@ struct XConnection {
   }
   std::string Title(xcb_window_t window) const { return DesktopText(StringProperty(window, "_NET_WM_NAME")); }
 };
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef CACRREMOTE_HAS_ATSPI
 std::recursive_mutex accessibility_mutex;
 // AT-SPI objects and its event loop belong to the system GLib, not MiniRTC's
 // private static copy. Keep the handle for the lifetime of these objects.
@@ -324,7 +324,7 @@ std::filesystem::path NautilusTarget(Accessible window, int x, int y, const std:
 #endif
 } // namespace
 std::filesystem::path DropDirectoryAtPoint(int x, int y) {
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef CACRREMOTE_HAS_ATSPI
   if (x < INT16_MIN || x > INT16_MAX || y < INT16_MIN || y > INT16_MAX) return {};
   XConnection display;
   auto window = display.root;
@@ -381,7 +381,7 @@ std::filesystem::path DropDirectoryAtPoint(int x, int y) {
 }
 nlohmann::json DesktopCapabilities() {
   bool accessibility = false;
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef CACRREMOTE_HAS_ATSPI
   std::lock_guard lock(accessibility_mutex);
   try { accessibility = bool(Desktop()); } catch (...) {}
 #endif
@@ -390,7 +390,7 @@ nlohmann::json DesktopCapabilities() {
     {"launch", true}, {"open_url", access("/usr/bin/xdg-open", X_OK) == 0}};
 }
 DesktopSnapshot DesktopWindows() {
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef CACRREMOTE_HAS_ATSPI
   std::lock_guard lock(accessibility_mutex);
   try { return Tree(Desktop(), 128, 2); }
   catch (const std::runtime_error&) { /* X11 remains usable when the accessibility bus is unavailable. */ }
@@ -428,7 +428,7 @@ DesktopSnapshot DesktopWindows() {
   return result;
 }
 DesktopSnapshot DesktopTree(int pid, int limit, int depth) {
-#ifdef CROSSDESK_HAS_ATSPI
+#ifdef CACRREMOTE_HAS_ATSPI
   std::lock_guard lock(accessibility_mutex);
   auto desktop = Desktop();
   if (!pid) return Tree(desktop, limit, depth);
@@ -451,4 +451,4 @@ nlohmann::json DesktopLaunch(const std::string& application) {
   return Spawn(application);
 }
 nlohmann::json DesktopOpenUrl(const std::string& url) { return Spawn("/usr/bin/xdg-open", url); }
-} // namespace crossdesk
+} // namespace cacrremote

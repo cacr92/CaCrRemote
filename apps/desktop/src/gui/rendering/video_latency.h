@@ -18,7 +18,7 @@
 #include <mutex>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class VideoLatencyStats;
 
@@ -472,6 +472,6 @@ inline void VideoLatencyFrame::MarkStage(VideoFrameStage stage,
                                        double drawable_wait_ms) const {
   if (stats) stats->RecordStage(*this, stage, now, drawable_wait_ms);
 }
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

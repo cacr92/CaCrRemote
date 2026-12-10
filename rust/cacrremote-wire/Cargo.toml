@@ -1,0 +1,15 @@
+[package]
+name = "cacrremote-wire"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-only"
+description = "CaCrRemote wire protocol: control messages, cursor, file transfer, versioning"
+
+[dependencies]
+serde = "1.0"
+serde_json = "1.0"
+
+[dev-dependencies]
+serde = "1.0"
+serde_json = "1.0"

@@ -12,7 +12,7 @@
 
 #include "display_info.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Preserve the registered wire slot across headless takeover and physical
 // recovery. Select the replacement by identity, not the phantom's position.
@@ -39,6 +39,6 @@ inline int BindVirtualDisplayToStream(const std::vector<DisplayInfo>& current,
   return -1;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

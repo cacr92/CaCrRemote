@@ -15,7 +15,7 @@
 
 struct SDL_AudioStream;
 
-namespace crossdesk {
+namespace cacrremote {
 
 class MutedAudioTap {
  public:
@@ -35,6 +35,6 @@ class MutedAudioTap {
   SpeakerCapturer::speaker_data_cb callback_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

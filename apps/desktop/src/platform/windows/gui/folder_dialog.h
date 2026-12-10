@@ -12,13 +12,13 @@
 #include <stop_token>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Run the native modal dialog on a dedicated STA thread.
 std::string ChooseWindowsFolder(HWND owner, const std::string& title,
                                const std::string& initial_folder,
                                std::stop_token stop);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

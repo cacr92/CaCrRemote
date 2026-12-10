@@ -4,7 +4,7 @@
 #include <png.h>
 #include <stdexcept>
 
-namespace crossdesk {
+namespace cacrremote {
 FrameImage EncodeFrameImage(const DecodedFrame &f, ImageRegion r, int max_edge,
                             size_t max_bytes) {
   if (!f.width || !f.height || f.width > 8192 || f.height > 8192 ||
@@ -86,4 +86,4 @@ std::string ImageBase64(const std::vector<uint8_t> &data) {
   }
   return out;
 }
-} // namespace crossdesk
+} // namespace cacrremote

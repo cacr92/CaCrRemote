@@ -8,7 +8,7 @@
 
 int wmain(int argc, wchar_t** argv) {
   if (argc == 4 && std::wstring(argv[1]) == L"--child") {
-    crossdesk::ServiceLifetimeWatcher watcher;
+    cacrremote::ServiceLifetimeWatcher watcher;
     if (!watcher.Start(argv[2])) return 2;
     HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[3]);
     if (!ready) return 3;
@@ -23,7 +23,7 @@ int wmain(int argc, wchar_t** argv) {
   for (bool abandon : {false, true}) {
     const auto suffix = std::to_wstring(GetCurrentProcessId()) +
                         (abandon ? L"-abandon" : L"-release");
-    const auto name = L"Global\\CrossDeskLifetimeTest-" + suffix;
+    const auto name = L"Global\\CaCrRemoteLifetimeTest-" + suffix;
     const auto ready_name = name + L"-ready";
     HANDLE owned = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE exit_owner = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -41,7 +41,7 @@ int wmain(int argc, wchar_t** argv) {
     if (ok) {
       // Cancellation during an ordinary helper exit must not wait for or
       // release the service's ownership.
-      crossdesk::ServiceLifetimeWatcher cancellation;
+      cacrremote::ServiceLifetimeWatcher cancellation;
       ok = cancellation.Start(name);
     }
     std::wstring command = L"\"" + std::wstring(executable) + L"\" --child \"" +

@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline constexpr uint32_t kMacInjectedModifierShift = 1u << 0;
 inline constexpr uint32_t kMacInjectedModifierControl = 1u << 1;
@@ -91,6 +91,6 @@ class MacKeyboardModifierState {
   bool right_command_down_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

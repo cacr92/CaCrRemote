@@ -14,7 +14,7 @@
 
 struct SDL_AudioStream;
 
-namespace crossdesk {
+namespace cacrremote {
 
 // One bound stream per remote. Its address stays fixed for the SDL callback.
 class PeerAudioStream {
@@ -42,6 +42,6 @@ class PeerAudioStream {
 #endif
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

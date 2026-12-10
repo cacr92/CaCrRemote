@@ -39,8 +39,4 @@ echo "Verifying Xcode Cloud host pkg-config"
 "${HOST_TOOLS_DIR}/bin/python3" -B "${IOS_DIR}/scripts/verify_native_build.py" \
     --xmake-version "${HOST_TOOLS_DIR}/xmake-version.txt"
 
-echo "Initializing MiniRTC submodules"
-git -C "$REPO_DIR" submodule sync --recursive
-git -C "$REPO_DIR" submodule update --init --recursive
-
 echo "Xcode Cloud iOS build tools are ready"

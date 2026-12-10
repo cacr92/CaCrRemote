@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_CONNECTION_AUTH_STATE_H_
-#define CROSSDESK_CONNECTION_AUTH_STATE_H_
+#ifndef CACRREMOTE_CONNECTION_AUTH_STATE_H_
+#define CACRREMOTE_CONNECTION_AUTH_STATE_H_
 
 #include <chrono>
 #include <mutex>
@@ -8,7 +8,7 @@
 #include <minirtc.h>
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // One remote session's password prompt and server-requested retry delay.
 // Signaling callbacks and the UI access a single synchronized snapshot.
@@ -77,6 +77,6 @@ class ConnectionAuthState {
   Clock::time_point retry_at_{};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

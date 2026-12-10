@@ -7,7 +7,7 @@
 #endif
 #include <windows.h>
 #endif
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 bool WriteAtomically(const std::filesystem::path &path,
                      const std::string &text) {
   auto temporary = path;
@@ -34,4 +34,4 @@ bool WriteAtomically(const std::filesystem::path &path,
   std::filesystem::remove(temporary, ignored);
   return false;
 }
-} // namespace crossdesk::gallery
+} // namespace cacrremote::gallery

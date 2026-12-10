@@ -13,7 +13,7 @@
 #include "web_clipboard_protocol.h"
 #include "clipboard.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 bool ConnectedViewer(const gui_detail::RemoteSession& session) {
@@ -274,7 +274,7 @@ int ClipboardController::SendToController(const std::string& remote_id,
     return 0;
   }
   if (!session->ready.load(std::memory_order_acquire)) return 0;
-  // Framing belongs to CrossDesk. Keep each complete packet within 16 KiB.
+  // Framing belongs to CaCrRemote. Keep each complete packet within 16 KiB.
   return web_clipboard::SendText(text, 0, 16 * 1024,
       [this, &remote_id, &session](const std::string& frame) {
         return WebSessionActive(remote_id, session) &&
@@ -668,4 +668,4 @@ void ClipboardController::DismissNotification(uint64_t id) {
   file_progress_.reset(); file_progress_session_.reset();
 }
 
-} // namespace crossdesk
+} // namespace cacrremote

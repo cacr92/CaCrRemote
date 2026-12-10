@@ -60,9 +60,9 @@ for pkg_config_package in \
 done
 
 for sdk_header in \
-    /opt/crossdesk-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h \
-    /opt/crossdesk-pipewire-sdk/include/pipewire-0.3/pipewire/version.h \
-    /opt/crossdesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h; do
+    /opt/cacrremote-pipewire-sdk/include/pipewire-0.3/pipewire/pipewire.h \
+    /opt/cacrremote-pipewire-sdk/include/pipewire-0.3/pipewire/version.h \
+    /opt/cacrremote-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h; do
     if [[ ! -f "${sdk_header}" ]]; then
         echo "Required PipeWire build SDK header is missing: ${sdk_header}" >&2
         exit 1
@@ -75,8 +75,8 @@ printf '%s\n' \
     'static_assert(PW_CHECK_VERSION(0, 3, 48));' \
     'int main() { return 0; }' \
     | "${BUILD_CXX}" -std=c++17 -fsyntax-only -x c++ \
-        -I/opt/crossdesk-pipewire-sdk/include/pipewire-0.3 \
-        -I/opt/crossdesk-pipewire-sdk/include/spa-0.2 -
+        -I/opt/cacrremote-pipewire-sdk/include/pipewire-0.3 \
+        -I/opt/cacrremote-pipewire-sdk/include/spa-0.2 -
 
 for package_path in \
     "s/slint" \
@@ -100,4 +100,4 @@ if [[ "${ACTUAL_ARCH}" == "amd64" && ! -f "${CUDA_PATH}/include/cuda.h" ]]; then
     exit 1
 fi
 
-echo "Verified CrossDesk build image: Ubuntu ${VERSION_ID}, ${ACTUAL_ARCH}, glibc ${GLIBC_VERSION}"
+echo "Verified CaCrRemote build image: Ubuntu ${VERSION_ID}, ${ACTUAL_ARCH}, glibc ${GLIBC_VERSION}"

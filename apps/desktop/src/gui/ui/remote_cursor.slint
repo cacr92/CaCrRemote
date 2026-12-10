@@ -7,7 +7,7 @@ export global RemoteCursor {
         self.adjusted-x = -1px;
         self.outside-video = false;
     }
-    // Numeric values mirror crossdesk::RemoteCursorShape on the wire.
+    // Numeric values mirror cacrremote::RemoteCursorShape on the wire.
     public pure function shape(value: int) -> MouseCursor {
         if self.outside-video { return MouseCursor.default; }
         return value == 1 ? MouseCursor.none

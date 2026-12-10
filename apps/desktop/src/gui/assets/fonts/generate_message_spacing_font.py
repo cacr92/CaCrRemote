@@ -32,11 +32,11 @@ def main():
         fsSelection=0xC0,  # Regular, use typographic metrics.
     )
     font.setupNameTable({
-        "familyName": "CrossDesk Message Spacing",
+        "familyName": "CaCrRemote Message Spacing",
         "styleName": "Regular",
-        "uniqueFontIdentifier": "CrossDesk-Message-Spacing-1.0",
-        "fullName": "CrossDesk Message Spacing",
-        "psName": "CrossDeskMessageSpacing-Regular",
+        "uniqueFontIdentifier": "CaCrRemote-Message-Spacing-1.0",
+        "fullName": "CaCrRemote Message Spacing",
+        "psName": "CaCrRemoteMessageSpacing-Regular",
         "version": "Version 1.0",
         "copyright": "Copyright (c) 2026 by DI JUNKUN, All Rights Reserved.",
     })

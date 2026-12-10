@@ -8,7 +8,7 @@
 #define _TERMINAL_RENDERER_H_
 
 #include <controller_session.h>
-namespace crossdesk::terminal {
+namespace cacrremote::terminal {
 enum class AnsiDetail { Half, Quadrant };
 struct Viewport {
   int columns = 80, rows = 23;
@@ -129,6 +129,6 @@ private:
   void Mouse(int button, int x, int y, bool release, ControllerSession &,
              const Grid *);
 };
-} // namespace crossdesk::terminal
+} // namespace cacrremote::terminal
 
 #endif

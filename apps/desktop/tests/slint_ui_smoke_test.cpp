@@ -1,4 +1,4 @@
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 #include "application/window_presentation.h"
 #include "fa_solid_900.h"
 #include "features/gallery/gallery_window_state.h"
@@ -22,7 +22,7 @@
 
 namespace {
 
-// Set the CROSSDESK_*_UI_SNAPSHOT variables while using Slint's software
+// Set the CACRREMOTE_*_UI_SNAPSHOT variables while using Slint's software
 // renderer to export deterministic active and inactive visual-check images.
 bool WriteWindowSnapshot(const slint::Window &window, const char *path) {
   const auto snapshot = window.take_snapshot();
@@ -57,8 +57,8 @@ struct CaptureOptions {
 };
 
 // Compatibility entry point for the former application-level debug capture
-// mode. CROSSDESK_UI_CAPTURE keeps the interactive workflow, while
-// CROSSDESK_UI_CAPTURE_SNAPSHOT writes a deterministic PPM and exits so every
+// mode. CACRREMOTE_UI_CAPTURE keeps the interactive workflow, while
+// CACRREMOTE_UI_CAPTURE_SNAPSHOT writes a deterministic PPM and exits so every
 // page can be exercised in automation. The legacy /tmp overrides still win.
 std::string ReadFirstLine(const char *path) {
   std::ifstream input(path);
@@ -69,27 +69,27 @@ std::string ReadFirstLine(const char *path) {
 
 CaptureOptions LoadCaptureOptions() {
   CaptureOptions options;
-  if (const char *capture = std::getenv("CROSSDESK_UI_CAPTURE")) {
+  if (const char *capture = std::getenv("CACRREMOTE_UI_CAPTURE")) {
     options.enabled = std::string_view(capture) != "0";
   }
   if (!options.enabled) {
     return options;
   }
 
-  if (const char *page = std::getenv("CROSSDESK_UI_CAPTURE_PAGE")) {
+  if (const char *page = std::getenv("CACRREMOTE_UI_CAPTURE_PAGE")) {
     options.page = page;
   }
   if (const std::string page_override =
-          ReadFirstLine("/tmp/crossdesk-ui-capture-page");
+          ReadFirstLine("/tmp/cacrremote-ui-capture-page");
       !page_override.empty()) {
     options.page = page_override;
   }
 
   std::string language_value =
-      ReadFirstLine("/tmp/crossdesk-ui-capture-language");
+      ReadFirstLine("/tmp/cacrremote-ui-capture-language");
   if (language_value.empty()) {
     if (const char *language =
-            std::getenv("CROSSDESK_UI_CAPTURE_LANGUAGE")) {
+            std::getenv("CACRREMOTE_UI_CAPTURE_LANGUAGE")) {
       language_value = language;
     }
   }
@@ -101,14 +101,14 @@ CaptureOptions LoadCaptureOptions() {
     if (error == std::errc{} &&
         end == language_value.data() + language_value.size()) {
       options.language =
-          crossdesk::localization::detail::ClampLanguageIndex(language);
+          cacrremote::localization::detail::ClampLanguageIndex(language);
     }
   }
   if (const char *snapshot =
-          std::getenv("CROSSDESK_UI_CAPTURE_SNAPSHOT")) {
+          std::getenv("CACRREMOTE_UI_CAPTURE_SNAPSHOT")) {
     options.snapshot_path = snapshot;
   }
-  if (const char *assets = std::getenv("CROSSDESK_UI_CAPTURE_DEMO_ASSETS")) {
+  if (const char *assets = std::getenv("CACRREMOTE_UI_CAPTURE_DEMO_ASSETS")) {
     options.demo_assets_path = assets;
   }
   return options;
@@ -117,7 +117,7 @@ CaptureOptions LoadCaptureOptions() {
 // Opt-in documentation data, separate from the smoke test's baseline state.
 // The images are public page captures, never a user's cached remote desktops.
 bool ConfigureDocumentationDemo(
-    const slint::ComponentHandle<crossdesk::ui::MainWindow> &window,
+    const slint::ComponentHandle<cacrremote::ui::MainWindow> &window,
     const CaptureOptions &options) {
   if (options.demo_assets_path.empty()) {
     return true;
@@ -135,7 +135,7 @@ bool ConfigureDocumentationDemo(
       {"753198642", "Build Server", "fixtures/website.png"},
       {"642087531", "Test Device", "web-client.png"},
   };
-  std::vector<crossdesk::ui::RecentConnection> connections;
+  std::vector<cacrremote::ui::RecentConnection> connections;
   for (const auto &device : devices) {
     if (connections.size() == 3 && options.page != "main-recent-overflow" &&
         options.page != "main-recent-scrolled") {
@@ -148,7 +148,7 @@ bool ConfigureDocumentationDemo(
       std::cerr << "Missing documentation thumbnail: " << path << '\n';
       return false;
     }
-    crossdesk::ui::RecentConnection connection{};
+    cacrremote::ui::RecentConnection connection{};
     connection.remote_id = device.id;
     connection.display_name = device.name;
     connection.host_name = device.name;
@@ -158,7 +158,7 @@ bool ConfigureDocumentationDemo(
     connections.emplace_back(std::move(connection));
   }
   window->set_recent_connections(
-      std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>(
+      std::make_shared<slint::VectorModel<cacrremote::ui::RecentConnection>>(
           std::move(connections)));
   window->set_signal_connected(true);
 #if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
@@ -176,13 +176,13 @@ bool HasNonEmptyEnvironmentVariable(const char *name) {
 }
 
 void ResetMainCaptureState(
-    const slint::ComponentHandle<crossdesk::ui::MainWindow> &window) {
+    const slint::ComponentHandle<cacrremote::ui::MainWindow> &window) {
   window->set_settings_open(false);
   window->set_self_host_settings_open(false);
   window->set_about_open(false);
   window->set_update_open(false);
   window->set_update_available(false);
-  window->set_update_check_status(crossdesk::ui::UpdateCheckStatus::Idle);
+  window->set_update_check_status(cacrremote::ui::UpdateCheckStatus::Idle);
   window->set_reset_password_open(false);
   window->set_reset_password_invalid(false);
   window->set_new_password_input("");
@@ -210,17 +210,17 @@ void ResetMainCaptureState(
 }
 
 void ConfigureMainCapturePage(
-    const slint::ComponentHandle<crossdesk::ui::MainWindow> &window,
+    const slint::ComponentHandle<cacrremote::ui::MainWindow> &window,
     const CaptureOptions &options) {
-  const int language = crossdesk::ui_localization::ApplyMainWindowStrings(
+  const int language = cacrremote::ui_localization::ApplyMainWindowStrings(
       window, options.language);
-  crossdesk::ui_localization::ApplyStreamWindowStrings(window, language);
+  cacrremote::ui_localization::ApplyStreamWindowStrings(window, language);
   window->set_language_index(language);
   ResetMainCaptureState(window);
 
 #if _WIN32
   window->set_custom_titlebar(false);
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
   window->set_portable_service_settings_visible(true);
 #endif
 #elif defined(__linux__)
@@ -242,7 +242,7 @@ void ConfigureMainCapturePage(
     window->set_settings_tab(1);
     if (options.page == "settings-deskhub-error") {
       window->set_gallery_settings_error(
-          window->global<crossdesk::ui::GalleryStrings>().invoke_tr(
+          window->global<cacrremote::ui::GalleryStrings>().invoke_tr(
               "无法保存设置，请重试。", "Unable to save settings. Please try again.",
               "Не удалось сохранить настройки. Повторите попытку."));
     }
@@ -253,21 +253,21 @@ void ConfigureMainCapturePage(
              options.page == "about-failed" || options.page == "about-update") {
     window->set_current_version("v1.3.5-1-20260924");
     window->set_about_open(true);
-    window->set_update_check_status(crossdesk::ui::UpdateCheckStatus::UpToDate);
+    window->set_update_check_status(cacrremote::ui::UpdateCheckStatus::UpToDate);
     if (options.page == "about-checking") {
-      window->set_update_check_status(crossdesk::ui::UpdateCheckStatus::Checking);
+      window->set_update_check_status(cacrremote::ui::UpdateCheckStatus::Checking);
     } else if (options.page == "about-failed" || options.page == "about-update") {
       window->set_update_available(true);
       window->set_latest_version("v1.3.6-1-20260924");
       window->set_update_check_status(options.page == "about-failed"
-          ? crossdesk::ui::UpdateCheckStatus::Failed
-          : crossdesk::ui::UpdateCheckStatus::Available);
+          ? cacrremote::ui::UpdateCheckStatus::Failed
+          : cacrremote::ui::UpdateCheckStatus::Available);
     }
   } else if (options.page == "update" || options.page == "update-scrolled" ||
              options.page == "update-short") {
     window->set_update_available(true);
     window->set_latest_version("v1.6.1-20261010");
-    window->set_release_name("CrossDesk Preview");
+    window->set_release_name("CaCrRemote Preview");
     window->set_release_date("2026-10-10");
     // Illustrative notes exercise the production Markdown parser and wrapping,
     // including enough content to inspect both ends of the scrolling viewport.
@@ -299,16 +299,16 @@ void ConfigureMainCapturePage(
         "**Исправления**\n\n"
         "6. Исправлено отображение состояния после обрыва соединения, улучшена читаемость на экранах высокого разрешения.\n"
         "7. Унифицированы скругления элементов и улучшена прокрутка длинных описаний обновлений."};
-    std::vector<crossdesk::ui::ReleaseNoteBlock> blocks;
-    for (const auto &parsed : crossdesk::release_notes_text::Parse(notes[language])) {
-      crossdesk::ui::ReleaseNoteBlock block{};
+    std::vector<cacrremote::ui::ReleaseNoteBlock> blocks;
+    for (const auto &parsed : cacrremote::release_notes_text::Parse(notes[language])) {
+      cacrremote::ui::ReleaseNoteBlock block{};
       block.content = parsed.content;
       block.section_gap = parsed.section_gap;
       blocks.push_back(std::move(block));
       if (options.page == "update-short" && blocks.size() == 2) break;
     }
     window->set_release_note_blocks(
-        std::make_shared<slint::VectorModel<crossdesk::ui::ReleaseNoteBlock>>(blocks));
+        std::make_shared<slint::VectorModel<cacrremote::ui::ReleaseNoteBlock>>(blocks));
     window->set_update_open(true);
   } else if (options.page == "reset-password") {
     window->set_reset_password_open(true);
@@ -322,16 +322,16 @@ void ConfigureMainCapturePage(
   } else if (options.page == "delete") {
     window->set_delete_open(true);
   } else if (options.page == "offline") {
-    window->set_offline_warning(crossdesk::ui_localization::Text(
-        crossdesk::localization::device_offline[language]));
+    window->set_offline_warning(cacrremote::ui_localization::Text(
+        cacrremote::localization::device_offline[language]));
   } else if (options.page == "connection") {
-    window->set_connection_status_text(crossdesk::ui_localization::Text(
-        crossdesk::localization::p2p_connecting[language]));
+    window->set_connection_status_text(cacrremote::ui_localization::Text(
+        cacrremote::localization::p2p_connecting[language]));
     window->set_connection_pending(true);
     window->set_connection_dialog_open(true);
   } else if (options.page == "connection-password") {
-    window->set_connection_status_text(crossdesk::ui_localization::Text(
-        crossdesk::localization::reinput_password[language]));
+    window->set_connection_status_text(cacrremote::ui_localization::Text(
+        cacrremote::localization::reinput_password[language]));
     window->set_connection_password_required(true);
     window->set_connection_dialog_open(true);
   } else if (options.page == "service") {
@@ -371,9 +371,9 @@ slint::Image CreateStreamPreviewImage() {
 }
 
 void ConfigureStreamCapturePage(
-    const slint::ComponentHandle<crossdesk::ui::StreamWindow> &stream,
+    const slint::ComponentHandle<cacrremote::ui::StreamWindow> &stream,
     int language) {
-  language = crossdesk::ui_localization::ApplyStreamWindowStrings(
+  language = cacrremote::ui_localization::ApplyStreamWindowStrings(
       stream, language);
   stream->set_native_video_enabled(false);
   stream->set_window_maximized(false);
@@ -395,16 +395,16 @@ void ConfigureStreamCapturePage(
 }
 
 void ConfigureServerCapturePage(
-    const slint::ComponentHandle<crossdesk::ui::ServerWindow> &server,
+    const slint::ComponentHandle<cacrremote::ui::ServerWindow> &server,
     int language) {
-  language = crossdesk::localization::detail::ClampLanguageIndex(language);
-  crossdesk::ui::ControllerEntry controller;
+  language = cacrremote::localization::detail::ClampLanguageIndex(language);
+  cacrremote::ui::ControllerEntry controller;
   controller.remote_id = "589173341";
   controller.display_name = "Mac";
   server->set_controllers(
-      std::make_shared<slint::VectorModel<crossdesk::ui::ControllerEntry>>(
+      std::make_shared<slint::VectorModel<cacrremote::ui::ControllerEntry>>(
           std::vector{controller}));
-  crossdesk::ui_localization::ApplyServerStrings(server, language);
+  cacrremote::ui_localization::ApplyServerStrings(server, language);
   server->set_file_transfer_visible(false);
   server->set_sending_file(false);
   server->window().set_size(slint::LogicalSize(
@@ -413,9 +413,9 @@ void ConfigureServerCapturePage(
 
 int RunCaptureMode(
     const CaptureOptions &options,
-    slint::ComponentHandle<crossdesk::ui::MainWindow> &window,
-    slint::ComponentHandle<crossdesk::ui::StreamWindow> &stream,
-    slint::ComponentHandle<crossdesk::ui::ServerWindow> &server) {
+    slint::ComponentHandle<cacrremote::ui::MainWindow> &window,
+    slint::ComponentHandle<cacrremote::ui::StreamWindow> &stream,
+    slint::ComponentHandle<cacrremote::ui::ServerWindow> &server) {
   window->on_format_remote_id([](slint::SharedString id) { return id; });
   ConfigureMainCapturePage(window, options);
   if (!ConfigureDocumentationDemo(window, options)) {
@@ -424,11 +424,11 @@ int RunCaptureMode(
   // Preview DeskHub with the same demo images, without opening any sessions.
   if (options.page.starts_with("gallery")) {
     window->set_gallery_mode(true);
-    std::vector<crossdesk::ui::GalleryTile> tiles;
+    std::vector<cacrremote::ui::GalleryTile> tiles;
     const auto recent = window->get_recent_connections();
     for (size_t index = 0; index < recent->row_count(); ++index) {
       const auto device = recent->row_data(index).value();
-      crossdesk::ui::GalleryTile tile{};
+      cacrremote::ui::GalleryTile tile{};
       tile.id = device.remote_id;
       tile.name = device.display_name;
       tile.online = tile.presence_known = tile.connected = true;
@@ -438,12 +438,12 @@ int RunCaptureMode(
       tiles.push_back(tile);
     }
     window->set_gallery_tiles(
-        std::make_shared<slint::VectorModel<crossdesk::ui::GalleryTile>>(tiles));
+        std::make_shared<slint::VectorModel<cacrremote::ui::GalleryTile>>(tiles));
     window->set_gallery_count(static_cast<int>(tiles.size()));
     window->set_gallery_connected(static_cast<int>(tiles.size()));
     window->set_gallery_groups(
         std::make_shared<slint::VectorModel<slint::SharedString>>(
-            std::vector{window->global<crossdesk::ui::GalleryStrings>().invoke_tr(
+            std::vector{window->global<cacrremote::ui::GalleryStrings>().invoke_tr(
                 "全部设备", "All devices", "Все устройства")}));
     window->set_gallery_batch(options.page == "gallery-batch");
     window->set_gallery_selected(options.page == "gallery-batch"
@@ -454,7 +454,7 @@ int RunCaptureMode(
     // Match the initial 960 x 720 DeskHub window including its frame.
     auto size = slint::LogicalSize(slint::Size<float>{960.0f, 720.0f});
 #if defined(_WIN32)
-    size = crossdesk::WindowsGalleryClientSize(window->window(), size);
+    size = cacrremote::WindowsGalleryClientSize(window->window(), size);
 #elif defined(__APPLE__)
     size.height -= 22.0f;
 #endif
@@ -463,12 +463,12 @@ int RunCaptureMode(
   // Workbench states use the same rendered components and demo-only data.
   if (options.page == "main-empty" || options.page == "main-empty-group") {
     window->set_recent_connections(
-        std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>());
+        std::make_shared<slint::VectorModel<cacrremote::ui::RecentConnection>>());
     window->set_recent_group_index(options.page == "main-empty-group" ? 1 : 0);
   } else if (options.page == "main-error") {
     window->set_remote_id_input("123");
     window->set_connection_input_error(
-        window->global<crossdesk::ui::GalleryStrings>().invoke_tr(
+        window->global<cacrremote::ui::GalleryStrings>().invoke_tr(
             "请输入完整的 9 位设备 ID", "Enter a complete 9-digit device ID",
             "Введите полный ID устройства из 9 цифр"));
   } else if (options.page == "main-offline") {
@@ -655,9 +655,9 @@ int RunCaptureMode(
 // runs. A component-only screenshot used to miss the conflicting restore width.
 bool VerifyMainWindowGeometry() {
   for (bool restore : {false, true}) {
-    auto component = crossdesk::ui::MainWindow::create();
+    auto component = cacrremote::ui::MainWindow::create();
     auto &window = component->window();
-    crossdesk::gallery::WindowState placement;
+    cacrremote::gallery::WindowState placement;
     const float width = component->get_minimum_window_width();
     const float height = component->get_minimum_window_height();
     if (width != 640.0f || height != 472.0f) return false;
@@ -704,7 +704,7 @@ bool VerifyMainWindowGeometry() {
 // Exercise hit targets after the workbench layout change, rather than calling
 // callbacks directly: overlapping surfaces must not swallow these actions.
 bool VerifyWorkbenchActions() {
-  auto window = crossdesk::ui::MainWindow::create();
+  auto window = cacrremote::ui::MainWindow::create();
   const float width = window->get_minimum_window_width();
   window->window().set_size(
       slint::LogicalSize(slint::Size<float>{width, window->get_minimum_window_height()}));
@@ -762,12 +762,12 @@ bool VerifyWorkbenchActions() {
   // DeskHub follows the ID/IP mode switch when direct IP connections are enabled.
   click(window->get_ip_direct_enabled() ? 204 : 60, 20);
   if (!gallery_opened) return false;
-  crossdesk::ui::RecentConnection device{};
+  cacrremote::ui::RecentConnection device{};
   device.remote_id = "987654321";
   device.display_name = "Workstation";
   device.online = true;
   window->set_recent_connections(
-      std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>(
+      std::make_shared<slint::VectorModel<cacrremote::ui::RecentConnection>>(
           std::vector{device}));
   bool recent_connected = false;
   window->on_recent_connect([&](slint::SharedString id) {
@@ -783,8 +783,8 @@ bool VerifyWorkbenchActions() {
   window->set_connection_password("654321");
   window->set_connection_password_required(true);
   window->set_connection_dialog_open(true);
-  click(width / 2 + 62, 312);
-  click(width / 2 - 62, 312);
+  click(width / 2 + 62, 332);
+  click(width / 2 - 62, 332);
   if (!password_submitted || !cancelled) return false;
   window->set_connection_dialog_open(false);
 
@@ -829,7 +829,7 @@ bool VerifyWorkbenchActions() {
 }
 
 bool VerifyRemoteIdEditing() {
-  auto window = crossdesk::ui::MainWindow::create();
+  auto window = cacrremote::ui::MainWindow::create();
   window->window().set_size(slint::LogicalSize(slint::Size<float>{
       window->get_minimum_window_width(), window->get_minimum_window_height()}));
   window->on_format_remote_id([](slint::SharedString text) { return text; });
@@ -875,9 +875,9 @@ int main() {
     std::cerr << "Workbench controls must retain their pointer and keyboard actions\n";
     return 10;
   }
-  auto window = crossdesk::ui::MainWindow::create();
-  auto stream = crossdesk::ui::StreamWindow::create();
-  auto server = crossdesk::ui::ServerWindow::create();
+  auto window = cacrremote::ui::MainWindow::create();
+  auto stream = cacrremote::ui::StreamWindow::create();
+  auto server = cacrremote::ui::ServerWindow::create();
   if (!RegisterFontAwesome(window->window()) ||
       !RegisterFontAwesome(stream->window()) ||
       !RegisterFontAwesome(server->window())) {
@@ -897,7 +897,7 @@ int main() {
   assert(window->get_settings_session_active());
   assert(window->get_portable_service_settings_visible());
   if (const char *snapshot_path =
-          std::getenv("CROSSDESK_MAIN_UI_SNAPSHOT")) {
+          std::getenv("CACRREMOTE_MAIN_UI_SNAPSHOT")) {
     window->show();
     const bool snapshot_written =
         WriteWindowSnapshot(window->window(), snapshot_path);
@@ -907,7 +907,7 @@ int main() {
     }
   }
   if (const char *snapshot_path =
-          std::getenv("CROSSDESK_MAIN_INACTIVE_UI_SNAPSHOT")) {
+          std::getenv("CACRREMOTE_MAIN_INACTIVE_UI_SNAPSHOT")) {
     window->set_window_active(false);
     window->show();
     const bool snapshot_written =
@@ -941,11 +941,11 @@ int main() {
   bool update_check_requested = false;
   window->on_check_for_updates([&] {
     update_check_requested = true;
-    window->set_update_check_status(crossdesk::ui::UpdateCheckStatus::Checking);
+    window->set_update_check_status(cacrremote::ui::UpdateCheckStatus::Checking);
   });
   window->invoke_check_for_updates();
   if (!update_check_requested || window->get_update_check_status() !=
-                                     crossdesk::ui::UpdateCheckStatus::Checking) {
+                                     cacrremote::ui::UpdateCheckStatus::Checking) {
     std::cerr << "Manual update check must expose the checking state\n";
     return 8;
   }
@@ -962,7 +962,7 @@ int main() {
   }
   window->set_update_open(false);
   {
-    auto next_launch = crossdesk::ui::MainWindow::create();
+    auto next_launch = cacrremote::ui::MainWindow::create();
     next_launch->set_update_available(true);
     if (!next_launch->get_update_open()) {
       std::cerr << "A new launch must show the available update again\n";
@@ -970,9 +970,9 @@ int main() {
     }
   }
   window->set_update_available(false);
-  window->set_update_check_status(crossdesk::ui::UpdateCheckStatus::Idle);
+  window->set_update_check_status(cacrremote::ui::UpdateCheckStatus::Idle);
   if (const char *snapshot_path =
-          std::getenv("CROSSDESK_SETTINGS_UI_SNAPSHOT")) {
+          std::getenv("CACRREMOTE_SETTINGS_UI_SNAPSHOT")) {
     window->set_about_open(false);
     window->set_connection_dialog_open(false);
     window->show();
@@ -989,15 +989,15 @@ int main() {
   window->invoke_reset_remote_id();
   assert(std::string(window->get_remote_id_input()).empty());
 
-  std::vector<crossdesk::ui::RecentConnection> connections;
-  crossdesk::ui::RecentConnection connection{};
+  std::vector<cacrremote::ui::RecentConnection> connections;
+  cacrremote::ui::RecentConnection connection{};
   connection.remote_id = "987654321";
   connection.display_name = "Office PC";
   connection.host_name = "office-pc";
   connection.online = true;
   connections.emplace_back(std::move(connection));
   window->set_recent_connections(
-      std::make_shared<slint::VectorModel<crossdesk::ui::RecentConnection>>(
+      std::make_shared<slint::VectorModel<cacrremote::ui::RecentConnection>>(
           std::move(connections)));
   assert(window->get_recent_connections()->row_count() == 1);
 
@@ -1028,7 +1028,7 @@ int main() {
   // is intentionally outside Slint's component snapshot.
   stream->set_native_video_enabled(false);
   if (const char *snapshot_path =
-          std::getenv("CROSSDESK_STREAM_UI_SNAPSHOT")) {
+          std::getenv("CACRREMOTE_STREAM_UI_SNAPSHOT")) {
     stream->set_window_maximized(false);
     stream->show();
     const bool snapshot_written =
@@ -1040,7 +1040,7 @@ int main() {
     }
   }
   if (const char *snapshot_path =
-          std::getenv("CROSSDESK_STREAM_INACTIVE_UI_SNAPSHOT")) {
+          std::getenv("CACRREMOTE_STREAM_INACTIVE_UI_SNAPSHOT")) {
     stream->set_window_maximized(false);
     stream->set_window_active(false);
     stream->show();
@@ -1167,7 +1167,7 @@ int main() {
     return 9;
   }
 
-  crossdesk::ui::FileTransferEntry transfer;
+  cacrremote::ui::FileTransferEntry transfer;
   transfer.name = "archive.zip";
   transfer.status = "Sending";
   transfer.progress = 0.5f;
@@ -1175,17 +1175,17 @@ int main() {
   transfer.size = "2.00 MB";
   stream->set_file_transfers(
       std::make_shared<
-          slint::VectorModel<crossdesk::ui::FileTransferEntry>>(
+          slint::VectorModel<cacrremote::ui::FileTransferEntry>>(
           std::vector{transfer}));
   stream->set_file_transfer_visible(true);
-  crossdesk::ui::NetworkStatsRow video_stats;
+  cacrremote::ui::NetworkStatsRow video_stats;
   video_stats.label = "Video";
   video_stats.inbound = "427 kbps";
   video_stats.outbound = "5 kbps";
   video_stats.loss_rate = "0%";
   stream->set_stats_rows(
       std::make_shared<
-          slint::VectorModel<crossdesk::ui::NetworkStatsRow>>(
+          slint::VectorModel<cacrremote::ui::NetworkStatsRow>>(
           std::vector{video_stats}));
   stream->set_stats_fps("53");
   stream->set_stats_resolution("3024x1964");
@@ -1207,18 +1207,18 @@ int main() {
   stream->invoke_switch_display(1);
   assert(display_switched);
 
-  auto &stream_strings = stream->global<crossdesk::ui::StreamStrings>();
+  auto &stream_strings = stream->global<cacrremote::ui::StreamStrings>();
   stream_strings.set_open_display_window("Open in separate window");
   stream_strings.set_expand_control("Expand Control Bar");
   assert(std::string(stream_strings.get_open_display_window()) == "Open in separate window");
   assert(std::string(stream_strings.get_expand_control()) ==
          "Expand Control Bar");
 
-  crossdesk::ui::ControllerEntry controller;
+  cacrremote::ui::ControllerEntry controller;
   controller.remote_id = "123456789";
   controller.display_name = "Remote host";
   server->set_controllers(
-      std::make_shared<slint::VectorModel<crossdesk::ui::ControllerEntry>>(
+      std::make_shared<slint::VectorModel<cacrremote::ui::ControllerEntry>>(
           std::vector{controller}));
   server->set_file_transfer_visible(true);
   server->set_sending_file(true);

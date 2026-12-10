@@ -1,7 +1,7 @@
 #include "terminal_renderer.h"
 #include <algorithm>
 #include <charconv>
-namespace crossdesk::terminal {
+namespace cacrremote::terminal {
 void Input::Tap(ControllerSession &s, int key, int modifier) {
   if (modifier)
     s.Key(modifier, true);
@@ -400,4 +400,4 @@ void Input::Feed(const std::string &bytes, ControllerSession &s,
       error = "Remote UTF-8 text input unavailable";
   }
 }
-} // namespace crossdesk::terminal
+} // namespace cacrremote::terminal

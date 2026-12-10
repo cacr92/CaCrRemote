@@ -1,12 +1,12 @@
 -- Record the sources used by this build, including local QoS fixes. No Git
 -- command runs on the user's machine when logs or diagnostics are produced.
-rule("crossdesk.build_identity")
+rule("cacrremote.build_identity")
     after_load(function(target)
         target:add("includedirs", path.join(target:autogendir(), "build_identity"))
     end)
 
     before_build(function(target)
-        local root = os.getenv("CROSSDESK_SOURCE_DIR") or os.projectdir()
+        local root = os.getenv("CACRREMOTE_SOURCE_DIR") or os.projectdir()
         local function identity(directory)
             -- A source archive nested in an unrelated checkout must not inherit
             -- that checkout's revision. Submodule/worktree .git files are valid.
@@ -26,7 +26,7 @@ rule("crossdesk.build_identity")
             return revision, status and (status == "" and "clean" or "dirty") or "unknown"
         end
         local revision, state = identity(root)
-        local mini_revision, mini_state = identity(path.join(root, "deps/submodules/minirtc"))
+        local mini_revision, mini_state = identity(path.join(root, "deps/minirtc"))
         local output = [[/*
  * @Author: DI JUNKUN
  * @Date: 2026-11-15
@@ -37,8 +37,8 @@ rule("crossdesk.build_identity")
 #define _BUILD_IDENTITY_GENERATED_H_
 
 // Generated at build time. Do not edit.
-]] .. '#define CROSSDESK_BUILD_REVISION "' .. revision .. '"\n' ..
-            '#define CROSSDESK_BUILD_STATE "' .. state .. '"\n' ..
+]] .. '#define CACRREMOTE_BUILD_REVISION "' .. revision .. '"\n' ..
+            '#define CACRREMOTE_BUILD_STATE "' .. state .. '"\n' ..
             '#define MINIRTC_BUILD_REVISION "' .. mini_revision .. '"\n' ..
             '#define MINIRTC_BUILD_STATE "' .. mini_state .. '"\n\n#endif\n'
         local destination = path.join(target:autogendir(), "build_identity", "build_identity_generated.h")

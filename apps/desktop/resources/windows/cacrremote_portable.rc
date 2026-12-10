@@ -1,0 +1,14 @@
+// Portable build resource. The app itself runs as the current user; service
+// installation raises a separate UAC prompt only when the user chooses it.
+IDI_ICON1 ICON "cacrremote.ico"
+VBCABLE_INSTALL RCDATA "install_vb_cable.ps1"
+
+#define CREATEPROCESS_MANIFEST_RESOURCE_ID 1
+#define RT_MANIFEST 24
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "cacrremote_portable.manifest"
+
+#define CACRREMOTE_FILE_DESCRIPTION "CaCrRemote Portable"
+#define CACRREMOTE_ORIGINAL_FILENAME "CaCrRemote.exe"
+
+#include "version_info.rcinc"

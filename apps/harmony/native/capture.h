@@ -18,7 +18,7 @@
 #include <native_image/native_image.h>
 #include "capture_surface.h"
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 // Microphone notifications do not change video/input availability.
 inline bool CaptureActiveForState(int state, bool current) {
   if (state < 0) return false;

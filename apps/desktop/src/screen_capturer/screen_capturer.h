@@ -13,7 +13,7 @@
 #include "display_info.h"
 #include "minirtc.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class PrivacyController;
 
@@ -64,5 +64,5 @@ class ScreenCapturer {
   virtual bool RefreshIdleDisplays(const std::function<bool(size_t)>&) { return false; }
   virtual void SetCaptureFrameRate(int fps) {}
 };
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

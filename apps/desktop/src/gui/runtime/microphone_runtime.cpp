@@ -4,7 +4,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 // An Opus packet can decode to at most 120 ms of mono PCM at 48 kHz.
@@ -296,4 +296,4 @@ void GuiRuntime::HandleMicrophoneDeviceRemoved(uint32_t device) {
   if (request) SendMicrophoneStatus(id, {request, MicrophoneState::unavailable});
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

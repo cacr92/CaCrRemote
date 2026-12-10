@@ -1,13 +1,13 @@
 function setup_options_and_dependencies(enable_dependencies)
-    option("CROSSDESK_UPDATE_PUBLIC_KEY")
+    option("CACRREMOTE_UPDATE_PUBLIC_KEY")
         set_showmenu(true)
         set_description("Ed25519 public key (64 lowercase hex characters); empty disables automatic installation")
     option_end()
 
-    option("CROSSDESK_VERSION")
+    option("CACRREMOTE_VERSION")
         set_default("1.7.9")
         set_showmenu(true)
-        set_description("Set CROSSDESK_VERSION for build")
+        set_description("Set CACRREMOTE_VERSION for build")
     option_end()
 
     option("USE_CUDA")
@@ -28,16 +28,16 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
     option_end()
 
-    option("CROSSDESK_PUBLIC_PROXY_WSS_PORT")
+    option("CACRREMOTE_PUBLIC_PROXY_WSS_PORT")
         set_default("9099")
         set_showmenu(true)
         set_description("Public WSS ingress port for full-proxy desktop sessions")
     option_end()
 
-    option("CROSSDESK_PORTABLE")
+    option("CACRREMOTE_PORTABLE")
         set_default(false)
         set_showmenu(true)
-        set_description("Build CrossDesk as a portable package that stores data beside the executable")
+        set_description("Build CaCrRemote as a portable package that stores data beside the executable")
     option_end()
 
     -- Keep options discoverable when switching back from a CLI-only build.
@@ -54,7 +54,7 @@ function setup_options_and_dependencies(enable_dependencies)
     add_defines("USE_WAYLAND=" .. (is_config("USE_WAYLAND", true) and "1" or "0"))
     add_defines("USE_DRM=" .. (is_config("USE_DRM", true) and "1" or "0"))
     if is_mode("debug") then
-        add_defines("CROSSDESK_DEBUG", "SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG")
+        add_defines("CACRREMOTE_DEBUG", "SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG")
     else
         add_defines("SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_INFO")
     end
@@ -66,7 +66,7 @@ function setup_options_and_dependencies(enable_dependencies)
     add_requires("spdlog 1.14.1", {system = false})
     add_requires("slint 1.19.1", {configs = {shared = true}})
     if is_plat("linux") then
-        add_requires("crossdesk_sdl3 3.2.26", {alias = "libsdl3", system = false,
+        add_requires("cacrremote_sdl3 3.2.26", {alias = "libsdl3", system = false,
             configs = {shared = false}})
     else
         add_requires("libsdl3 3.2.26", {configs = {shared = false}})

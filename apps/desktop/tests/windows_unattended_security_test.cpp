@@ -16,13 +16,13 @@ bool Check(bool condition, const char* message) {
 }  // namespace
 
 int main() {
-  using crossdesk::unattended_detail::PreparePrivateDirectory;
-  using crossdesk::unattended_detail::RepairPrivateDirectory;
-  if (!Check(crossdesk::IsAdministratorProcess(), "Run this test elevated"))
+  using cacrremote::unattended_detail::PreparePrivateDirectory;
+  using cacrremote::unattended_detail::RepairPrivateDirectory;
+  if (!Check(cacrremote::IsAdministratorProcess(), "Run this test elevated"))
     return 1;
   const auto root =
       std::filesystem::temp_directory_path() /
-      (L"crossdesk-unattended-test-" + std::to_wstring(GetCurrentProcessId()));
+      (L"cacrremote-unattended-test-" + std::to_wstring(GetCurrentProcessId()));
   struct Cleanup {
     std::filesystem::path path;
     ~Cleanup() {

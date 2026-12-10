@@ -10,7 +10,7 @@
 #include <functional>
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 struct HttpProxyRoute {
   std::string url, username, password;
   bool valid = true;
@@ -24,5 +24,5 @@ struct HttpProxyResult {
 HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
     bool redirects, long timeout_seconds, const std::function<bool(const char*, size_t)>& receive,
     const std::function<bool()>& cancelled = {});
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

@@ -9,7 +9,7 @@
 
 #include <controller_session.h>
 
-namespace crossdesk {
+namespace cacrremote {
 struct ImageRegion {
   int x = 0, y = 0, width = 0, height = 0;
 };
@@ -23,6 +23,6 @@ FrameImage EncodeFrameImage(const DecodedFrame &frame, ImageRegion region,
                             int max_edge, size_t max_bytes);
 std::string ImageBase64(const std::vector<uint8_t> &bytes);
 uint64_t FrameSignature(const DecodedFrame &frame, ImageRegion region);
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

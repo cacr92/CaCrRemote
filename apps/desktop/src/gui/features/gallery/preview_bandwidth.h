@@ -13,7 +13,7 @@
 #include <vector>
 #include <video_frame_rates.h>
 
-namespace crossdesk::gallery {
+namespace cacrremote::gallery {
 struct PreviewBandwidthDemand {
   int desired_bps = 0;
   bool foreground = false;
@@ -95,6 +95,6 @@ class PreviewBandwidthAllocator {
   std::vector<PreviewBandwidthDemand> demands_;
   std::vector<int> allocations_;
 };
-}  // namespace crossdesk::gallery
+}  // namespace cacrremote::gallery
 
 #endif

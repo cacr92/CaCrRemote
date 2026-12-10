@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace crossdesk::lan {
+namespace cacrremote::lan {
 DeviceAuthLimiter::DeviceAuthLimiter(Now now, size_t source_failure_limit,
                                      size_t target_failure_limit)
     : now_(std::move(now)),
@@ -131,4 +131,4 @@ int CredentialWorkLimiter::Admit(const std::string& source) {
   return 0;
 }
 
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan

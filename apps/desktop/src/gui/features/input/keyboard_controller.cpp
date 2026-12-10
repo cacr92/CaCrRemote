@@ -28,7 +28,7 @@
 #include "platform/windows/input/windows_text_input.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr uint32_t kHeartbeatIntervalMs = 500;
@@ -322,7 +322,7 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
               sent, IsDesktopTransitionInputError(error) || blocked, blocked};
         },
         [&]() -> DesktopInputResult {
-          const std::string response = SendCrossDeskSecureDesktopKeyInput(
+          const std::string response = SendCaCrRemoteSecureDesktopKeyInput(
               key_code, is_down, scan_code, extended, 1000);
           const auto json = nlohmann::json::parse(response, nullptr, false);
           if (!json.is_object() || !json.value("ok", false)) {
@@ -448,7 +448,7 @@ InputOutcome KeyboardController::InjectRemoteText(const std::string& text) {
             sent == 0 && blocked};
       },
       [&]() -> DesktopInputResult {
-        const auto response = SendCrossDeskSecureDesktopTextInput(text, 1000);
+        const auto response = SendCaCrRemoteSecureDesktopTextInput(text, 1000);
         const auto json = nlohmann::json::parse(response, nullptr, false);
         if (json.is_object() && json.value("ok", false)) return {true, false};
         const std::string error =
@@ -601,4 +601,4 @@ void KeyboardController::CheckRemoteTimeouts() {
   }
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -26,7 +26,7 @@ struct pw_thread_loop;
 
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 class LinuxCursorThemeMatcher;
 class WaylandPortalClosedWatch;
@@ -137,6 +137,6 @@ class ScreenCapturerWayland : public ScreenCapturer {
   std::vector<uint8_t> nv12_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

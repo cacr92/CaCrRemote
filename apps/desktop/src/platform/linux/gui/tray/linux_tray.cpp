@@ -29,7 +29,7 @@
 #include "rd_log.h"
 #include "stb_image.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
@@ -272,30 +272,30 @@ bool IsPointInsideRoundedRectangle(int point_x, int point_y, int x, int y,
 
 std::vector<std::filesystem::path> BuildIconCandidatePaths() {
   std::vector<std::filesystem::path> paths = {
-      "apps/desktop/resources/linux/crossdesk_32x32.png",
-      "apps/desktop/resources/linux/crossdesk_24x24.png",
-      "apps/desktop/resources/linux/crossdesk_48x48.png",
-      "apps/desktop/resources/linux/crossdesk_64x64.png",
-      "apps/desktop/resources/linux/crossdesk_96x96.png",
-      "apps/desktop/resources/linux/crossdesk_128x128.png",
-      "apps/desktop/resources/linux/crossdesk_256x256.png",
-      "apps/desktop/resources/linux/crossdesk_512x512.png",
-      "/usr/share/icons/hicolor/32x32/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/24x24/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/48x48/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/64x64/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/96x96/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/128x128/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/512x512/apps/crossdesk.png",
-      "/usr/share/icons/hicolor/256x256/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/32x32/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/24x24/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/48x48/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/64x64/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/96x96/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/128x128/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/512x512/apps/crossdesk.png",
-      "/usr/local/share/icons/hicolor/256x256/apps/crossdesk.png"};
+      "apps/desktop/resources/linux/cacrremote_32x32.png",
+      "apps/desktop/resources/linux/cacrremote_24x24.png",
+      "apps/desktop/resources/linux/cacrremote_48x48.png",
+      "apps/desktop/resources/linux/cacrremote_64x64.png",
+      "apps/desktop/resources/linux/cacrremote_96x96.png",
+      "apps/desktop/resources/linux/cacrremote_128x128.png",
+      "apps/desktop/resources/linux/cacrremote_256x256.png",
+      "apps/desktop/resources/linux/cacrremote_512x512.png",
+      "/usr/share/icons/hicolor/32x32/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/24x24/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/48x48/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/64x64/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/96x96/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/128x128/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/512x512/apps/cacrremote.png",
+      "/usr/share/icons/hicolor/256x256/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/32x32/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/24x24/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/48x48/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/64x64/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/96x96/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/128x128/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/512x512/apps/cacrremote.png",
+      "/usr/local/share/icons/hicolor/256x256/apps/cacrremote.png"};
 
   const char* base_path = SDL_GetBasePath();
   if (base_path && base_path[0] != '\0') {
@@ -303,11 +303,11 @@ std::vector<std::filesystem::path> BuildIconCandidatePaths() {
     for (const char* size :
          {"32", "24", "48", "64", "96", "128", "256", "512", "16"}) {
       paths.push_back(base_dir /
-                      ("apps/desktop/resources/linux/crossdesk_" +
+                      ("apps/desktop/resources/linux/cacrremote_" +
                        std::string(size) + "x" + size + ".png"));
       paths.push_back(base_dir /
                       ("../share/icons/hicolor/" + std::string(size) + "x" +
-                       size + "/apps/crossdesk.png"));
+                       size + "/apps/cacrremote.png"));
     }
   }
 
@@ -327,7 +327,7 @@ std::pair<std::string, std::string> ResolveDesktopIndicatorIcon() {
               absolute_path.parent_path().string()};
     }
   }
-  return {"crossdesk", {}};
+  return {"cacrremote", {}};
 }
 
 int CountMaskBits(unsigned long mask) {
@@ -561,7 +561,7 @@ struct LinuxTrayImpl {
 
     const auto [icon_name, icon_path] = ResolveDesktopIndicatorIcon();
     desktop_indicator = desktop_indicator_api.indicator_new_with_path(
-        "crossdesk", icon_name.c_str(),
+        "cacrremote", icon_name.c_str(),
         kAppIndicatorCategoryApplicationStatus,
         icon_path.empty() ? nullptr : icon_path.c_str());
     if (!desktop_indicator) {
@@ -819,8 +819,8 @@ struct LinuxTrayImpl {
     XSetWMNormalHints(display, icon_window, &size_hints);
 
     XClassHint class_hint{};
-    class_hint.res_name = const_cast<char*>("crossdesk");
-    class_hint.res_class = const_cast<char*>("CrossDesk");
+    class_hint.res_name = const_cast<char*>("cacrremote");
+    class_hint.res_class = const_cast<char*>("CaCrRemote");
     XSetClassHint(display, icon_window, &class_hint);
 
     XStoreName(display, icon_window, tooltip.c_str());
@@ -1520,6 +1520,6 @@ void LinuxTray::RemoveTrayIcon() { impl_->RemoveTrayIcon(); }
 
 void LinuxTray::ProcessEvents() { impl_->ProcessEvents(); }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // defined(__linux__) && !defined(__APPLE__)

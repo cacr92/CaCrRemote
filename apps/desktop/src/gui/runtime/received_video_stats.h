@@ -12,7 +12,7 @@
 #include <mutex>
 #include <optional>
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 // Measured at decode delivery, including wall-only and background sessions.
 // Independent of the selected window's presentation cadence and FPS setting.
 class ReceivedVideoStats {
@@ -68,5 +68,5 @@ class ReceivedVideoStats {
   unsigned frames_ = 0;
   Clock::time_point started_{}, last_frame_{};
 };
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 #endif

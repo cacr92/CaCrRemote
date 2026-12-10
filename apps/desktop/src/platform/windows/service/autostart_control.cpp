@@ -18,7 +18,7 @@
 #include "shared_identity.h"
 #include "unattended_config.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 bool SupportsServiceAutostart() {
   return platform::kAutostartRequiresElevation;
@@ -57,9 +57,9 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
     // sessions. A missing service/binary must not prevent disabling startup.
     if (!SetUnattendedEnabled(false))
       error = "Could not save the unattended startup preference";
-    else if (!SetCrossDeskServiceAutoStart(false))
+    else if (!SetCaCrRemoteServiceAutoStart(false))
       error = "Could not change the Windows service to manual startup";
-    else if (!platform::RemoveInstalledAutostart("CrossDesk"))
+    else if (!platform::RemoveInstalledAutostart("CaCrRemote"))
       error = "Could not remove the user-session login task";
     else
       return true;
@@ -71,20 +71,20 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
     error = "Could not read the unattended startup preference";
     return false;
   }
-  PathManager paths("CrossDesk");
+  PathManager paths("CaCrRemote");
   const auto config = paths.GetCachePath() / "config.ini";
   if (migrate) {
     // A machine-level decision (including a later CLI disable) supersedes the
     // older per-user switch. Only an explicit legacy opt-in promotes a host.
     if (previous == false) {
-      if (platform::RemoveInstalledAutostart("CrossDesk")) return true;
+      if (platform::RemoveInstalledAutostart("CaCrRemote")) return true;
       error = "Could not clean up disabled login startup";
       return false;
     }
     if (previous == true) {
       // Only the installed copy owning the boot service may rebind this
       // user's existing logon task after an installer or GUI service repair.
-      if (!platform::MigrateInstalledAutostart("CrossDesk", IsServiceAutostartEnabled())) {
+      if (!platform::MigrateInstalledAutostart("CaCrRemote", IsServiceAutostartEnabled())) {
         error = "Could not update the existing login entry";
         return false;
       }
@@ -99,7 +99,7 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
     CSimpleIniA legacy;
     legacy.SetUnicode(true);
     if (legacy.LoadFile(config.c_str()) < 0) {
-      error = "Could not read the previous CrossDesk settings";
+      error = "Could not read the previous CaCrRemote settings";
       return false;
     }
     // SimpleIni's generic boolean reader also accepts truncated or malformed
@@ -109,16 +109,16 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
   }
 
   const auto executable = platform::GetAutostartExecutablePath();
-  const auto service = platform::SiblingExecutablePath(L"crossdesk_service.exe");
+  const auto service = platform::SiblingExecutablePath(L"cacrremote_service.exe");
   std::error_code file_error;
   if (executable.empty() || !std::filesystem::is_regular_file(service, file_error) ||
-      !std::filesystem::is_regular_file(service.parent_path() / L"crossdesk_session_helper.exe", file_error)) {
+      !std::filesystem::is_regular_file(service.parent_path() / L"cacrremote_session_helper.exe", file_error)) {
     error = "The Windows service or session helper is missing. Repair the installation";
     return false;
   }
   // An old credential cache may need conversion by the GUI. Preserve the
   // user's login opt-in so that login itself can finish the unattended setup.
-  if (migrate && !platform::EnableAutostart("CrossDesk", executable)) {
+  if (migrate && !platform::EnableAutostart("CaCrRemote", executable)) {
     error = "Could not configure the user-session login task";
     return false;
   }
@@ -131,7 +131,7 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
   }
   DWORD start_type = SERVICE_DEMAND_START;
   const auto registration =
-      QueryCrossDeskServiceRegistration(service.wstring(), nullptr, &start_type);
+      QueryCaCrRemoteServiceRegistration(service.wstring(), nullptr, &start_type);
   if (registration == ServiceRegistrationState::query_failed) {
     error = "Could not query Windows service startup configuration";
     return false;
@@ -159,7 +159,7 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
           paths.GetConfigPath() / "trusted-devices", source.ExportSharedHostConfig(),
           source.IsIpDirectOnly(), initial_snapshot, error)) return false;
   if (!current && registration != ServiceRegistrationState::not_installed &&
-      !StopCrossDeskService(20000)) {
+      !StopCaCrRemoteService(20000)) {
     error = "Could not stop the old service to configure shared identity";
     return false;
   }
@@ -177,12 +177,12 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
     }
     return SharedHostIdentity::CommitInitialSnapshot(initial_snapshot, error);
   };
-  if (update_service && !InstallCrossDeskService(service.wstring(), SERVICE_AUTO_START)) {
+  if (update_service && !InstallCaCrRemoteService(service.wstring(), SERVICE_AUTO_START)) {
     error = "Could not register the Windows service for boot startup";
-  } else if (!StartAndWaitForCrossDeskService()) {
+  } else if (!StartAndWaitForCaCrRemoteService()) {
     error = "The Windows service did not start or respond";
   } else if (migrate ? finish_setup()
-                     : platform::EnableAutostart("CrossDesk", executable, finish_setup)) {
+                     : platform::EnableAutostart("CaCrRemote", executable, finish_setup)) {
     return true;
   } else if (error.empty()) {
     error = "Could not configure the user-session login task";
@@ -190,7 +190,7 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
 
   if (preference_attempted && !RestoreUnattendedPreference(previous, previous_version))
     LOG_ERROR("Could not restore the previous unattended startup preference");
-  if (update_service && !SetCrossDeskServiceStartType(start_type))
+  if (update_service && !SetCaCrRemoteServiceStartType(start_type))
     LOG_ERROR("Could not restore the previous Windows service start type");
   return false;
 }
@@ -210,4 +210,4 @@ bool MigrateServiceAutostart(bool running_gui, std::string& error) {
   return false;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

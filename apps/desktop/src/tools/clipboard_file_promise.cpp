@@ -1,6 +1,6 @@
 #include "clipboard_file_promise.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 ClipboardFilePromise::Files::~Files() {
   std::error_code ec;
@@ -70,4 +70,4 @@ bool ClipboardFilePromise::valid() const {
   return !cancelled_;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

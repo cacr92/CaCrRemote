@@ -10,7 +10,7 @@
 #include "rd_log.h"
 #include "screen_capturer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 void ApplyCaptureBorderPreference(
@@ -620,4 +620,4 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w_param,
 //   ::CloseWindow(hwnd_);
 //   ::DestroyWindow(hwnd_);
 // }
-}  // namespace crossdesk
+}  // namespace cacrremote

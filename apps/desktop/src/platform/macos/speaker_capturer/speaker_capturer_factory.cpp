@@ -2,10 +2,10 @@
 
 #include "speaker_capturer_macosx.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 SpeakerCapturer* SpeakerCapturerFactory::Create() {
   return new SpeakerCapturerMacosx();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

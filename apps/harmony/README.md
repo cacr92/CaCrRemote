@@ -1,4 +1,4 @@
-# CrossDesk HarmonyOS
+# CaCrRemote HarmonyOS
 
 [使用指南](../../docs/USER_GUIDE.md#harmonyos) · [构建与安装](#构建) · [PC 平台适配](desktop-port/README.md) · [移动端功能](MOBILE_PARITY.md)
 
@@ -63,7 +63,7 @@ python3 apps/harmony/scripts/build.py --mobile --hap-only
 
 `--release` 选择 release HAP；原生依赖默认使用 release。PC 的安装、设备选择、版本号、权限和签名选项见 `python3 apps/harmony/scripts/build_desktop.py --help`，也可直接传给默认的 `build.py`。移动端仅构建控制端核心时使用 `--mobile --native-only`。
 
-需要 DevEco Studio（SDK、Native SDK、Node、ohpm、hvigor、Java）、Xmake 3.1.1+ 和完整的 MiniRTC 子模块。PC 另需 Python 3.12+、Rust 1.95+ 和主机版 Slint compiler 1.19.1；移动端需 Python 3.10+。如果系统 Python 版本过旧，可使用 `/opt/homebrew/bin/python3`。
+需要 DevEco Studio（SDK、Native SDK、Node、ohpm、hvigor、Java）、Xmake 3.1.1+ 和仓库内完整的 MiniRTC 源码。PC 另需 Python 3.12+、Rust 1.95+ 和主机版 Slint compiler 1.19.1；移动端需 Python 3.10+。如果系统 Python 版本过旧，可使用 `/opt/homebrew/bin/python3`。
 
 | 环境变量 | 用途 / 默认值 |
 | --- | --- |
@@ -81,11 +81,11 @@ python3 apps/harmony/scripts/build.py --mobile --hap-only
 | PC | `apps/harmony/.native/slint-poc/desktop-project` |
 | 手机 / 平板 | `apps/harmony/.native/mobile-project` |
 
-HAP 均位于对应工程的 `entry/build/default/outputs/default/entry-default-unsigned.hap`。PC 的 `slint-poc` 缓存名保留以复用现有 Rust 构建缓存，源码中已没有验证程序。PC 与手机 / 平板共用 `AppScope/app.json5` 和应用名称资源，包名统一为 `com.chunkdash.crossdesk`，名称统一为 **CrossDesk**。旧 PC 验证包 `cn.crossdesk.slintdesktop` 与新包属于不同应用，已有数据不会自动迁移。
+HAP 均位于对应工程的 `entry/build/default/outputs/default/entry-default-unsigned.hap`。PC 的 `slint-poc` 缓存名保留以复用现有 Rust 构建缓存，源码中已没有验证程序。PC 与手机 / 平板共用 `AppScope/app.json5` 和应用名称资源，包名统一为 `com.cacr92.cacrremote`，名称统一为 **CaCrRemote**。旧 PC 验证包 `com.cacr92.cacrremote.slintdesktop` 与新包属于不同应用，已有数据不会自动迁移。
 
 使用 DevEco 打开生成工程进行调试和签名。请修改本目录源码后重新执行脚本；生成工程不是源码入口。移动端构建会重新生成源码与库目录；PC 首次从旧构建迁移时会清除旧桥接目标的产物。两端打包后均检查实际 HAP 的设备类型、权限、ArkTS、ARM64 库、SONAME 和依赖，拒绝混入已移除入口的库。
 
-签名材料与本机配置放在仓库外或已忽略的 `.native` 中；PC 使用显式 `--signing-config`，不会继承移动工程的签名。MiniRTC 是独立 Git 子模块，交付时需要保留其中的鸿蒙适配改动。
+签名材料与本机配置放在仓库外或已忽略的 `.native` 中；PC 使用显式 `--signing-config`，不会继承移动工程的签名。MiniRTC 源码位于 `deps/minirtc`，交付时需要保留其中的鸿蒙适配改动。
 
 ## 代码与验证
 

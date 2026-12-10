@@ -13,7 +13,7 @@
 #include <audioclientactivationparams.h>
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 #ifdef VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -137,4 +137,4 @@ void ProcessAudioLoopback::Stop() {
   }
   stop_.Close();
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -17,7 +17,7 @@
 
 #include "minirtc.h"
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 struct DisplayWindowFrame;
 
@@ -39,6 +39,6 @@ class DisplayWindowFrames {
   std::unordered_map<std::string, std::shared_ptr<DisplayWindowFrame>> windows_;
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

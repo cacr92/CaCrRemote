@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 
-namespace crossdesk::feedback {
+namespace cacrremote::feedback {
 
 enum class ExportError { none, no_logs, read_failed, write_failed };
 struct ExportResult {
@@ -35,6 +35,6 @@ ExportResult ExportDiagnostics(const DiagnosticLogDirectories& directories,
                                std::time_t now = std::time(nullptr));
 std::string DiagnosticFileName();
 
-}  // namespace crossdesk::feedback
+}  // namespace cacrremote::feedback
 
 #endif

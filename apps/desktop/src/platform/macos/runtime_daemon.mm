@@ -23,7 +23,7 @@
 
 extern char** environ;
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 namespace {
 
 constexpr int kControlSocket = 3;
@@ -331,4 +331,4 @@ int RunMacRuntimeDaemon(int argc, char* argv[]) {
   }
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

@@ -18,9 +18,9 @@
 #include "privacy_cursor_process.h"
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
-constexpr wchar_t kIsolationEvent[] = L"Local\\CrossDesk.PrivacyIsolatedOutput";
+constexpr wchar_t kIsolationEvent[] = L"Local\\CaCrRemote.PrivacyIsolatedOutput";
 
 bool SameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO& a, const DISPLAYCONFIG_PATH_TARGET_INFO& b) {
   return a.id == b.id && a.adapterId.LowPart == b.adapterId.LowPart &&
@@ -316,7 +316,7 @@ int RunWindowsPrivacyDisplayGuard(int argc, char** argv) {
   HANDLE ready = ParseHandle(argv[4]);
   if (!ready || WaitForMultipleObjects(2, watched, FALSE, 0) != WAIT_TIMEOUT)
     return ERROR_INVALID_HANDLE;
-  Handle owner{CreateMutexW(nullptr, TRUE, L"Local\\CrossDesk.PrivacyDisplayOff")};
+  Handle owner{CreateMutexW(nullptr, TRUE, L"Local\\CaCrRemote.PrivacyDisplayOff")};
   if (!owner.value || GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
   Layout original;
   if (!original.Read()) return ERROR_BAD_CONFIGURATION;
@@ -441,4 +441,4 @@ void WindowsPrivacyDisplayOff::Stop() {
   CloseHandle(stop_); stop_ = nullptr;
   CloseHandle(ready_); ready_ = nullptr;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

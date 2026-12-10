@@ -180,7 +180,7 @@ int Button(Display*, unsigned, Bool down, unsigned long) {
 #include "../src/platform/linux/screen_capturer/screen_capturer_x11.cpp"
 #include "../src/platform/linux/input/mouse/mouse_controller.cpp"
 
-namespace crossdesk {
+namespace cacrremote {
 bool IsWaylandSession() { return false; }
 bool PlatformMouseController::InitWaylandPortal() { return false; }
 void PlatformMouseController::CleanupWaylandPortal() {}
@@ -188,11 +188,11 @@ int PlatformMouseController::SendWaylandMouseCommand(const Mouse&, int, bool) {
   std::abort();
 }
 void PlatformMouseController::OnWaylandDisplayInfoListUpdated() { std::abort(); }
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 namespace {
 using namespace mock;
-using namespace crossdesk;
+using namespace cacrremote;
 
 void Start(ScreenCapturerX11& capturer) {
   Expect(capturer.Init(60, [](unsigned char* data, int size, int width, int height,

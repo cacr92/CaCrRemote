@@ -32,8 +32,8 @@ bool Expect(bool condition, const char* message) {
 #include "../src/platform/macos/input/keyboard/keyboard_capturer.cpp"
 
 int main() {
-  crossdesk::PlatformKeyboardCapturer capturer;
-  crossdesk::KeyboardCapturer& capture = capturer;
+  cacrremote::PlatformKeyboardCapturer capturer;
+  cacrremote::KeyboardCapturer& capture = capturer;
   bool ok = Expect(!capture.IsHookActive(), "An uninstalled tap is inactive");
   if (!Expect(capture.Hook(nullptr, nullptr) == 0, "Failed to install test tap"))
     return 1;

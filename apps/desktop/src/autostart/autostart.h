@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 bool EnableAutostart(const std::string& appName);
 
@@ -17,5 +17,5 @@ bool DisableAutostart(const std::string& appName);
 
 bool IsAutostartEnabled(const std::string& appName);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

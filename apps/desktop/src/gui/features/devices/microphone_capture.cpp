@@ -9,7 +9,7 @@
 #include "platform/linux/speaker_capturer/speaker_capturer_linux.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 constexpr int kMaxQueuedBytes = 48000 * sizeof(int16_t) / 4;
 }  // namespace
@@ -136,4 +136,4 @@ void MicrophoneCapture::Stop() {
   filled_bytes_ = 0;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

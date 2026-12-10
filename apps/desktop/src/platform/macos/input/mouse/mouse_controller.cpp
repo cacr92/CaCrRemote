@@ -13,7 +13,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr auto kDoubleClickInterval = std::chrono::milliseconds(500);
@@ -112,7 +112,7 @@ unsigned PlatformMouseController::ReleasePressedButtons(unsigned mask) {
     const auto event = CGEventCreateMouseEvent(nullptr, types[i], point, buttons[i]);
     if (!event) continue;
     SetPointerModifierFlags(event, 0);
-    CGEventSetIntegerValueField(event, kCGEventSourceUserData, kCrossDeskInjectedEvent);
+    CGEventSetIntegerValueField(event, kCGEventSourceUserData, kCaCrRemoteInjectedEvent);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
     pressed_buttons_ &= ~bit;
@@ -247,7 +247,7 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
       const auto source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
       if (!source) return -1;
       // Inherit the marker so scroll smoothers can retag copies of this event.
-      CGEventSourceSetUserData(source, kCrossDeskInjectedEvent);
+      CGEventSourceSetUserData(source, kCaCrRemoteInjectedEvent);
       const bool vertical = mouse.flag == MouseFlag::wheel_vertical;
       mouse_event = CGEventCreateScrollWheelEvent(source, kCGScrollEventUnitLine, 2,
                                                   vertical ? mouse.s : 0, vertical ? 0 : mouse.s);
@@ -284,7 +284,7 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
     }
     if (CGEventGetType(mouse_event) != kCGEventScrollWheel) {
       CGEventSetIntegerValueField(mouse_event, kCGEventSourceUserData,
-                                  kCrossDeskInjectedEvent);
+                                  kCaCrRemoteInjectedEvent);
     }
     CGEventPost(kCGHIDEventTap, mouse_event);
     CFRelease(mouse_event);
@@ -302,4 +302,4 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
 
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -28,8 +28,8 @@ def component_sources(lock, mini_revision):
         if source["kind"] == "repository" and source["url"] == MINIRTC_URL:
             entry.update(version=mini_revision, sourceURL=mini_url)
         recipe = component.get("recipe_path", "")
-        if recipe.startswith("deps/submodules/minirtc/"):
-            directory = Path(recipe).relative_to("deps/submodules/minirtc").parent
+        if recipe.startswith("deps/minirtc/"):
+            directory = Path(recipe).relative_to("deps/minirtc").parent
             entry["buildSourceURL"] = f"{mini_url}/{directory.as_posix()}"
         if entry:
             sources[component["id"]] = entry
@@ -48,8 +48,8 @@ def source_metadata(require_release=False, tag=None):
         versions = sorted(t for t in tags if t.startswith(("v", "ios-v")))
         tag = versions[0] if versions else None
     if require_release and (dirty or not tag or not tag.startswith(("v", "ios-v"))):
-        raise ValueError("Release source must be a clean checkout of a version tag, with matching submodules")
-    mini_revision = git("rev-parse", "HEAD", root=REPO / "deps/submodules/minirtc")
+        raise ValueError("Release source must be a clean checkout of a version tag, with all vendored dependencies")
+    mini_revision = git("rev-parse", "HEAD", root=REPO / "deps/minirtc")
     lock_path = REPO / "apps/ios/licenses/sources.json"
     lock = json.loads(lock_path.read_text())
     ref = quote(tag if tag and not dirty else revision, safe="")
@@ -72,9 +72,9 @@ def source_metadata(require_release=False, tag=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--tag", default=os.environ.get("CROSSDESK_SOURCE_TAG") or None)
+    parser.add_argument("--tag", default=os.environ.get("CACRREMOTE_SOURCE_TAG") or None)
     parser.add_argument("--require-release", action="store_true",
-                        default=os.environ.get("CROSSDESK_RELEASE_BUILD") == "YES")
+                        default=os.environ.get("CACRREMOTE_RELEASE_BUILD") == "YES")
     args = parser.parse_args()
     metadata = source_metadata(args.require_release, args.tag)
     data = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode()

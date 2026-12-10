@@ -32,7 +32,7 @@ index 6854c6d..905a364 100644
 +        *const u8, usize, usize, usize, f32, f32, f32, f32, i32);
 +    std::thread_local! { static CALLBACK: Cell<Option<HarmonyOsCallback>> = const { Cell::new(None) }; }
 +    #[unsafe(no_mangle)]
-+    pub extern "C" fn crossdesk_slint_set_os_callback(callback: HarmonyOsCallback) {
++    pub extern "C" fn cacrremote_slint_set_os_callback(callback: HarmonyOsCallback) {
 +        CALLBACK.set(Some(callback));
 +    }
 +    impl WindowAdapterInternal for CppWindowAdapter {
@@ -71,7 +71,7 @@ index 6854c6d..905a364 100644
 +    // Slint's normal key handling (selection, clipboard, validation and undo)
 +    // without mutating the window's physical modifier state.
 +    #[unsafe(no_mangle)]
-+    pub unsafe extern "C" fn crossdesk_slint_edit(adapter: *const c_void,
++    pub unsafe extern "C" fn cacrremote_slint_edit(adapter: *const c_void,
 +        text: *const u8, length: usize, modifiers: i32) {
 +        use i_slint_core::input::{InternalKeyEvent, KeyEvent, KeyEventType};
 +        let Ok(text) = core::str::from_utf8(unsafe { core::slice::from_raw_parts(text, length) }) else { return };
@@ -89,7 +89,7 @@ index 6854c6d..905a364 100644
 +        }
 +    }
 +    #[unsafe(no_mangle)]
-+    pub unsafe extern "C" fn crossdesk_slint_selection(adapter: *const c_void, anchor: i32, cursor: i32) {
++    pub unsafe extern "C" fn cacrremote_slint_selection(adapter: *const c_void, anchor: i32, cursor: i32) {
 +        let window = WindowInner::from_pub(&unsafe { &*(adapter as *const CppWindowAdapter) }.window);
 +        let Some(item) = window.focus_item.borrow().upgrade() else { return };
 +        let Some(input) = item.downcast::<i_slint_core::items::TextInput>() else { return };
@@ -109,7 +109,7 @@ index 6854c6d..905a364 100644
 +    }
 +    // Called only on the Slint thread while the owning C++ window is alive.
 +    #[unsafe(no_mangle)]
-+    pub unsafe extern "C" fn crossdesk_slint_composition(adapter: *const c_void,
++    pub unsafe extern "C" fn cacrremote_slint_composition(adapter: *const c_void,
 +        commit: bool, text: *const u8, length: usize) {
 +        use i_slint_core::input::{InternalKeyEvent, KeyEvent, KeyEventType};
 +        let Ok(text) = core::str::from_utf8(unsafe { core::slice::from_raw_parts(text, length) }) else { return };

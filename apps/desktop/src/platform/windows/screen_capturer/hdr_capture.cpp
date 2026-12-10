@@ -11,7 +11,7 @@
 #include "../windows_thread_dpi.h"
 #include "hdr_tone_map_math.h"
 
-namespace crossdesk {
+namespace cacrremote {
 using Microsoft::WRL::ComPtr;
 
 namespace {
@@ -302,4 +302,4 @@ HRESULT HdrToneMapper::Remap(ID3D11DeviceContext* context, float white_scale) {
   return S_OK;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

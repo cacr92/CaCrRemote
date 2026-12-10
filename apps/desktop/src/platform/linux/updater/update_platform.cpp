@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace crossdesk::updater {
+namespace cacrremote::updater {
 namespace {
 std::vector<std::string> HeadlessArguments(const std::vector<std::string>& arguments) {
   std::vector<std::string> result;
@@ -33,7 +33,7 @@ std::vector<std::string> HeadlessArguments(const std::vector<std::string>& argum
 
 fs::path ExecutablePath() { return fs::read_symlink("/proc/self/exe"); }
 bool SupportedInstallation(const fs::path& application) {
-  return application == fs::path("/usr/lib/crossdesk/crossdesk-bin") &&
+  return application == fs::path("/usr/lib/cacrremote/cacrremote-bin") &&
          !PlatformKey(application).empty() && fs::is_regular_file(HelperPath(application)) &&
          access("/usr/bin/pkexec", X_OK) == 0 && access("/usr/bin/apt-get", X_OK) == 0;
 }
@@ -56,13 +56,13 @@ void WaitForApplicationExit(const fs::path& application) {
         std::ifstream comm(entry.path() / "comm");
         std::string process_name;
         std::getline(comm, process_name);
-        if (process_name == "crossdesk-bin") running = true;
+        if (process_name == "cacrremote-bin") running = true;
       }
     }
     if (!running) return;
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } while (std::chrono::steady_clock::now() < deadline);
-  throw std::runtime_error("CrossDesk is still running; stop other sessions or its supervisor and retry");
+  throw std::runtime_error("CaCrRemote is still running; stop other sessions or its supervisor and retry");
 }
 void InstallPackage(const fs::path& package, const fs::path&) {
   // No shell and no automatic dependency removal. apt owns dpkg locking and
@@ -83,6 +83,6 @@ std::vector<std::string> RestartArguments() {
   return HeadlessArguments(arguments);
 }
 void Restart(const fs::path&, const std::vector<std::string>& arguments) {
-  Launch("/usr/bin/crossdesk", HeadlessArguments(arguments));
+  Launch("/usr/bin/cacrremote", HeadlessArguments(arguments));
 }
-}  // namespace crossdesk::updater
+}  // namespace cacrremote::updater

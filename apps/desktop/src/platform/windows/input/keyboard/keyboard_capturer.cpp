@@ -10,7 +10,7 @@
 #include "windows_keyboard_input.h"
 #include "windows_text_input.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr UINT kHookRenewIntervalMs = 500;
@@ -602,4 +602,4 @@ int PlatformKeyboardCapturer::SendTextCommand(const std::string& text) {
   }
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

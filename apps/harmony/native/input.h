@@ -10,7 +10,7 @@
 #include <remote_action.h>
 #include <keyboard_state.h>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 class Input {
  public:
   bool Configure(int width, int height, int display);

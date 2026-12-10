@@ -12,7 +12,7 @@
 #include <string>
 #include <tuple>
 
-namespace crossdesk {
+namespace cacrremote {
 enum class ProxyMode { Off, System, Manual, SignalingOnly };
 
 struct ProxySettings {
@@ -38,5 +38,5 @@ std::string ExportProxyCredential(const ProxySettings& proxy, const std::filesys
 bool ImportProxyCredential(const ProxySettings& proxy, const std::filesystem::path& directory,
                            const std::string& encrypted);
 #endif
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

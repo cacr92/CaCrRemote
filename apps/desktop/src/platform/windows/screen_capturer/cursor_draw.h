@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 inline bool CursorImageChanged(const CURSORINFO& previous, const CURSORINFO& current) {
   return previous.flags != current.flags || previous.hCursor != current.hCursor ||
@@ -59,6 +59,6 @@ inline bool DrawCursorInCapture(HDC dc, const CURSORINFO& cursor, int left,
                     DI_NORMAL) != FALSE;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

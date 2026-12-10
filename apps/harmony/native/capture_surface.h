@@ -14,7 +14,7 @@
 #include <thread>
 #include <native_image/native_image.h>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 // Owns the capture texture and its EGL context on one worker. Some graphics
 // drivers expose GPU-backed capture buffers that cannot be read via mmap.
 class CaptureSurface {

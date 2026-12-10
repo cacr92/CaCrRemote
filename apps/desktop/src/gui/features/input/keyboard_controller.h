@@ -1,5 +1,5 @@
-#ifndef CROSSDESK_GUI_KEYBOARD_CONTROLLER_H_
-#define CROSSDESK_GUI_KEYBOARD_CONTROLLER_H_
+#ifndef CACRREMOTE_GUI_KEYBOARD_CONTROLLER_H_
+#define CACRREMOTE_GUI_KEYBOARD_CONTROLLER_H_
 
 #include <cstdint>
 #include <mutex>
@@ -17,7 +17,7 @@
 #include "platform/linux/input/wayland_keyboard_state.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 
 class GuiRuntime;
 
@@ -99,6 +99,6 @@ private:
   uint32_t last_release_retry_tick_ = 0;
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
-#endif // CROSSDESK_GUI_KEYBOARD_CONTROLLER_H_
+#endif // CACRREMOTE_GUI_KEYBOARD_CONTROLLER_H_

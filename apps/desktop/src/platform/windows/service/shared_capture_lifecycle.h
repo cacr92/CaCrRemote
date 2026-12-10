@@ -15,7 +15,7 @@
 #include <thread>
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Serializes complete control operations, including joining the old producer.
 // The producer never takes control_mutex_: resources are immutable from its
@@ -117,5 +117,5 @@ class SharedCaptureLifecycle {
   std::function<void()> cleanup_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif  // _SHARED_CAPTURE_LIFECYCLE_H_

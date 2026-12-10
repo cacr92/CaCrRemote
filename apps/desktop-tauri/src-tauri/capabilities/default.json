@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core commands used by the CrossDesk window.",
+  "description": "Core commands used by the CaCrRemote window.",
   "windows": ["main"],
   "permissions": ["core:default", "dialog:default"]
 }

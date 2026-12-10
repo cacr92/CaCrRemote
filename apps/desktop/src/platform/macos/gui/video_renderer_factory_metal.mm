@@ -4,10 +4,10 @@
 
 #include "platform/macos/gui/metal_video_renderer.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::unique_ptr<VideoRenderer> CreateVideoRenderer() {
   return std::make_unique<MacMetalVideoRenderer>();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

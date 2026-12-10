@@ -19,7 +19,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace crossdesk::unlock {
+namespace cacrremote::unlock {
 inline constexpr char kWindowsType[] = "device_trust_windows_unlock";
 inline constexpr char kLinuxType[] = "device_trust_linux_unlock";
 using Clock = std::chrono::steady_clock;
@@ -50,6 +50,6 @@ struct Viewer {
   Clock::time_point deadline{};
   std::string notice;
 };
-}  // namespace crossdesk::unlock
+}  // namespace cacrremote::unlock
 
 #endif

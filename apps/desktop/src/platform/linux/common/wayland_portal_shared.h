@@ -14,7 +14,7 @@
 struct DBusConnection;
 struct DBusMessageIter;
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct WaylandPortalStream {
   uint32_t id = 0;
@@ -31,7 +31,7 @@ struct SharedWaylandPortalSessionInfo {
   bool touch_granted = false;
 };
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 WaylandPortalStream ReadWaylandPortalStream(DBusConnection* connection,
                                             const std::string& session,
                                             DBusMessageIter* streams);
@@ -63,6 +63,6 @@ void CloseWaylandPortalSessionAndConnection(DBusConnection* connection,
                                             const std::string& session_handle,
                                             const char* close_action);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

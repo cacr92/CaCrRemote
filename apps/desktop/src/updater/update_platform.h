@@ -11,7 +11,7 @@
 #include <memory>
 #include <vector>
 
-namespace crossdesk::updater {
+namespace cacrremote::updater {
 fs::path ExecutablePath();
 fs::path HelperPath(const fs::path& application);
 bool SupportedInstallation(const fs::path& application);
@@ -42,6 +42,6 @@ class MaintenanceLock {
 #endif
 };
 bool MaintenanceActive(const fs::path& application);
-}  // namespace crossdesk::updater
+}  // namespace cacrremote::updater
 
 #endif

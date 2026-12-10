@@ -18,7 +18,7 @@
 #include <thread>
 #include <vector>
 
-namespace crossdesk::harmony {
+namespace cacrremote::harmony {
 class Renderer {
  public:
   using Presented = std::function<void(const uint8_t*, int, int, uint64_t, uint64_t, uint64_t, uint64_t)>;

@@ -51,7 +51,7 @@ rule("slint")
         -- standard widgets light as well, regardless of the system theme.
         local argv = {sourcefile, "-f", "cpp", "-o", path.absolute(outputs.header),
             "--depfile", depfile, "--style", "fluent-light",
-            "--embed-resources=embed-files", "--cpp-namespace", "crossdesk::ui"}
+            "--embed-resources=embed-files", "--cpp-namespace", "cacrremote::ui"}
         local missing_output = not os.isfile(outputs.header)
         for _, cppfile in ipairs(outputs.sources) do
             table.insert(argv, "--cpp-file")

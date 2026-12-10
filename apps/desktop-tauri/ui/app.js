@@ -1,8 +1,8 @@
-// CrossDesk desktop window: settings and identity over Tauri commands.
+// CaCrRemote desktop window: settings and identity over Tauri commands.
 (function () {
   "use strict";
 
-  const i18n = window.CrossDeskI18n;
+  const i18n = window.CaCrRemoteI18n;
   const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
   const listen = window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen;
   const $ = (selector) => document.querySelector(selector);
@@ -1548,7 +1548,7 @@
     $("#version").textContent = "v" + info.version;
     $("#about-version").textContent = info.version;
     $("#about-revision").textContent =
-      info.crossdeskRevision + " (" + info.crossdeskState + ")";
+      info.cacrremoteRevision + " (" + info.cacrremoteState + ")";
     $("#about-minirtc").textContent = info.minirtcRevision + " (" + info.minirtcState + ")";
   }
 

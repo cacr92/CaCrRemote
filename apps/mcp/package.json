@@ -1,9 +1,9 @@
 {
-  "name": "@chunkdash/crossdesk-mcp",
+  "name": "@cacr92/cacrremote-mcp",
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Local CrossDesk MCP tools and remote desktop panels",
+  "description": "Local CaCrRemote MCP tools and remote desktop panels",
   "license": "GPL-3.0-only",
   "author": "DI JUNKUN",
   "repository": {
@@ -30,7 +30,7 @@
     }
   },
   "bin": {
-    "crossdesk-mcp": "dist/main.js"
+    "cacrremote-mcp": "dist/main.js"
   },
   "scripts": {
     "build": "tsc && tsc -p tsconfig.ui.json && node scripts/build-ui.mjs && node scripts/build-harness.mjs",

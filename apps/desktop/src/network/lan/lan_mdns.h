@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk::lan {
+namespace cacrremote::lan {
 using LocalNameResult =
     std::function<void(std::vector<asio::ip::address>, bool complete)>;
 #if defined(_WIN32) || \
@@ -31,6 +31,6 @@ inline std::function<void()> QueryLocalName(asio::io_context&,
   return {};
 }
 #endif
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan
 
 #endif

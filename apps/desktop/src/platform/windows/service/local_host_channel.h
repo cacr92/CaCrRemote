@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Authenticated, local-only link between the persistent SYSTEM host and the
 // console user's GUI. Losing this link never tears down a remote RTC session.
@@ -49,6 +49,6 @@ class LocalHostChannel {
   size_t outgoing_bytes_ = 0, incoming_bytes_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

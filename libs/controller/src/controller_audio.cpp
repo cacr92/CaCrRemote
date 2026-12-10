@@ -3,7 +3,7 @@
 #include <stream_names.h>
 #include <string_view>
 
-namespace crossdesk {
+namespace cacrremote {
 void ControllerSession::Audio(const char *data, size_t size, const char *, size_t,
                               const char *stream, size_t stream_size, void *opaque) {
   // MiniRTC's receive decoder produces 48 kHz, mono, signed 16-bit PCM.
@@ -46,4 +46,4 @@ std::optional<AudioFrame> ControllerSession::TakeAudio() {
   audio_bytes_ -= frame.pcm.size();
   return frame;
 }
-} // namespace crossdesk
+} // namespace cacrremote

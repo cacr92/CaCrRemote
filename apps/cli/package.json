@@ -1,8 +1,8 @@
 {
-  "name": "@chunkdash/crossdesk-cli",
+  "name": "@cacr92/cacrremote-cli",
   "version": "0.2.0",
   "private": true,
-  "description": "CrossDesk remote desktop controller for the terminal",
+  "description": "CaCrRemote remote desktop controller for the terminal",
   "license": "GPL-3.0-only",
   "author": "DI JUNKUN",
   "repository": {

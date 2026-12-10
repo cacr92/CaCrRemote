@@ -63,16 +63,16 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Arch = $Arch.ToLowerInvariant()
 $releaseDir = (Resolve-Path -LiteralPath (Join-Path $BuildRoot "windows\$Arch\release")).Path
 
-$application = Get-Item -LiteralPath (Join-Path $releaseDir "CrossDesk.exe")
-if (($application.VersionInfo.FileDescription -eq "CrossDesk Portable") -ne $Portable.IsPresent) {
-  throw "The CrossDesk build in $releaseDir does not match the requested package type."
+$application = Get-Item -LiteralPath (Join-Path $releaseDir "CaCrRemote.exe")
+if (($application.VersionInfo.FileDescription -eq "CaCrRemote Portable") -ne $Portable.IsPresent) {
+  throw "The CaCrRemote build in $releaseDir does not match the requested package type."
 }
 
 # Check the application and runtime DLLs, not the NSIS bootstrap or the
 # virtual display driver bundle (which deliberately contains both architectures).
-$requiredFiles = @("CrossDesk.exe", "crossdesk_service.exe", "crossdesk_session_helper.exe",
-    "crossdesk_privacy_cursor_helper.exe", "crossdesk_privacy_window.dll", "slint_cpp.dll", "wgc_plugin.dll")
-if (!$Portable) { $requiredFiles += @("crossdesk_updater.exe", "crossdesk_unlock.dll") }
+$requiredFiles = @("CaCrRemote.exe", "cacrremote_service.exe", "cacrremote_session_helper.exe",
+    "cacrremote_privacy_cursor_helper.exe", "cacrremote_privacy_window.dll", "slint_cpp.dll", "wgc_plugin.dll")
+if (!$Portable) { $requiredFiles += @("cacrremote_updater.exe", "cacrremote_unlock.dll") }
 $payload = @(foreach ($name in $requiredFiles) { Join-Path $releaseDir $name })
 $payload += @(Get-ChildItem -LiteralPath $releaseDir -File -Filter "*.dll" |
     Where-Object { $_.Name -notin $requiredFiles } | ForEach-Object FullName)
@@ -103,7 +103,7 @@ if (!(Test-Path -LiteralPath $vbCable -PathType Leaf)) { throw "Missing VB-CABLE
 if ($Portable) {
   $payload += $driverDir
   $payload += $vbCable
-  $archive = Join-Path $scriptDir "crossdesk-win-$Arch-portable-$normalizedVersion.zip"
+  $archive = Join-Path $scriptDir "cacrremote-win-$Arch-portable-$normalizedVersion.zip"
   $temporary = Join-Path $scriptDir ("portable-" + [guid]::NewGuid() + ".zip")
   try {
     Compress-Archive -LiteralPath $payload -DestinationPath $temporary

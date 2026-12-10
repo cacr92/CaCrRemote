@@ -6,13 +6,13 @@
 #include <memory>
 #include <mutex>
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 #include <dbus/dbus.h>
 #endif
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 namespace {
 
@@ -36,7 +36,7 @@ int& SharedSessionRefs() {
   return refs;
 }
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 constexpr const char* kPortalBusName = "org.freedesktop.portal.Desktop";
 constexpr const char* kPortalSessionInterface =
     "org.freedesktop.portal.Session";
@@ -143,7 +143,7 @@ double MutterAbsoluteScale(DBusConnection* connection,
 #endif
 }  // namespace
 
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
 WaylandPortalStream ReadWaylandPortalStream(DBusConnection* connection,
                                             const std::string& session,
                                             DBusMessageIter* streams) {
@@ -256,7 +256,7 @@ bool WaylandPortalClosedWatch::Poll(int timeout_ms) {
 
 std::optional<uint32_t> AvailableWaylandDeviceTypes(DBusConnection* connection) {
   std::optional<uint32_t> devices;
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   auto* request = dbus_message_new_method_call(kPortalBusName, "/org/freedesktop/portal/desktop",
       "org.freedesktop.DBus.Properties", "Get");
   if (!request) return devices;
@@ -371,7 +371,7 @@ bool ReleaseSharedWaylandPortalSession(DBusConnection** connection_out,
 void CloseWaylandPortalSessionAndConnection(DBusConnection* connection,
                                             const std::string& session_handle,
                                             const char* close_action) {
-#if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+#if defined(CACRREMOTE_HAS_WAYLAND_CAPTURER) && CACRREMOTE_HAS_WAYLAND_CAPTURER
   if (!connection) {
     return;
   }
@@ -409,4 +409,4 @@ void CloseWaylandPortalSessionAndConnection(DBusConnection* connection,
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

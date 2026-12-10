@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-namespace crossdesk::android_controller {
+namespace cacrremote::android_controller {
 struct VideoPicture {
   uint32_t width, height;
   uint64_t captured_us, received_us, generation;
@@ -75,6 +75,6 @@ struct VideoPicture {
     return result;
   }
 };
-}  // namespace crossdesk::android_controller
+}  // namespace cacrremote::android_controller
 
 #endif

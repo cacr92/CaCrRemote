@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace crossdesk::credential_cache {
+namespace cacrremote::credential_cache {
 inline constexpr uint32_t kMagic = 0x33444358;
 inline constexpr uint32_t kVersion = 3;
 
@@ -66,6 +66,6 @@ inline bool Valid(const CacheV3& cache) {
   return cache.magic == kMagic && cache.version == kVersion &&
       cache.checksum == Checksum(&cache, offsetof(CacheV3, checksum));
 }
-}  // namespace crossdesk::credential_cache
+}  // namespace cacrremote::credential_cache
 
 #endif

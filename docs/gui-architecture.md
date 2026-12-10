@@ -40,7 +40,7 @@ apps/desktop/src/gui/
 │   ├── input/                       # 键盘状态、命令和超时处理
 │   └── settings/                    # 配置缓存和最近连接别名
 ├── ui/                              # Slint 声明式界面
-│   ├── crossdesk_ui.slint           # 界面组件导出入口
+│   ├── cacrremote_ui.slint           # 界面组件导出入口
 │   ├── common.slint                 # 共享控件、字体尺寸、颜色和图标字形
 │   ├── main_window.slint            # 主窗口、面板、设置及对话框
 │   ├── stream_window.slint          # 单连接串流窗口和控制栏
@@ -80,7 +80,7 @@ Render
 
 底层功能模块不应反向依赖具体面板、工具栏或窗口。
 
-桌面端与 iOS Bridge 统一依赖静态库 `crossdesk_wire`。线上契约头位于 `libs/wire/include/`，包含控制消息、鼠标指针类型、显示流 ID、数据流名称和文件传输线格式。操作系统输入注入、剪贴板、文件读写以及界面状态仍由各自应用实现，`libs/wire/` 不得依赖桌面端或操作系统专用头文件。
+桌面端与 iOS Bridge 统一依赖静态库 `cacrremote_wire`。线上契约头位于 `libs/wire/include/`，包含控制消息、鼠标指针类型、显示流 ID、数据流名称和文件传输线格式。操作系统输入注入、剪贴板、文件读写以及界面状态仍由各自应用实现，`libs/wire/` 不得依赖桌面端或操作系统专用头文件。
 
 ## 核心类型
 

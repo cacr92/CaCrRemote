@@ -11,7 +11,7 @@
 #include <functional>
 #include <file_transfer_core.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Desktop destination policy; protocol, assembly, ACKs and cleanup live in the
 // same engine used by the mobile adapter.
@@ -50,6 +50,6 @@ class FileReceiver {
   file_transfer::Session session_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

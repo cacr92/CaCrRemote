@@ -14,7 +14,7 @@
 
 #include "lan_identity.h"
 
-namespace crossdesk::lan {
+namespace cacrremote::lan {
 // One network thread; callbacks enqueue bounded value events for the UI-owned
 // session manager. No network callback calls MiniRTC or destroys a Peer.
 class Transport {
@@ -63,6 +63,6 @@ class Transport {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
-}  // namespace crossdesk::lan
+}  // namespace cacrremote::lan
 
 #endif

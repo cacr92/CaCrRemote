@@ -16,7 +16,7 @@ import zipfile
 IOS = Path(__file__).resolve().parents[1]
 REPO = IOS.parents[1]
 LOCK = IOS / "licenses/sources.json"
-OUTPUT = IOS / "CrossDeskMobile/Resources/ThirdPartyLicenses.json"
+OUTPUT = IOS / "CaCrRemoteMobile/Resources/ThirdPartyLicenses.json"
 COMMENT = re.compile(rb"/\*.*?\*/|(?://[^\n]*(?:\n|$))+", re.S)
 RIGHTS = re.compile(rb"copyright|SPDX-License|permission is hereby|author disclaims|public domain", re.I)
 
@@ -51,7 +51,7 @@ def archive_path(component, cache):
             if digest(data) == source["sha256"]:
                 target.write_bytes(data)
                 return target
-    request = urllib.request.Request(source["url"], headers={"User-Agent": "CrossDesk-license-collector"})
+    request = urllib.request.Request(source["url"], headers={"User-Agent": "CaCrRemote-license-collector"})
     with urllib.request.urlopen(request, timeout=90) as response:
         data = checked(response.read(), source["sha256"], component["id"])
     target.write_bytes(data)
@@ -123,11 +123,11 @@ def generate(lock, cache):
         entry = {key: component[key] for key in ("id", "name", "version", "license")} | {
             "sourceURL": source_url, "documents": documents}
         recipe = component.get("recipe_path", "")
-        if recipe.startswith("deps/submodules/minirtc/"):
+        if recipe.startswith("deps/minirtc/"):
             mini = next(c for c in lock["components"] if c["id"] == "minirtc")
             entry["buildSourceURL"] = (mini["source"]["url"] + "/tree/" +
                 mini["source"]["revision"] + "/" +
-                str(Path(recipe).relative_to("deps/submodules/minirtc").parent))
+                str(Path(recipe).relative_to("deps/minirtc").parent))
         components.append(entry)
         print(f"Collected {component['name']} {component['version']}")
     return json_bytes({"schemaVersion": 1, "components": components})
@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generate", action="store_true", required=True,
                         help="download pinned sources and regenerate the bundled JSON")
-    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/crossdesk/licenses")
+    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/cacrremote/licenses")
     args = parser.parse_args()
     lock = json.loads(LOCK.read_text())
     data = generate(lock, args.cache)

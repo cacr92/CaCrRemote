@@ -25,3 +25,7 @@ rust/difftest/.build/
 # Tauri app build artifacts
 apps/desktop-tauri/src-tauri/target/
 apps/desktop-tauri/src-tauri/gen/
+
+# Python bytecode
+__pycache__/
+*.pyc

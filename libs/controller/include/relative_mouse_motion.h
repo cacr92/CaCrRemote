@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class RelativeMouseMotion {
  public:
@@ -35,6 +35,6 @@ class RelativeMouseMotion {
   float remainder_y_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

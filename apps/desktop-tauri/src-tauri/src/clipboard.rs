@@ -4,20 +4,20 @@
 //! remote-control window unit), so [`HostClipboard`] exposes the controller
 //! side of the runtime: one event token and one text-channel set per connected
 //! controller. The platform clipboard is polled; the macOS pasteboard backend
-//! lives in `crossdesk-platform`.
+//! lives in `cacrremote-platform`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "macos")]
-use crossdesk_core::clipboard_controller::FileOfferError;
-use crossdesk_core::clipboard_controller::{
+use cacrremote_core::clipboard_controller::FileOfferError;
+use cacrremote_core::clipboard_controller::{
     ClipboardBackend, ClipboardHost, EventToken, SessionView,
 };
 #[cfg(target_os = "macos")]
-use crossdesk_core::clipboard_file_transfer::ClipboardFilePromise;
-use crossdesk_core::clipboard_text_channels::ClipboardTextChannels;
-use crossdesk_minirtc::Peer;
+use cacrremote_core::clipboard_file_transfer::ClipboardFilePromise;
+use cacrremote_core::clipboard_text_channels::ClipboardTextChannels;
+use cacrremote_minirtc::Peer;
 
 struct ControllerEntry {
     remote: String,
@@ -187,20 +187,20 @@ pub struct PlatformClipboard;
 
 /// Adapts the shared file promise to the platform offer traits.
 #[cfg(target_os = "macos")]
-struct PromiseBatch(Arc<crossdesk_core::clipboard_file_transfer::PromiseFiles>);
+struct PromiseBatch(Arc<cacrremote_core::clipboard_file_transfer::PromiseFiles>);
 
 #[cfg(target_os = "macos")]
-impl crossdesk_platform::macos_file_offer::FileBatch for PromiseBatch {
+impl cacrremote_platform::macos_file_offer::FileBatch for PromiseBatch {
     fn paths(&self) -> Vec<String> {
         self.0.paths()
     }
 }
 
 #[cfg(target_os = "macos")]
-struct PromiseOffer(Arc<crossdesk_core::clipboard_file_transfer::ClipboardFilePromise>);
+struct PromiseOffer(Arc<cacrremote_core::clipboard_file_transfer::ClipboardFilePromise>);
 
 #[cfg(target_os = "macos")]
-impl crossdesk_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
+impl cacrremote_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
     fn fingerprint(&self) -> u64 {
         Arc::as_ptr(&self.0) as u64
     }
@@ -209,10 +209,10 @@ impl crossdesk_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
         self.0.valid()
     }
 
-    fn wait_files(&self) -> Option<Box<dyn crossdesk_platform::macos_file_offer::FileBatch>> {
+    fn wait_files(&self) -> Option<Box<dyn cacrremote_platform::macos_file_offer::FileBatch>> {
         self.0.wait().map(|files| {
             Box::new(PromiseBatch(files))
-                as Box<dyn crossdesk_platform::macos_file_offer::FileBatch>
+                as Box<dyn cacrremote_platform::macos_file_offer::FileBatch>
         })
     }
 
@@ -224,7 +224,7 @@ impl crossdesk_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
 #[cfg(target_os = "macos")]
 impl ClipboardBackend for PlatformClipboard {
     fn change_count(&self) -> u64 {
-        crossdesk_platform::macos_clipboard::change_count()
+        cacrremote_platform::macos_clipboard::change_count()
     }
 
     fn files_supported(&self) -> bool {
@@ -232,26 +232,26 @@ impl ClipboardBackend for PlatformClipboard {
     }
 
     fn get_files(&self) -> Option<Vec<String>> {
-        crossdesk_platform::macos_clipboard::get_files()
+        cacrremote_platform::macos_clipboard::get_files()
     }
 
     fn read_text(&self) -> Option<String> {
-        Some(crossdesk_platform::macos_clipboard::get_text())
+        Some(cacrremote_platform::macos_clipboard::get_text())
     }
 
     fn set_text(&self, text: &str) -> bool {
-        crossdesk_platform::macos_clipboard::set_text(text)
+        cacrremote_platform::macos_clipboard::set_text(text)
     }
 
     fn owns_file_offer(&self, offer: &Arc<ClipboardFilePromise>) -> bool {
-        crossdesk_platform::macos_file_offer::owns_file_offer(Arc::as_ptr(offer) as u64)
+        cacrremote_platform::macos_file_offer::owns_file_offer(Arc::as_ptr(offer) as u64)
     }
 
     fn set_file_offer(&self, offer: Arc<ClipboardFilePromise>) -> Result<(), FileOfferError> {
         if offer.entries().is_empty() {
             return Err(FileOfferError::PublishFailed);
         }
-        if crossdesk_platform::macos_file_offer::set_file_offer(Arc::new(PromiseOffer(offer))) {
+        if cacrremote_platform::macos_file_offer::set_file_offer(Arc::new(PromiseOffer(offer))) {
             Ok(())
         } else {
             Err(FileOfferError::PublishFailed)
@@ -259,7 +259,7 @@ impl ClipboardBackend for PlatformClipboard {
     }
 
     fn clear_file_offer(&self) {
-        crossdesk_platform::macos_file_offer::clear_file_offer();
+        cacrremote_platform::macos_file_offer::clear_file_offer();
     }
 }
 

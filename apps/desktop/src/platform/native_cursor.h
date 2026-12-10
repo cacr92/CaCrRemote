@@ -1,11 +1,11 @@
-#ifndef CROSSDESK_NATIVE_CURSOR_H_
-#define CROSSDESK_NATIVE_CURSOR_H_
+#ifndef CACRREMOTE_NATIVE_CURSOR_H_
+#define CACRREMOTE_NATIVE_CURSOR_H_
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct CapturedCursorImage;
 
@@ -72,6 +72,6 @@ inline NativeCursorMode ApplyNativeStreamCursor(void*, const NativeCursorSpec&) 
 inline void ClearNativeStreamCursor(void*) {}
 #endif
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

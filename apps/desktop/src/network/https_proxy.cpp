@@ -3,7 +3,7 @@
 #include <curl/curl.h>
 #include <memory>
 
-namespace crossdesk {
+namespace cacrremote {
 HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
     bool redirects, long timeout_seconds, const std::function<bool(const char*, size_t)>& receive,
     const std::function<bool()>& cancelled) {
@@ -47,4 +47,4 @@ HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
   result.certificate_error = code == CURLE_PEER_FAILED_VERIFICATION;
   return result;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

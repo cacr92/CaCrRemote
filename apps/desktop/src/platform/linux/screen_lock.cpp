@@ -11,7 +11,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 ScreenLockState QueryScreenLock() {
   dbus_threads_init_default();
@@ -100,4 +100,4 @@ bool LockScreen() {
   return accepted;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -15,7 +15,7 @@
 #include "runtime/gui_runtime.h"
 #include "runtime/peer_event_handler.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 constexpr auto kBackgroundSnapshotInterval = std::chrono::seconds(1);
@@ -304,4 +304,4 @@ void PeerEventHandler::OnReceiveAudioBuffer(
   runtime->devices_.PushAudio(session->remote_id_, data, size);
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

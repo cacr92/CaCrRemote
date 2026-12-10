@@ -2,10 +2,10 @@
 
 #include "screen_capturer_linux.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 ScreenCapturer* ScreenCapturerFactory::Create() {
   return new ScreenCapturerLinux();
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

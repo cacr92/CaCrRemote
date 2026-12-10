@@ -1,6 +1,6 @@
-//! CrossDesk desktop client on Tauri 2.
+//! CaCrRemote desktop client on Tauri 2.
 //!
-//! The web UI talks to the ported business layer in `crossdesk-core`; platform
+//! The web UI talks to the ported business layer in `cacrremote-core`; platform
 //! capture/input and the MiniRTC session land in their own units and are not
 //! wired into this shell yet.
 
@@ -16,18 +16,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crossdesk_core::build_identity::build_identity;
-use crossdesk_core::config_center::{
+use cacrremote_core::build_identity::build_identity;
+use cacrremote_core::config_center::{
     ConfigCenter, ConnectionMode, Language, LoadMode, PrivacyScreenMode, ProxyMode, ProxySettings,
     VIDEO_ENCODE_FORMATS,
 };
-use crossdesk_core::diagnostic_export::{self, DiagnosticLogDirectories, ExportError};
-use crossdesk_core::identity_cache::IdentityCache;
-use crossdesk_core::identity_store;
-use crossdesk_core::rd_log;
-use crossdesk_core::trusted_devices::TrustedDevices;
-use crossdesk_core::{log_info, log_warn};
-use crossdesk_minirtc::{
+use cacrremote_core::diagnostic_export::{self, DiagnosticLogDirectories, ExportError};
+use cacrremote_core::identity_cache::IdentityCache;
+use cacrremote_core::identity_store;
+use cacrremote_core::rd_log;
+use cacrremote_core::trusted_devices::TrustedDevices;
+use cacrremote_core::{log_info, log_warn};
+use cacrremote_minirtc::{
     normalize_network_proxy, normalize_signaling_proxy, valid_proxy_settings, ProxyKind,
 };
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager};
 
-const APP_NAME: &str = "CrossDesk";
+const APP_NAME: &str = "CaCrRemote";
 const LANGUAGES: &str = include_str!("../../../../localization/catalog.json");
 
 /// Set once the tray icon exists; closing the window then hides it.
@@ -128,7 +128,7 @@ impl SettingsDto {
             clipboard_sync: config.is_clipboard_sync_enabled(),
             file_transfer_save_path: config.file_transfer_save_path().to_string(),
             swap_macos_ctrl_cmd: config.is_swap_macos_ctrl_cmd(),
-            swap_macos_ctrl_cmd_available: crossdesk_controller::macos_modifier_swap::SUPPORTED,
+            swap_macos_ctrl_cmd_available: cacrremote_controller::macos_modifier_swap::SUPPORTED,
         }
     }
 
@@ -176,7 +176,7 @@ impl SettingsDto {
 /// Applies the login item on platforms with a ported autostart backend.
 #[cfg(target_os = "macos")]
 fn apply_autostart(enabled: bool) -> bool {
-    use crossdesk_platform::macos_autostart;
+    use cacrremote_platform::macos_autostart;
     if enabled {
         let executable = macos_autostart::autostart_executable_path();
         !executable.is_empty() && macos_autostart::enable_autostart(APP_NAME, &executable)
@@ -247,8 +247,8 @@ fn proxy_mode_from_value(value: i32) -> ProxyMode {
 #[serde(rename_all = "camelCase")]
 struct BuildInfo {
     version: &'static str,
-    crossdesk_revision: &'static str,
-    crossdesk_state: &'static str,
+    cacrremote_revision: &'static str,
+    cacrremote_state: &'static str,
     minirtc_revision: &'static str,
     minirtc_state: &'static str,
 }
@@ -496,17 +496,17 @@ struct RecentConnectionDto {
 #[tauri::command]
 fn recent_connections(state: tauri::State<'_, AppState>) -> Vec<RecentConnectionDto> {
     let directory = state.paths.cache_dir.join("thumbnails");
-    crossdesk_core::recent_connections_store::list(&directory)
+    cacrremote_core::recent_connections_store::list(&directory)
         .into_iter()
         .map(|stored| {
             let record = stored.record;
-            let preview = std::fs::read(crossdesk_core::recent_connections_store::preview_path(
+            let preview = std::fs::read(cacrremote_core::recent_connections_store::preview_path(
                 &directory,
                 &record.remote_id,
             ))
             .ok()
-            .map(|bytes| crossdesk_controller::frame_image::image_base64(&bytes));
-            let online = crossdesk_core::recent_connection_ids::is_remote_id(&record.remote_id)
+            .map(|bytes| cacrremote_controller::frame_image::image_base64(&bytes));
+            let online = cacrremote_core::recent_connection_ids::is_remote_id(&record.remote_id)
                 .then(|| state.host.is_online(&record.remote_id));
             RecentConnectionDto {
                 remote_id: record.remote_id,
@@ -526,7 +526,7 @@ fn remove_recent_connection(
     remote_id: String,
 ) -> Result<bool, String> {
     let directory = state.paths.cache_dir.join("thumbnails");
-    crossdesk_core::recent_connections_store::remove(&directory, &remote_id)
+    cacrremote_core::recent_connections_store::remove(&directory, &remote_id)
 }
 
 #[tauri::command]
@@ -964,8 +964,8 @@ fn build_info() -> BuildInfo {
     let identity = build_identity();
     BuildInfo {
         version: env!("CARGO_PKG_VERSION"),
-        crossdesk_revision: identity.crossdesk_revision,
-        crossdesk_state: identity.crossdesk_state,
+        cacrremote_revision: identity.cacrremote_revision,
+        cacrremote_state: identity.cacrremote_state,
         minirtc_revision: identity.minirtc_revision,
         minirtc_state: identity.minirtc_state,
     }
@@ -1061,13 +1061,13 @@ fn initialize() -> AppState {
     let _ = std::fs::create_dir_all(&paths.config_dir);
     let _ = std::fs::create_dir_all(&paths.cache_dir);
     let _ = std::fs::create_dir_all(&paths.log_dir);
-    rd_log::init_logger(&paths.log_dir, "crossdesk");
+    rd_log::init_logger(&paths.log_dir, "cacrremote");
     let (config, error) =
         ConfigCenter::open(paths.cache_dir.join("config.ini"), LoadMode::RepairFile);
     if let Some(error) = error {
         log_warn!("Could not load config.ini: {error:?}");
     }
-    log_info!("CrossDesk desktop (Tauri) starting");
+    log_info!("CaCrRemote desktop (Tauri) starting");
     let identity = IdentityCache::load(&paths.cache_dir);
     let gallery = gallery::Gallery::new(&paths.cache_dir.join("thumbnails"));
     let updates = update::Updates::new(paths.cache_dir.join("update"));
@@ -1089,24 +1089,24 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     if std::env::args_os().any(|argument| {
         argument.to_str().is_some_and(|argument| {
-            argument == crossdesk_platform::macos_privacy_display::GUARD_ARGUMENT
+            argument == cacrremote_platform::macos_privacy_display::GUARD_ARGUMENT
         })
     }) {
         std::process::exit(
-            crossdesk_platform::macos_privacy_display::run_mac_privacy_display_guard(),
+            cacrremote_platform::macos_privacy_display::run_mac_privacy_display_guard(),
         );
     }
     // One instance per user, matching the desktop launcher; the update helper
     // waits on these same locks after the window closes.
     #[cfg(target_os = "macos")]
-    let instance = crossdesk_platform::single_instance::SingleInstanceGuard::new(APP_NAME);
+    let instance = cacrremote_platform::single_instance::SingleInstanceGuard::new(APP_NAME);
     #[cfg(target_os = "macos")]
-    if instance.try_acquire(crossdesk_platform::single_instance::InstanceRole::Launcher)
-        != crossdesk_platform::single_instance::InstanceResult::Acquired
-        || instance.try_acquire(crossdesk_platform::single_instance::InstanceRole::Client)
-            != crossdesk_platform::single_instance::InstanceResult::Acquired
+    if instance.try_acquire(cacrremote_platform::single_instance::InstanceRole::Launcher)
+        != cacrremote_platform::single_instance::InstanceResult::Acquired
+        || instance.try_acquire(cacrremote_platform::single_instance::InstanceRole::Client)
+            != cacrremote_platform::single_instance::InstanceResult::Acquired
     {
-        log_warn!("CrossDesk is already running");
+        log_warn!("CaCrRemote is already running");
         return;
     }
     let state = initialize();
@@ -1217,7 +1217,7 @@ pub fn run() {
             update::update_cancel
         ])
         .build(tauri::generate_context!())
-        .expect("error while running the CrossDesk desktop app");
+        .expect("error while running the CaCrRemote desktop app");
     app.run(|_app, _event| {
         // A Dock click on macOS reopens the hidden window, as the C++ tray does.
         #[cfg(target_os = "macos")]
@@ -1233,7 +1233,7 @@ mod tests {
         catalog_label, is_web_url, proxy_mode_from_value, proxy_mode_value, should_auto_host,
         SettingsDto, LANGUAGES,
     };
-    use crossdesk_core::config_center::{LoadMode, ProxyMode, ProxySettings};
+    use cacrremote_core::config_center::{LoadMode, ProxyMode, ProxySettings};
 
     #[test]
     fn hosting_starts_at_launch_only_with_an_identity_and_id_connections() {
@@ -1256,7 +1256,7 @@ mod tests {
 
     #[test]
     fn only_http_links_open_in_the_browser() {
-        assert!(is_web_url("https://crossdesk.cn/notes?id=1"));
+        assert!(is_web_url("https://github.com/cacr92/CaCrRemote/notes?id=1"));
         assert!(is_web_url("HTTP://example.com"));
         assert!(!is_web_url("https://"));
         assert!(!is_web_url("https://@"));
@@ -1282,7 +1282,7 @@ mod tests {
     #[test]
     fn saved_settings_reload_with_the_same_values() {
         let directory = std::env::temp_dir().join(format!(
-            "crossdesk-desktop-roundtrip-{}-{}",
+            "cacrremote-desktop-roundtrip-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1292,7 +1292,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("config.ini");
         let mut config =
-            crossdesk_core::config_center::ConfigCenter::open(&path, LoadMode::RepairFile).0;
+            cacrremote_core::config_center::ConfigCenter::open(&path, LoadMode::RepairFile).0;
         let mut settings = SettingsDto::load(&config);
         settings.direct_ip_mode = true;
         settings.enable_ip_direct = true;
@@ -1309,7 +1309,7 @@ mod tests {
         settings.apply(&mut config).unwrap();
 
         let mut reloaded =
-            crossdesk_core::config_center::ConfigCenter::open(&path, LoadMode::RepairFile).0;
+            cacrremote_core::config_center::ConfigCenter::open(&path, LoadMode::RepairFile).0;
         let loaded = SettingsDto::load(&reloaded);
         assert!(loaded.direct_ip_mode);
         assert!(loaded.ip_direct_only);
@@ -1324,14 +1324,14 @@ mod tests {
         assert!(loaded.clipboard_sync);
         assert_eq!(loaded.language_setting, 11);
         // The second open is writable, not a read-only fallback.
-        assert!(reloaded.set_language(crossdesk_core::config_center::Language::English));
+        assert!(reloaded.set_language(cacrremote_core::config_center::Language::English));
         let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
     fn settings_dto_reads_the_ported_configuration() {
         let directory = std::env::temp_dir().join(format!(
-            "crossdesk-desktop-settings-{}-{}",
+            "cacrremote-desktop-settings-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1339,9 +1339,9 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&directory).unwrap();
-        let mut config = crossdesk_core::config_center::ConfigCenter::open(
+        let mut config = cacrremote_core::config_center::ConfigCenter::open(
             directory.join("config.ini"),
-            crossdesk_core::config_center::LoadMode::RepairFile,
+            cacrremote_core::config_center::LoadMode::RepairFile,
         )
         .0;
         assert!(config.set_proxy_settings(ProxySettings {
@@ -1350,7 +1350,7 @@ mod tests {
             username: "user".into(),
             credential: "secret".into(),
         }));
-        config.set_language(crossdesk_core::config_center::Language::Japanese);
+        config.set_language(cacrremote_core::config_center::Language::Japanese);
         let settings = SettingsDto::load(&config);
         assert_eq!(settings.proxy_mode, 2);
         assert_eq!(settings.proxy_url, "http://127.0.0.1:8080");

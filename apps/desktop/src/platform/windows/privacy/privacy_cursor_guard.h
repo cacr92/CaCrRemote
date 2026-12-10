@@ -11,7 +11,7 @@
 
 #include <string>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Owned by one privacy or capture thread. The child owns cursor suppression
 // and restores it on Stop(), parent exit, or optional capture-owner exit.
@@ -40,6 +40,6 @@ class PrivacyCursorGuard {
   std::wstring desktop_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif  // _PRIVACY_CURSOR_GUARD_H_

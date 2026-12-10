@@ -9,7 +9,7 @@
 
 #include <array>
 
-namespace crossdesk {
+namespace cacrremote {
 
 enum class SlintBackendPreference { automatic, gpu, software };
 
@@ -27,6 +27,6 @@ constexpr const char* SlintBackendName(SlintBackendPreference preference) {
   return kSlintBackendNames[static_cast<unsigned>(preference)];
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

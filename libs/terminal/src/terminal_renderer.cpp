@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <zlib.h>
-namespace crossdesk::terminal {
+namespace cacrremote::terminal {
 Rect Fit(int w, int h, int cols, int rows, double aspect) {
   if (w <= 0 || h <= 0 || cols <= 0 || rows <= 0 || !std::isfinite(aspect) ||
       aspect <= 0)
@@ -739,4 +739,4 @@ std::string Kitty(const DecodedFrame &f, const Viewport &requested,
 bool KittyReply(const std::string &s) {
   return s.find("\033_Gi=31;OK\033\\") != std::string::npos;
 }
-} // namespace crossdesk::terminal
+} // namespace cacrremote::terminal

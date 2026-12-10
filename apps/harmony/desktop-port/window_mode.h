@@ -9,7 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace crossdesk::harmony::desktop {
+namespace cacrremote::harmony::desktop {
 // Slint setters synchronously notify the platform one property at a time.
 // A native state snapshot must be acknowledged atomically without echoing
 // those intermediate combinations back to the native compositor.

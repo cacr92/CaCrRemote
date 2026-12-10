@@ -1,5 +1,5 @@
 #include "rendering/slint_video_presenter.h"
-#include "crossdesk_ui.h"
+#include "cacrremote_ui.h"
 
 #include <libyuv.h>
 #include <slint.h>
@@ -25,7 +25,7 @@
 #include "platform/common/gui/opengl_video_renderer.h"
 #endif
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 #if !defined(__APPLE__) && !defined(__OHOS__)
@@ -615,4 +615,4 @@ void SlintVideoPresenter<Window>::Detach() {
 template class SlintVideoPresenter<ui::StreamWindow>;
 template class SlintVideoPresenter<ui::DisplayWindow>;
 
-}  // namespace crossdesk
+}  // namespace cacrremote

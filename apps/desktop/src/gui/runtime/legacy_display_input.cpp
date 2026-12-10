@@ -4,7 +4,7 @@
 #include <remote_action.h>
 #include <stream_names.h>
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 namespace {
 
 int SendOrdered(MiniRtcPeerPtr* peer, const std::string& payload) {
@@ -77,4 +77,4 @@ void LegacyDisplayInput::Reset() {
   target_ = -1;
 }
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail

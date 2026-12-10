@@ -14,7 +14,7 @@
 #include <vector>
 #endif
 
-namespace crossdesk::credential_store {
+namespace cacrremote::credential_store {
 enum class Purpose { Connection, ScreenUnlock };
 
 struct Secret {
@@ -57,6 +57,6 @@ bool Load(Purpose purpose, const std::string& target, Secret& result, bool* miss
 bool Save(Purpose purpose, const std::string& target, const Secret& value);
 // An already absent item counts as deleted.
 bool Remove(Purpose purpose, const std::string& target);
-}  // namespace crossdesk::credential_store
+}  // namespace cacrremote::credential_store
 
 #endif

@@ -9,7 +9,7 @@
 
 #include <chrono>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Coordinates silent login launches (--autostart) when the desktop shell's
 // notification area (for example Explorer's Shell_TrayWnd on Windows or a
@@ -95,6 +95,6 @@ class LoginLaunchTrayPolicy {
   TimePoint next_retry_{};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

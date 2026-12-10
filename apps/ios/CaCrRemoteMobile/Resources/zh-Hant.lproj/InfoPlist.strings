@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "CaCrRemote 使用區域網發現並建立原生 P2P 遠端控制連線。";
+"NSMicrophoneUsageDescription" = "開啟共享後，CaCrRemote 會將此裝置的麥克風聲音傳到目前連線的電腦。";

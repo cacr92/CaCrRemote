@@ -13,7 +13,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace crossdesk {
+namespace cacrremote {
 
 class DevicePresenceCache {
 public:
@@ -67,6 +67,6 @@ private:
   mutable std::mutex mutex_;
 };
 
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

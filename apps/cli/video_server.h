@@ -11,7 +11,7 @@
 #include <memory>
 #include <string>
 
-namespace crossdesk::cli {
+namespace cacrremote::cli {
 
 struct VideoGrant {
   std::string ticket, view, session, origin;
@@ -45,6 +45,6 @@ private:
   std::unique_ptr<State> state_;
 };
 
-} // namespace crossdesk::cli
+} // namespace cacrremote::cli
 
 #endif

@@ -7,7 +7,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace crossdesk::credential_store {
+namespace cacrremote::credential_store {
 // A staged Windows password includes one byte identifying it as unconfirmed.
 constexpr size_t kMaxEntrySize = 1025;
 #ifdef _WIN32
@@ -69,8 +69,8 @@ struct SecretService {
     return make && lookup && store && clear && free_password && free_error
                ? make(name, 0, "target", 0, nullptr) : nullptr;
   }
-  void* connection = MakeSchema("org.crossdesk.Connection");
-  void* unlock = MakeSchema("org.crossdesk.WindowsUnlock");
+  void* connection = MakeSchema("org.cacrremote.Connection");
+  void* unlock = MakeSchema("org.cacrremote.WindowsUnlock");
   void* Schema(Purpose purpose) const {
     return purpose == Purpose::ScreenUnlock ? unlock : connection;
   }
@@ -98,8 +98,8 @@ bool Load(Purpose purpose, const std::string& target, Secret& result, bool* miss
 }
 bool Save(Purpose purpose, const std::string& target, const Secret& value) {
   auto& b = Backend();
-  const char* label = purpose == Purpose::ScreenUnlock ? "CrossDesk Screen Unlock"
-                                                        : "CrossDesk Connection";
+  const char* label = purpose == Purpose::ScreenUnlock ? "CaCrRemote Screen Unlock"
+                                                        : "CaCrRemote Connection";
   return b.Schema(purpose) && b.store(b.Schema(purpose), "default", label, value.text.c_str(),
                                       nullptr, nullptr, "target", target.c_str(), nullptr);
 }
@@ -130,4 +130,4 @@ bool Load(Purpose, const std::string&, Secret&, bool* missing) {
 bool Save(Purpose, const std::string&, const Secret&) { return false; }
 bool Remove(Purpose, const std::string&) { return false; }
 #endif
-}  // namespace crossdesk::credential_store
+}  // namespace cacrremote::credential_store

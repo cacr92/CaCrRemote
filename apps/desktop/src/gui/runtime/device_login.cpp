@@ -5,7 +5,7 @@
 
 #include "runtime/trusted_devices.h"
 
-namespace crossdesk {
+namespace cacrremote {
 int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json& message,
     const TrustedDevices* identity, char* response, size_t capacity) {
   auto output = [&](const nlohmann::json& reply) {
@@ -49,7 +49,7 @@ int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json
       reply["user_id"] = id + "@" + password_;
     }
     const auto transcript = nlohmann::json::array(
-        {"crossdesk.device-login.v1", id, identity->PublicKey(), nonce}).dump();
+        {"cacrremote.device-login.v1", id, identity->PublicKey(), nonce}).dump();
     reply["device_key"]["nonce"] = nonce;
     reply["device_key"]["signature"] = identity->Sign(transcript);
     phase_ = Phase::AwaitingResult;
@@ -76,4 +76,4 @@ int DeviceLogin::Exchange(MiniRtcSignalExchangeStage stage, const nlohmann::json
   }
   return 0;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

@@ -200,33 +200,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossdesk-cli"
+name = "cacrremote-cli"
 version = "0.1.0"
 dependencies = [
- "crossdesk-client",
- "crossdesk-controller",
- "crossdesk-minirtc",
- "crossdesk-terminal",
+ "cacrremote-client",
+ "cacrremote-controller",
+ "cacrremote-minirtc",
+ "cacrremote-terminal",
  "libc",
  "serde_json",
  "tungstenite",
 ]
 
 [[package]]
-name = "crossdesk-client"
+name = "cacrremote-client"
 version = "0.1.0"
 dependencies = [
- "crossdesk-controller",
- "crossdesk-minirtc",
+ "cacrremote-controller",
+ "cacrremote-minirtc",
 ]
 
 [[package]]
-name = "crossdesk-controller"
+name = "cacrremote-controller"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "crossdesk-minirtc",
- "crossdesk-wire",
+ "cacrremote-minirtc",
+ "cacrremote-wire",
  "ed25519-dalek",
  "png",
  "rand_core",
@@ -235,28 +235,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossdesk-minirtc"
+name = "cacrremote-minirtc"
 version = "0.1.0"
 dependencies = [
- "crossdesk-minirtc-sys",
- "crossdesk-platform",
+ "cacrremote-minirtc-sys",
+ "cacrremote-platform",
 ]
 
 [[package]]
-name = "crossdesk-minirtc-sys"
+name = "cacrremote-minirtc-sys"
 version = "0.1.0"
 dependencies = [
  "bindgen",
 ]
 
 [[package]]
-name = "crossdesk-platform"
+name = "cacrremote-platform"
 version = "0.1.0"
 dependencies = [
  "block2",
  "core-foundation",
- "crossdesk-minirtc-sys",
- "crossdesk-wire",
+ "cacrremote-minirtc-sys",
+ "cacrremote-wire",
  "dispatch2",
  "libc",
  "objc2",
@@ -272,14 +272,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossdesk-terminal"
+name = "cacrremote-terminal"
 version = "0.1.0"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
-name = "crossdesk-wire"
+name = "cacrremote-wire"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -349,10 +349,10 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 name = "difftest"
 version = "0.1.0"
 dependencies = [
- "crossdesk-cli",
- "crossdesk-controller",
- "crossdesk-terminal",
- "crossdesk-wire",
+ "cacrremote-cli",
+ "cacrremote-controller",
+ "cacrremote-terminal",
+ "cacrremote-wire",
  "flate2",
  "serde_json",
 ]

@@ -12,7 +12,7 @@
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Zero means the output is SDR. Otherwise this is the SDR reference white
 // in scRGB units, where 1.0 corresponds to 80 nits.
@@ -47,6 +47,6 @@ class HdrToneMapper {
   UINT width_ = 0, height_ = 0;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

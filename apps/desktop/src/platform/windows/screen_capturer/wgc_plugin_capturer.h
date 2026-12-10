@@ -15,13 +15,13 @@
 #include "captured_cursor_state.h"
 #include "wgc_plugin_api.h"
 
-namespace crossdesk {
+namespace cacrremote {
 class WgcPluginCapturer final : public ScreenCapturer {
  public:
   using CreateFn = ScreenCapturer* (*)();
   using DestroyFn = void (*)(ScreenCapturer*);
-  using SetCursorFn = decltype(&CrossDeskSetWgcCursorCapture);
-  using FrameCursorFn = decltype(&CrossDeskWgcFrameCapturesCursor);
+  using SetCursorFn = decltype(&CaCrRemoteSetWgcCursorCapture);
+  using FrameCursorFn = decltype(&CaCrRemoteWgcFrameCapturesCursor);
 
   // The rate source, when supplied, outlives the plugin instance.
   static std::unique_ptr<ScreenCapturer> Create(const std::atomic<int>* frame_rate = nullptr) {
@@ -39,16 +39,16 @@ class WgcPluginCapturer final : public ScreenCapturer {
     }
 
     auto create_fn = reinterpret_cast<CreateFn>(
-        GetProcAddress(module, "CrossDeskCreateWgcCapturer"));
+        GetProcAddress(module, "CaCrRemoteCreateWgcCapturer"));
     auto destroy_fn = reinterpret_cast<DestroyFn>(
-        GetProcAddress(module, "CrossDeskDestroyWgcCapturer"));
+        GetProcAddress(module, "CaCrRemoteDestroyWgcCapturer"));
     if (!create_fn || !destroy_fn) {
       FreeLibrary(module);
       return nullptr;
     }
 
-    auto create_with_rate = reinterpret_cast<decltype(&CrossDeskCreateWgcCapturerWithFrameRate)>(
-        GetProcAddress(module, "CrossDeskCreateWgcCapturerWithFrameRate"));
+    auto create_with_rate = reinterpret_cast<decltype(&CaCrRemoteCreateWgcCapturerWithFrameRate)>(
+        GetProcAddress(module, "CaCrRemoteCreateWgcCapturerWithFrameRate"));
     const auto read_rate = [](const void* context) {
       return static_cast<const std::atomic<int>*>(context)->load(std::memory_order_relaxed);
     };
@@ -126,13 +126,13 @@ class WgcPluginCapturer final : public ScreenCapturer {
   WgcPluginCapturer(HMODULE module, ScreenCapturer* impl, DestroyFn destroy_fn)
       : module_(module), impl_(impl), destroy_fn_(destroy_fn) {
     set_cursor_fn_ = reinterpret_cast<SetCursorFn>(
-        GetProcAddress(module, "CrossDeskSetWgcCursorCapture"));
+        GetProcAddress(module, "CaCrRemoteSetWgcCursorCapture"));
     frame_cursor_fn_ = reinterpret_cast<FrameCursorFn>(
-        GetProcAddress(module, "CrossDeskWgcFrameCapturesCursor"));
+        GetProcAddress(module, "CaCrRemoteWgcFrameCapturesCursor"));
     frame_repeat_fn_ = reinterpret_cast<decltype(frame_repeat_fn_)>(
-        GetProcAddress(module, "CrossDeskWgcFrameIsRepeat"));
+        GetProcAddress(module, "CaCrRemoteWgcFrameIsRepeat"));
     pointer_refresh_fn_ = reinterpret_cast<decltype(pointer_refresh_fn_)>(
-        GetProcAddress(module, "CrossDeskSetWgcPointerRefresh"));
+        GetProcAddress(module, "CaCrRemoteSetWgcPointerRefresh"));
     // Use the legacy restart path unless both parts of the extension exist.
     if (!frame_cursor_fn_) set_cursor_fn_ = nullptr;
   }
@@ -141,13 +141,13 @@ class WgcPluginCapturer final : public ScreenCapturer {
   HMODULE module_;
   ScreenCapturer* impl_;
   DestroyFn destroy_fn_;
-  decltype(&CrossDeskSetWgcPointerRefresh) pointer_refresh_fn_ = nullptr;
-  decltype(&CrossDeskWgcFrameIsRepeat) frame_repeat_fn_ = nullptr;
+  decltype(&CaCrRemoteSetWgcPointerRefresh) pointer_refresh_fn_ = nullptr;
+  decltype(&CaCrRemoteWgcFrameIsRepeat) frame_repeat_fn_ = nullptr;
   SetCursorFn set_cursor_fn_ = nullptr;
   FrameCursorFn frame_cursor_fn_ = nullptr;
   std::atomic<bool> legacy_capture_cursor_{false};
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -15,7 +15,7 @@
 
 #include "version_checker.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Owned and polled by the UI thread. Only the fetch function runs on a worker;
 // it returns a value and never accesses application or UI state.
@@ -57,6 +57,6 @@ class UpdateChecker {
   bool stopped_ = false;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

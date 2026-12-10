@@ -17,9 +17,9 @@
 
 #include "spdlog/spdlog.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
-constexpr auto LOGGER_NAME = "crossdesk";
+constexpr auto LOGGER_NAME = "cacrremote";
 
 void InitLogger(const std::filesystem::path& log_dir,
                 const std::string& logger_name = LOGGER_NAME);
@@ -32,5 +32,5 @@ std::shared_ptr<spdlog::logger> get_logger();
 #define LOG_WARN(...) SPDLOG_LOGGER_WARN(get_logger(), __VA_ARGS__)
 #define LOG_ERROR(...) SPDLOG_LOGGER_ERROR(get_logger(), __VA_ARGS__)
 #define LOG_FATAL(...) SPDLOG_LOGGER_CRITICAL(get_logger(), __VA_ARGS__)
-}  // namespace crossdesk
+}  // namespace cacrremote
 #endif

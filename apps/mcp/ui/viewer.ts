@@ -5,8 +5,8 @@ import { HumanInput } from "./human-input.js";
 import { VideoPlayer, type FrameInfo } from "./video-player.js";
 import { PreviewPlayer } from "./preview-player.js";
 
-declare const CROSSDESK_APPS: boolean;
-declare const CROSSDESK_LOGO: string;
+declare const CACRREMOTE_APPS: boolean;
+declare const CACRREMOTE_LOGO: string;
 type Data = Record<string, any>;
 type Invoke = (name: string, args?: Data) => Promise<Data>;
 const icons = {
@@ -24,7 +24,7 @@ const icon = (name: keyof typeof icons) => `<svg class="icon icon-${name}" viewB
 const root = document.querySelector<HTMLDivElement>("#app")!;
 root.innerHTML = `
 <header class="app-header">
-  <div class="brand"><img class="brand-logo" src="${CROSSDESK_LOGO}" alt="" width="24" height="24"><h1>CrossDesk</h1><span class="brand-context">Agent 会话</span></div>
+  <div class="brand"><img class="brand-logo" src="${CACRREMOTE_LOGO}" alt="" width="24" height="24"><h1>CaCrRemote</h1><span class="brand-context">Agent 会话</span></div>
   <div class="header-right"><button id="details-toggle" class="quiet" aria-expanded="false" aria-controls="sidebar">${icon("info")}<span id="details-label">会话详情</span></button><span class="connection" id="connection" role="status"><span id="connection-label">等待连接</span></span></div>
 </header>
 <div id="error" role="alert" hidden></div>
@@ -53,7 +53,7 @@ root.innerHTML = `
           <div id="saved-unlock-field" hidden><label for="saved-unlock-password">系统锁屏密码</label><input id="saved-unlock-password" type="password" autocomplete="off" maxlength="256"></div>
         </details>
         <details id="advanced"><summary>高级设置</summary>
-          <label for="server">服务器</label><input id="server" value="api.crossdesk.cn" autocomplete="off">
+          <label for="server">服务器</label><input id="server" value="127.0.0.1" autocomplete="off">
           <div class="row"><div><label for="port">端口</label><input id="port" type="number" min="1" max="65535" value="9099"></div><div><label for="display">显示器索引</label><input id="display" type="number" min="0" max="63" value="0"></div></div>
         </details>
       </fieldset>
@@ -690,7 +690,7 @@ async function startPreview() {
   videoStarting = true;
   const failed = (error: Error) => {
     if (epoch !== videoEpoch) return;
-    if (!CROSSDESK_APPS && error.message === "VIDEO_FIRST_FRAME_TIMEOUT") {
+    if (!CACRREMOTE_APPS && error.message === "VIDEO_FIRST_FRAME_TIMEOUT") {
       const delay = firstFrameRetryDelaysMs[videoRetryCount];
       if (delay !== undefined) {
         // The timed-out player has stopped. The next eligible status poll
@@ -707,7 +707,7 @@ async function startPreview() {
         return;
       }
     }
-    if (CROSSDESK_APPS && !usePreview &&
+    if (CACRREMOTE_APPS && !usePreview &&
         ["VIDEO_POLICY_BLOCKED", "VIDEO_UNAVAILABLE", "VIDEO_FIRST_FRAME_TIMEOUT", "VIDEO_UNSUPPORTED"].includes(error.message)) {
       player?.stop();
       player = undefined;
@@ -719,7 +719,7 @@ async function startPreview() {
     videoFailed = true;
     showError(error);
     element("video-retry").hidden = false;
-    element("video-browser").hidden = !CROSSDESK_APPS;
+    element("video-browser").hidden = !CACRREMOTE_APPS;
     element("stale").hidden = !imageAt;
     text("video-state", "画面不可用");
     element("video-state").dataset.state = "stale";
@@ -781,7 +781,7 @@ element("video-retry").onclick = async () => {
 };
 element("video-browser").onclick = async () => {
   try {
-    const result = await app!.callServerTool({name: "crossdesk_open_browser", arguments: {view_id: context!.view_id}});
+    const result = await app!.callServerTool({name: "cacrremote_open_browser", arguments: {view_id: context!.view_id}});
     if (result.isError) throw new Error("VIDEO_UNAVAILABLE");
     started = false;
     await closePreview();
@@ -853,21 +853,21 @@ async function ready(next: Data) {
   await poll();
 }
 async function start() {
-  if (CROSSDESK_APPS) {
+  if (CACRREMOTE_APPS) {
     const { App } = await import("@modelcontextprotocol/ext-apps");
-    app = new App({ name: "CrossDesk MCP", version: "0.1.0" }, {});
+    app = new App({ name: "CaCrRemote MCP", version: "0.1.0" }, {});
     const names: Record<string, string> = {
-      ready: "crossdesk_ui_ready",
-      devices: "crossdesk_ui_list_devices",
-      status: "crossdesk_ui_get_session",
-      connect: "crossdesk_ui_connect",
-      video_open: "crossdesk_video_open",
-      preview: "crossdesk_ui_preview",
-      control: "crossdesk_viewer_control",
-      unlock: "crossdesk_ui_unlock",
-      recovery: "crossdesk_ui_recovery",
-      input: "crossdesk_ui_input",
-      audio: "crossdesk_ui_audio",
+      ready: "cacrremote_ui_ready",
+      devices: "cacrremote_ui_list_devices",
+      status: "cacrremote_ui_get_session",
+      connect: "cacrremote_ui_connect",
+      video_open: "cacrremote_video_open",
+      preview: "cacrremote_ui_preview",
+      control: "cacrremote_viewer_control",
+      unlock: "cacrremote_ui_unlock",
+      recovery: "cacrremote_ui_recovery",
+      input: "cacrremote_ui_input",
+      audio: "cacrremote_ui_audio",
     };
     let connected = false,
       initial: Data | undefined;
@@ -885,10 +885,10 @@ async function start() {
         result.structuredContent ??
         JSON.parse((result.content?.[0] as Data)?.text ?? "{}");
       check(data);
-      return name === "preview" ? (result._meta?.["crossdesk/preview"] as Data) ?? data : data;
+      return name === "preview" ? (result._meta?.["cacrremote/preview"] as Data) ?? data : data;
     };
     app.ontoolresult = (result) => {
-      const meta = result._meta?.["crossdesk/ui"] as Data | undefined;
+      const meta = result._meta?.["cacrremote/ui"] as Data | undefined;
       if (!meta) return;
       initial = { ...(result.structuredContent ?? {}), ...meta };
       if (connected) void ready(initial).catch(showError);
@@ -909,7 +909,7 @@ async function start() {
             method: body ? "POST" : "GET",
             credentials: "same-origin",
             headers: body
-              ? { "Content-Type": "application/json", "X-CrossDesk-CSRF": csrf }
+              ? { "Content-Type": "application/json", "X-CaCrRemote-CSRF": csrf }
               : {},
             body: body ? JSON.stringify(body) : undefined,
             cache: "no-store",
@@ -926,10 +926,10 @@ async function start() {
     csrf = result.csrf;
     invoke = (name, args = {}) =>
       request(name, { ...args, view_id: context!.view_id });
-    const previous = sessionStorage.getItem("crossdesk-view");
+    const previous = sessionStorage.getItem("cacrremote-view");
     const selected = bootstrap ? result : result.views.find((view: Data) => view.view_id === previous) ?? result.views.at(-1);
     await ready(selected);
-    sessionStorage.setItem("crossdesk-view", selected.view_id);
+    sessionStorage.setItem("cacrremote-view", selected.view_id);
   }
 }
 void start().catch(showError);

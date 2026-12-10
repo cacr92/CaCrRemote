@@ -37,7 +37,7 @@
 #include "platform/windows/service/shared_identity.h"
 #endif
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 struct InfrastructureState {
   PreviewSubscriptions preview_subscriptions_;
@@ -116,7 +116,7 @@ struct PlatformIntegrationState {
   uint32_t last_local_secure_input_block_log_tick_ = 0;
   uint32_t last_windows_service_status_tick_ = 0;
   uint32_t optimistic_windows_secure_desktop_until_tick_ = 0;
-#if CROSSDESK_PORTABLE
+#if CACRREMOTE_PORTABLE
   enum class PortableServiceInstallState {
     idle,
     installing,
@@ -156,7 +156,7 @@ struct UserSettingsState {
   char connection_login_identity_[17] = "";
   int language_button_value_ = 0;
   int video_encode_format_button_value_ = 0;
-  char signal_server_ip_[256] = "api.crossdesk.cn";
+  char signal_server_ip_[256] = "127.0.0.1";
   char signal_server_port_[6] = "9099";
   bool enable_self_hosted_ = false;
   int language_button_value_last_ = 0;
@@ -268,6 +268,6 @@ struct RuntimeState : InfrastructureState,
                       PasswordChangeState,
                       ConnectionState {};
 
-} // namespace crossdesk::gui_detail
+} // namespace cacrremote::gui_detail
 
 #endif

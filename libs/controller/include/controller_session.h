@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 struct AudioFrame {
   uint64_t generation = 0, sequence = 0;
   std::vector<uint8_t> pcm;
@@ -55,7 +55,7 @@ private:
   uint64_t generation_ = 0, received_ = 0, dropped_ = 0, invalid_ = 0;
 };
 struct SessionOptions {
-  std::string host = "api.crossdesk.cn", log_directory;
+  std::string host = "127.0.0.1", log_directory;
   int port = 9099, display = 0, fps = 8;
   int preview_width = 1920, preview_height = 1080;
   int quality = 2, max_bitrate_bps = 6000000;
@@ -180,6 +180,6 @@ private:
 };
 nlohmann::json ParseBoundedJson(const std::string &text);
 std::string SafeText(const std::string &text, size_t limit = 160);
-} // namespace crossdesk
+} // namespace cacrremote
 
 #endif

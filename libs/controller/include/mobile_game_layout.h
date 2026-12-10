@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace crossdesk::mobile_controller {
+namespace cacrremote::mobile_controller {
 
 // Takes a JSON request with the saved library and viewport width/height (w/h)
 // in logical points. Optionally applies a profile or control edit first.
@@ -22,6 +22,6 @@ namespace crossdesk::mobile_controller {
 std::string UpdateGameLayout(const std::string& request);
 inline constexpr int kGameButtonLimit = 12;
 
-}  // namespace crossdesk::mobile_controller
+}  // namespace cacrremote::mobile_controller
 
 #endif

@@ -8,7 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace crossdesk {
+namespace cacrremote {
 
 std::vector<int> SplitVersion(const std::string& ver);
 
@@ -379,4 +379,4 @@ std::optional<std::string> AvailableAppUpdate(const std::string& current,
   return label;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

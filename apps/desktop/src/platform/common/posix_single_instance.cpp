@@ -9,7 +9,7 @@
 
 #include <utility>
 
-namespace crossdesk::platform {
+namespace cacrremote::platform {
 
 SingleInstanceGuard::SingleInstanceGuard(std::string application)
     : application_(std::move(application)) {}
@@ -65,4 +65,4 @@ void SingleInstanceGuard::Release() {
   handle_ = -1;
 }
 
-}  // namespace crossdesk::platform
+}  // namespace cacrremote::platform

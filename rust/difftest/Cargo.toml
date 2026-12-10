@@ -9,8 +9,8 @@ description = "Differential harness: the C++ wire oracle against the Rust port"
 
 [dependencies]
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-crossdesk-cli = { path = "../crossdesk-cli" }
-crossdesk-controller = { path = "../crossdesk-controller" }
-crossdesk-terminal = { path = "../crossdesk-terminal" }
-crossdesk-wire = { path = "../crossdesk-wire" }
+cacrremote-cli = { path = "../cacrremote-cli" }
+cacrremote-controller = { path = "../cacrremote-controller" }
+cacrremote-terminal = { path = "../cacrremote-terminal" }
+cacrremote-wire = { path = "../cacrremote-wire" }
 serde_json = "1.0"

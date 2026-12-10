@@ -9,11 +9,11 @@
 
 #include <slint.h>
 
-namespace crossdesk {
+namespace cacrremote {
 
 template <typename Window>
 bool ConfigureWindowsStreamTitlebar(const slint::ComponentHandle<Window>& stream);
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

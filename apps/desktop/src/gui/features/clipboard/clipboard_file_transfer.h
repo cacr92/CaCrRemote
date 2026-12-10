@@ -15,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // One negotiated desktop connection. Disk IO and transfer pumping never run
 // on the SDL or transport callback threads. Paths are never accepted from peers.
@@ -105,6 +105,6 @@ class ClipboardFileTransfer {
   std::chrono::steady_clock::time_point send_activity_, receive_activity_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

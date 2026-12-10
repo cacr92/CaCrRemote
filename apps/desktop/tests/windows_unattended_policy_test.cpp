@@ -4,8 +4,8 @@
 #include "platform/windows/service/unattended_policy.h"
 
 int main() {
-  using crossdesk::UnattendedAction;
-  using Action = crossdesk::UnattendedProcessAction;
+  using cacrremote::UnattendedAction;
+  using Action = cacrremote::UnattendedProcessAction;
   const auto expect = [](bool value, const char* message) {
     if (!value) {
       std::cerr << message << '\n';

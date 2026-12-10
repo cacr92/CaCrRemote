@@ -14,11 +14,11 @@
 
 #include "rd_log.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 using Microsoft::WRL::ComPtr;
 using Snapshot = std::array<std::wstring, 4>;
-constexpr wchar_t kKey[] = L"Software\\CrossDesk";
+constexpr wchar_t kKey[] = L"Software\\CaCrRemote";
 constexpr wchar_t kValue[] = L"SessionMicrophoneDefaults";
 constexpr ERole kRoles[] = {eConsole, eMultimedia, eCommunications};
 
@@ -192,4 +192,4 @@ void SessionMicrophoneDefaults::Refresh() {
     snapshot_ = {};
   }
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

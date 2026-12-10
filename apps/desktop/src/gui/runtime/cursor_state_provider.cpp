@@ -12,7 +12,7 @@
 #include "platform/windows/screen_capturer/secure_desktop_cursor_state.h"
 #include "runtime/cursor_position.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 struct CursorStateProvider::Impl {
   WindowsCursorState cursor;
@@ -72,7 +72,7 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #elif (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
 
@@ -87,7 +87,7 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
 #include "shared_cursor_state.h"
 #include "runtime/cursor_position.h"
 
-namespace crossdesk {
+namespace cacrremote {
 namespace {
 
 bool CursorHasVisiblePixel(const XFixesCursorImage& image) {
@@ -187,6 +187,6 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
   return true;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

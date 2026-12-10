@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace crossdesk {
+namespace cacrremote {
 
 PeerAudioStream::~PeerAudioStream() {
   // SDL waits for an in-flight get callback before destroying a bound stream.
@@ -95,4 +95,4 @@ bool PeerAudioStream::Push(const char* data, size_t size) {
 #endif
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

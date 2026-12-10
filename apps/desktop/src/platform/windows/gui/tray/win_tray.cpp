@@ -6,7 +6,7 @@
 
 #include <utility>
 
-namespace crossdesk {
+namespace cacrremote {
 
 WinTray::WinTray(HWND app_hwnd, HICON icon, const std::wstring& tooltip,
                  int language_index)
@@ -123,4 +123,4 @@ bool WinTray::HandleTrayMessage(MSG* msg) {
   }
   return true;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

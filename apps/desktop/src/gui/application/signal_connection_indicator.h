@@ -1,10 +1,10 @@
-#ifndef CROSSDESK_SIGNAL_CONNECTION_INDICATOR_H_
-#define CROSSDESK_SIGNAL_CONNECTION_INDICATOR_H_
+#ifndef CACRREMOTE_SIGNAL_CONNECTION_INDICATOR_H_
+#define CACRREMOTE_SIGNAL_CONNECTION_INDICATOR_H_
 
 #include <chrono>
 #include <optional>
 
-namespace crossdesk {
+namespace cacrremote {
 
 // Presentation state only. The actual connected flag remains authoritative
 // for actions and other UI consumers, including the announcement inbox.
@@ -33,6 +33,6 @@ class SignalConnectionIndicator {
   std::optional<Clock::time_point> disconnected_at_;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

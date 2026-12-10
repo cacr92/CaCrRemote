@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crossdesk_core::gallery_workspace::{GroupNameError, Workspace};
-use crossdesk_core::recent_connection_ids::is_remote_id;
-use crossdesk_core::recent_connections_store;
+use cacrremote_core::gallery_workspace::{GroupNameError, Workspace};
+use cacrremote_core::recent_connection_ids::is_remote_id;
+use cacrremote_core::recent_connections_store;
 use serde::Serialize;
 
 use crate::AppState;
@@ -107,7 +107,7 @@ fn snapshot(state: &AppState, workspace: &Workspace) -> GallerySnapshot {
                     &stored.record.remote_id,
                 ))
                 .ok()
-                .map(|bytes| crossdesk_controller::frame_image::image_base64(&bytes))
+                .map(|bytes| cacrremote_controller::frame_image::image_base64(&bytes))
             });
             GalleryMember {
                 id: member.id.clone(),
@@ -342,7 +342,7 @@ pub fn gallery_stream(
     bandwidth: i32,
 ) -> Result<GallerySnapshot, String> {
     let workspace = state.gallery.update(|workspace| {
-        workspace.stream_settings = crossdesk_core::gallery::StreamSettings::from_indices(
+        workspace.stream_settings = cacrremote_core::gallery::StreamSettings::from_indices(
             resolution, frame_rate, bandwidth,
         )
         .ok_or("画面设置无效")?;
@@ -371,7 +371,7 @@ mod tests {
 
     fn temporary_directory(name: &str) -> PathBuf {
         let directory = std::env::temp_dir().join(format!(
-            "crossdesk-gallery-{name}-{}-{}",
+            "cacrremote-gallery-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

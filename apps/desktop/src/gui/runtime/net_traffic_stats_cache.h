@@ -15,7 +15,7 @@
 #include "minirtc.h"
 #include "runtime/connection_latency.h"
 
-namespace crossdesk::gui_detail {
+namespace cacrremote::gui_detail {
 
 // Fields are independent observations and may come from different reports.
 // Relaxed accesses keep scalar fields safe without publishing other state;
@@ -182,6 +182,6 @@ class NetTrafficStatsCache {
   VideoCodecNames codecs_;
 };
 
-}  // namespace crossdesk::gui_detail
+}  // namespace cacrremote::gui_detail
 
 #endif

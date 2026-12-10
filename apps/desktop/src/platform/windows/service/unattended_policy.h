@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace crossdesk {
+namespace cacrremote {
 // Count completed monitor intervals, excluding time spent suspended.
 class UnattendedHeartbeat {
  public:
@@ -35,4 +35,4 @@ inline UnattendedProcessAction UnattendedAction(bool enabled,
   return target ? UnattendedProcessAction::start
                 : UnattendedProcessAction::keep;
 }
-}  // namespace crossdesk
+}  // namespace cacrremote

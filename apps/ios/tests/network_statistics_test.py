@@ -11,7 +11,7 @@ import unittest
 class NetworkStatisticsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(prefix="crossdesk-network-statistics-")
+        cls.temp = tempfile.TemporaryDirectory(prefix="cacrremote-network-statistics-")
         cls.addClassCleanup(cls.temp.cleanup)
         root = Path(cls.temp.name)
         harness = root / "NetworkStatisticsTests.swift"
@@ -156,7 +156,7 @@ enum NetworkStatisticsTests {
     }
 }
 ''')
-        source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RemoteNetworkStatistics.swift"
+        source = Path(__file__).resolve().parents[1] / "CaCrRemoteMobile/RemoteNetworkStatistics.swift"
         cls.binary = root / "network-statistics-tests"
         subprocess.run(["xcrun", "swiftc", str(source), str(harness), "-o", str(cls.binary)],
                        check=True, capture_output=True, text=True)

@@ -18,7 +18,7 @@
 #include "display_info.h"
 #include "keyboard_layout_mode.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 // int key_code, bool is_down, uint32_t scan_code, bool extended
 using OnKeyAction = void (*)(int, bool, uint32_t, bool, void*);
@@ -95,6 +95,6 @@ class KeyboardCapturer : public DeviceController {
   OnLocalFullscreen on_local_fullscreen_ = nullptr;
 };
 
-}  // namespace crossdesk
+}  // namespace cacrremote
 
 #endif

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 || -z "${CROSSDESK_MACOS_NOTARY_PROFILE:-}" ]]; then
-    echo "Usage: CROSSDESK_MACOS_NOTARY_PROFILE=<keychain-profile> $0 <signed.pkg>" >&2
+if [[ $# -ne 1 || -z "${CACRREMOTE_MACOS_NOTARY_PROFILE:-}" ]]; then
+    echo "Usage: CACRREMOTE_MACOS_NOTARY_PROFILE=<keychain-profile> $0 <signed.pkg>" >&2
     echo "Create the profile with: xcrun notarytool store-credentials <keychain-profile>" >&2
     exit 2
 fi
@@ -14,16 +14,16 @@ if [[ ! -f "$PACKAGE_FILE" || "$PACKAGE_FILE" != *.pkg ]]; then
 fi
 
 pkgutil --check-signature "$PACKAGE_FILE"
-NOTARY_ARGS=(--keychain-profile "$CROSSDESK_MACOS_NOTARY_PROFILE")
-if [[ -n "${CROSSDESK_MACOS_KEYCHAIN:-}" ]]; then
-    NOTARY_ARGS+=(--keychain "$CROSSDESK_MACOS_KEYCHAIN")
+NOTARY_ARGS=(--keychain-profile "$CACRREMOTE_MACOS_NOTARY_PROFILE")
+if [[ -n "${CACRREMOTE_MACOS_KEYCHAIN:-}" ]]; then
+    NOTARY_ARGS+=(--keychain "$CACRREMOTE_MACOS_KEYCHAIN")
 fi
 UPLOAD_ARGS=()
-case "${CROSSDESK_MACOS_NOTARY_S3_ACCELERATION:-true}" in
+case "${CACRREMOTE_MACOS_NOTARY_S3_ACCELERATION:-true}" in
     true) UPLOAD_ARGS+=(--s3-acceleration) ;;
     false) UPLOAD_ARGS+=(--no-s3-acceleration) ;;
     *)
-        echo "CROSSDESK_MACOS_NOTARY_S3_ACCELERATION must be true or false." >&2
+        echo "CACRREMOTE_MACOS_NOTARY_S3_ACCELERATION must be true or false." >&2
         exit 2
         ;;
 esac
@@ -47,7 +47,7 @@ fi
 echo "Waiting for notarization: $SUBMISSION_ID"
 WAIT_STATUS=0
 xcrun notarytool wait "$SUBMISSION_ID" "${NOTARY_ARGS[@]}" \
-    --timeout "${CROSSDESK_MACOS_NOTARY_TIMEOUT:-30m}" \
+    --timeout "${CACRREMOTE_MACOS_NOTARY_TIMEOUT:-30m}" \
     --output-format json > "$RESULT_FILE" || WAIT_STATUS=$?
 cat "$RESULT_FILE"
 STATUS="$(plutil -extract status raw -o - "$RESULT_FILE" 2>/dev/null || true)"

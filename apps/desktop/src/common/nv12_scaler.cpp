@@ -5,7 +5,7 @@
 
 #include "libyuv/planar_functions.h"
 
-namespace crossdesk {
+namespace cacrremote {
 
 int ScaleNv12ViaI420(const uint8_t* src_y, int src_stride_y,
                      const uint8_t* src_uv, int src_stride_uv, int src_width,
@@ -59,4 +59,4 @@ int ScaleNv12ViaI420(const uint8_t* src_y, int src_stride_y,
   return 0;
 }
 
-}  // namespace crossdesk
+}  // namespace cacrremote

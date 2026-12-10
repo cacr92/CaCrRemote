@@ -8,7 +8,7 @@
 
 #include "rd_log.h"
 
-namespace crossdesk::clipboard_detail {
+namespace cacrremote::clipboard_detail {
 namespace {
 
 decltype(&fuse_get_context) get_context = nullptr;
@@ -48,8 +48,8 @@ class Fuse2Mount final : public FuseMount {
       return Self()->Read(data, size, offset, info->fh);
     };
     ops.release = [](const char*, struct fuse_file_info* info) { return Self()->Release(info->fh); };
-    char program[] = "crossdesk-clipboard", option[] = "-o";
-    char flags[] = "ro,nodev,nosuid,noexec,default_permissions,fsname=crossdesk-clipboard";
+    char program[] = "cacrremote-clipboard", option[] = "-o";
+    char flags[] = "ro,nodev,nosuid,noexec,default_permissions,fsname=cacrremote-clipboard";
     char* argv[] = {program, option, flags};
     struct fuse_args args = FUSE_ARGS_INIT(3, argv);
     get_context = context_;
@@ -94,4 +94,4 @@ std::unique_ptr<FuseMount> MountFuse2(FileSystem& files, const std::string& path
   return mount;
 }
 
-}  // namespace crossdesk::clipboard_detail
+}  // namespace cacrremote::clipboard_detail
