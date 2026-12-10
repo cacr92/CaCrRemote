@@ -250,6 +250,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-screen-capture-kit",
  "plist",
+ "serde_json",
  "sha2",
  "windows",
  "windows-core",
