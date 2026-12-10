@@ -106,6 +106,7 @@ version = "0.1.0"
 dependencies = [
  "cacrremote-controller",
  "cacrremote-minirtc",
+ "serde_json",
 ]
 
 [[package]]

@@ -724,7 +724,8 @@ impl Drop for Peer {
 /// this call; `params`, `user_id` and the callback context must outlive the peer.
 unsafe fn create_peer(context: &PeerContext, config: &PeerConfig) -> *mut MiniRtcPeerPtr {
     let params = &context.params;
-    let log_path = context._user_id.as_ptr();
+    // A null directory selects `params.log_path`, filled from the config.
+    let log_path: *const c_char = std::ptr::null();
     let codec = config.codec.raw();
     match &config.proxy {
         None => unsafe { MiniRtcCreatePeerWithVideoCodec(params, log_path, codec) },

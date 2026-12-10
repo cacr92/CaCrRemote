@@ -9,3 +9,6 @@ description = "MiniRTC transport for the CaCrRemote controller session"
 [dependencies]
 cacrremote-controller = { path = "../cacrremote-controller" }
 cacrremote-minirtc = { path = "../cacrremote-minirtc" }
+
+[dev-dependencies]
+serde_json = "1"
