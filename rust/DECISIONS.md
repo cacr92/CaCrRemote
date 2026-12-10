@@ -652,3 +652,37 @@ Windows 实机验证。
 需要按新列表重新选择（原实现同样重建 `DisplayN`）。拓扑比较与队列伸缩各有
 1 项单测；输入几何复用各平台已有 `set_displays`，仍需 Windows 实机验证
 热插拔与分辨率切换。
+
+## ADR-025 Windows 无显示器主机：会话开始时接入 usbmmidd 虚拟显示器
+
+**状态**：已接受（2026-12-10）
+
+**背景**：安装包会把 Amyuni usbmmidd_v2 驱动与 `deviceinstaller*.exe` 放在
+可执行文件旁，并运行 `--install-display-driver` 安装驱动，但 Rust 被控端
+启动时若 `capture_displays()` 为空就直接返回 “No capturable display”。
+原 C++ 端在无显示器时由采集器调用 `ProvisionUsbmmiddDisplay` 插入一个虚拟
+连接器（`enableidd 1`），再按驱动支持的模应用临时分辨率；会话结束或物理
+显示器回来时 `enableidd 0` 拔掉自己插入的连接器。
+
+**决策**：
+- 新增 `cacrremote-platform::windows_virtual_display`：`choose_mode` 逐行
+  移植 `ChooseVirtualDisplayMode`（精确匹配 → 请求内最大 → 最小模），适配器
+  判定沿用硬件 ID `usbmmidd` 与描述 “USB Mobile Monitor Virtual Display”。
+- `provision(DEFAULT_MODE)` 只在尚无已附着 usbmmidd 适配器时运行
+  `enableidd 1`，等待 ≤10s 出现适配器，再对 `\\.\DISPLAYn` 应用临时模式；
+  模式选择失败不算插入失败（与原实现“保留驱动默认模式”一致），返回本次
+  插入的连接器数。
+- `Host::start` 在 Windows 且显示器列表为空时调用 `provision`，成功后重新
+  枚举并继续启动，记录“本次插入”标志；`Host::stop` 仅在标志为真时
+  `release()`（`enableidd 0`）。用户自己或其它程序插入的连接器不动。
+- 安装/插入命令用 `std::process` 在包目录内以 `CREATE_NO_WINDOW` 运行，
+  20s 超时后终止；不移植会话 helper IPC 与隐私连接器归属簿记（服务会话
+  尚未迁移），也不移植 `LastAttachedDisplayMode` 记忆。
+
+**后果**：无显示器的 Windows 主机在驱动已安装且进程具备管理员令牌时能
+直接得到采集画面，物理显示器恢复后拓扑复核（ADR-024）会跟随更新。代价：
+标准用户会话里 `enableidd` 因缺少提权返回错误，`start` 仍按原行为报
+“No capturable display”；原实现此时改走服务提供的 session helper。接口
+签名由 `x86_64-pc-windows-msvc` 交叉 clippy 校验，纯策略与适配器判定有
+6 项 Windows 单测；插入/拔出、模式切换与 Explorer 画面仍需 Windows 实机
+验证。

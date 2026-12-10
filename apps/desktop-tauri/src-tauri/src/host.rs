@@ -408,6 +408,9 @@ pub struct Host {
     peers: Arc<Mutex<PeerSet>>,
     lan_status: Arc<Mutex<LanStatus>>,
     lan_commands: Arc<Mutex<Option<Sender<LanCommand>>>>,
+    /// A headless Windows session plugged the prepared virtual display.
+    #[cfg(target_os = "windows")]
+    virtual_display: Arc<AtomicBool>,
 }
 
 impl Host {
@@ -420,6 +423,28 @@ impl Host {
             .lock()
             .map(|snapshot| snapshot.clone())
             .unwrap_or_default()
+    }
+
+    /// A headless Windows host plugs the usbmmidd display the installer
+    /// prepared, so capture starts against a real target instead of failing.
+    fn ensure_display(&self, displays: Vec<DisplaySpec>) -> Result<Vec<DisplaySpec>, String> {
+        #[cfg(target_os = "windows")]
+        let mut displays = displays;
+        #[cfg(target_os = "windows")]
+        if displays.is_empty() {
+            use cacrremote_platform::windows_virtual_display::{provision, DEFAULT_MODE};
+            match provision(DEFAULT_MODE) {
+                Ok(plugged) => {
+                    self.virtual_display.store(plugged > 0, Ordering::Relaxed);
+                    displays = capture_displays()?;
+                }
+                Err(error) => log_warn!("Virtual display unavailable: {error}"),
+            }
+        }
+        if displays.is_empty() {
+            return Err("No capturable display".into());
+        }
+        Ok(displays)
     }
 
     #[expect(
@@ -449,9 +474,7 @@ impl Host {
             return Err("Register this device before hosting".into());
         }
         let displays = capture_displays()?;
-        if displays.is_empty() {
-            return Err("No capturable display".into());
-        }
+        let displays = self.ensure_display(displays)?;
         let fps = fps.clamp(1, 120);
         self.lock_on_disconnect
             .store(config.is_lock_on_disconnect(), Ordering::Relaxed);
@@ -575,6 +598,14 @@ impl Host {
         }
         if let Ok(mut commands) = self.lan_commands.lock() {
             commands.take();
+        }
+        // Unplug only a display this host plugged; a driver the user set up
+        // for other programs keeps its connector.
+        #[cfg(target_os = "windows")]
+        if self.virtual_display.swap(false, Ordering::Relaxed) {
+            if let Err(error) = cacrremote_platform::windows_virtual_display::release() {
+                log_warn!("Could not release the virtual display: {error}");
+            }
         }
     }
 
