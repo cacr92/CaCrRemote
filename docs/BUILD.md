@@ -34,7 +34,7 @@ cargo build
 cargo run
 ```
 
-当 MiniRTC 子模块或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。Windows/Linux 平台后端、隐私覆盖、麦克风采集与安装包打包仍在平台单元中，当前 macOS 被控端可采集屏幕并注入输入。
+当 MiniRTC 子模块或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。发布构建还需设置 `CROSSDESK_VERSION` 与 `CROSSDESK_UPDATE_PUBLIC_KEY`（与 C++ 构建相同的变量），并将 `crossdesk_updater` 与主程序一起放入应用包，更新检查与签名校验才能生效。Windows/Linux 平台后端、隐私覆盖、麦克风采集与安装包打包仍在平台单元中，当前 macOS 被控端可采集屏幕并注入输入，更新器可下载并调用系统安装器。
 
 ## Windows
 

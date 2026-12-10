@@ -1563,6 +1563,105 @@
     }
   }
 
+  let updateEnvelope = "";
+  let updateUrl = "";
+  let updateTimer = null;
+
+  function stopUpdatePoll() {
+    if (updateTimer !== null) {
+      clearInterval(updateTimer);
+      updateTimer = null;
+    }
+  }
+
+  function startUpdatePoll() {
+    stopUpdatePoll();
+    updateTimer = setInterval(async () => {
+      try {
+        renderUpdateState(await invoke("update_state"));
+      } catch {
+        stopUpdatePoll();
+      }
+    }, 500);
+  }
+
+  function renderUpdateState(state) {
+    const status = $("#update-status");
+    $("#cancel-update").hidden = !["downloading", "preparing"].includes(state.state);
+    if (state.state === "downloading") {
+      status.textContent = i18n.t("正在下载更新") + " " + state.progress + "%";
+    } else if (state.state === "preparing") {
+      status.textContent = i18n.t("正在准备更新…");
+    } else if (state.state === "ready") {
+      status.textContent = i18n.t("正在安装…");
+      stopUpdatePoll();
+    } else if (state.state === "failed") {
+      status.textContent = state.error || i18n.t("更新失败，请稍后重试。");
+      stopUpdatePoll();
+    }
+    if (!["downloading", "preparing"].includes(state.state)) $("#cancel-update").hidden = true;
+  }
+
+  function describeUpdate(result) {
+    const status = $("#update-status");
+    updateEnvelope = "";
+    updateUrl = "";
+    $("#install-update").hidden = true;
+    $("#update-download").hidden = true;
+    if (result.status === "available") {
+      updateEnvelope = result.envelope || "";
+      updateUrl = result.downloadUrl || "";
+      status.textContent =
+        i18n.t("发现新版本 {0}").replace("{0}", "v" + result.version) +
+        (result.releaseName ? " · " + result.releaseName : "");
+      $("#install-update").hidden = !updateEnvelope;
+      $("#update-download").hidden = !!updateEnvelope || !updateUrl;
+    } else if (result.status === "up-to-date") {
+      status.textContent = i18n.t("已是最新版本") + " (v" + result.currentVersion + ")";
+    } else {
+      status.textContent = i18n.t("检查更新失败，请稍后重试。");
+    }
+  }
+
+  async function checkUpdate() {
+    $("#update-status").textContent = i18n.t("正在检查更新…");
+    $("#install-update").hidden = true;
+    $("#update-download").hidden = true;
+    try {
+      describeUpdate(await invoke("update_check"));
+    } catch (error) {
+      $("#update-status").textContent = String(error);
+    }
+  }
+
+  async function installUpdate() {
+    if (!updateEnvelope) return;
+    try {
+      if (!(await invoke("update_start", { envelope: updateEnvelope }))) {
+        toast(i18n.t("此安装不支持应用内更新，请从发布页下载。"), true);
+        return;
+      }
+      $("#install-update").hidden = true;
+      renderUpdateState(await invoke("update_state"));
+      startUpdatePoll();
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  async function cancelUpdate() {
+    try {
+      await invoke("update_cancel");
+      const state = await invoke("update_state");
+      renderUpdateState(state);
+      if (state.state === "idle") {
+        $("#update-status").textContent = i18n.t("更新已取消");
+      }
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
   function toast(message, isError) {
     const element = $("#toast");
     element.textContent = message;
@@ -1646,6 +1745,12 @@
     });
     $("#host-start").addEventListener("click", startHost);
     $("#export-diagnostics").addEventListener("click", exportDiagnostics);
+    $("#check-update").addEventListener("click", checkUpdate);
+    $("#install-update").addEventListener("click", installUpdate);
+    $("#cancel-update").addEventListener("click", cancelUpdate);
+    $("#update-download").addEventListener("click", () => {
+      if (updateUrl) invoke("open_url", { url: updateUrl });
+    });
     $("#host-stop").addEventListener("click", async () => {
       await invoke("stop_host");
       renderHost(await invoke("host_snapshot"));
@@ -1869,6 +1974,7 @@
       renderFileTransfers(transfersSnapshot);
       galleryApplied = ++gallerySequence;
       renderGallery(gallerySnapshot);
+      invoke("update_state").then(renderUpdateState).catch(() => {});
       if (listen) {
         await listen("session", (event) => renderSession(event.payload));
         await listen("host", (event) => renderHost(event.payload));

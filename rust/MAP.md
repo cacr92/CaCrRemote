@@ -112,7 +112,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 8b-9 | `macos/clipboard.mm`（NSPasteboard 文本/文件 URL、128 文件上限、changeCount） | `crossdesk-platform::macos_clipboard` | gated | 单测 1 项（通用剪贴板可访问、changeCount 稳定）；`RunClipboardMonitor`/`WakeClipboardMonitor` 在 `apps/` 无调用者，未移植；写盘/读文件需剪贴板权限实机验证 |
 | 8b-10 | `macos/clipboard_file_offer.mm`（marker + token 的 Finder 粘贴检测、FSEvents 全盘监听、16 任务上限、`.crossdesk-receiving-*` 暂存与 `renameatx_np(RENAME_EXCL)` 重名副本） | `crossdesk-platform::macos_file_offer` | gated | 单测 3 项（复制的 marker 触发批次落盘并删除 marker、错误 token 的伪造 marker 不消费、同名文件保留为 " (1)" 副本）；Finder 实机粘贴需剪贴板权限验证 |
 | 8b-11 | `macos/screen_lock.cpp`（`CGSessionCopyCurrentDictionary` 控制台/锁屏查询、login.framework `SACLockScreenImmediate` 运行时解析） | `crossdesk-platform::macos_screen_lock` | gated | 单测 1 项（查询返回三态之一）；锁屏调用有副作用，未在测试中执行 |
-| 8b | macOS 隐私 / 托盘 / 解锁 / 权限迁移 | 部分落地（8b-5 自启动、8b-11 断线锁屏） | porting | 隐私/托盘/解锁需 macOS 平台环境 |
+| 8b | macOS 隐私 / 托盘 / 解锁 / 权限迁移 | 部分落地（8b-5 自启动、8b-11 断线锁屏、8b-12 单实例、8b-13 更新 helper 平台） | porting | 单实例（launcher/client `flock`、符号链接/属主拒绝）5 项单测；更新平台 helper（私有临时目录、job 目录、引号、维护 FIFO、锁前缀、提权安装）6 项单测；隐私覆盖/托盘交互仍待 |
 | 8e | `common/nv12_scaler.cpp`（I420 分离色度后缩放） | `crossdesk-platform::nv12_scaler` | gated | 单测 3 项（同尺寸恒等、双向缩放、非法几何/短缓冲拒绝）；与 C++ 参考实现 25 组随机输入 × 4 种滤波逐字节一致 |
 | 8c-1 | `capture_backend_policy.h`、`screen_capture_method.h`、`display_info.h`、`display_presence.h`、`display_label.h`、`hdr_tone_map_math.h`、`dxgi_capture_schedule.h`、`dxgi_cursor_state.h`、`secure_desktop_cursor_state.h`、`headless_recovery.h` | `crossdesk-platform::{windows_capture,hdr_tone_map}` | gated | 单测 17 项（后端顺序、显示存在性矩阵、合盖 GDI、目标身份、无头去抖/重试、光标修订、安全桌面 28 字节快照与 1.5s 失效、DXGI 节奏与超时、HDR 半精度解码/色调映射/短缓冲）
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |
@@ -132,7 +132,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 已拆分至 6z（会话）、6m（隐私）、6av（缩略图）、8b-5（自动启动） | gated | 无剩余独立逻辑；隐私覆盖窗口与托盘交互随单元 8b |
 | 6g | `updater/update_core.*`（签名信封、发布文件名、包校验、安装顺序） | `updater.rs` | gated | 单测 8 项（Ed25519 签名/篡改、平台/版本/URL 规则、SHA-256、包与文本、安装顺序） |
-| 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | `update_controller.rs` | porting | 状态机 9 项单测（重启后中断/失败/已确认回执、下载→准备→提交、取消、超时、helper 错误、不支持安装）；平台 `UpdateRuntime` 实现与 HTTP 下载随单元 8 |
+| 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | `update_controller.rs`、`crossdesk-platform::macos_update`、Tauri `update.rs` + `crossdesk_updater` bin | gated | 状态机 9 项单测 + 平台 6 项（私有 0700 临时目录、job 目录属主/权限/符号链接、shell/AppleScript 引号、维护 FIFO 探测、锁前缀）；Tauri 侧 ureq 下载（进度/取消/代理/不跟随重定向）、helper 协调与 osascript 提权安装、关于页检查/下载/安装/取消；发布构建需传 `CROSSDESK_VERSION` 与 `CROSSDESK_UPDATE_PUBLIC_KEY` |
 | 6i | `gui/runtime/` 小型状态机（host_ip_policy、disconnect_lock_policy、connection_latency、device_presence_cache、confirmed_video_frame_rate、cursor_position、display_resolution_state、display_resolution_restoration） | `gui_state.rs` | gated | 单测 16 项（策略/去抖/过期/帧率确认/光标映射/分辨率握手与回滚） |
 | 6j | `gui/runtime/device_identity_store.*` | `identity_store.rs` | gated | 单测 7 项（私有 0600 文档、flock 争用、损坏/超限拒绝、无变化不重写）；Windows 锁随单元 8 |
 | 6k | `gui/runtime/announcement_inbox.*` | `announcement_inbox.rs` | gated | 单测 9 项（scope 分文件、摘要 200/正文 20 分页、12s 截止、pending_catalog、协议校验、已读/忽略持久化）；主机名规范化由单元 9 的 MiniRTC 适配层提供；Tauri 信令接线与公告面板见单元 7 |

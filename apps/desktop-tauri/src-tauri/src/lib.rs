@@ -9,6 +9,7 @@ mod gallery;
 mod host;
 mod session;
 mod transfers;
+pub mod update;
 mod viewer_clipboard;
 
 use std::path::{Path, PathBuf};
@@ -54,6 +55,7 @@ struct AppState {
     session: session::Session,
     host: host::Host,
     gallery: gallery::Gallery,
+    updates: update::Updates,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -1019,6 +1021,7 @@ fn initialize() -> AppState {
     log_info!("CrossDesk desktop (Tauri) starting");
     let identity = IdentityCache::load(&paths.cache_dir);
     let gallery = gallery::Gallery::new(&paths.cache_dir.join("thumbnails"));
+    let updates = update::Updates::new(paths.cache_dir.join("update"));
     AppState {
         config: Mutex::new(config),
         paths,
@@ -1026,11 +1029,25 @@ fn initialize() -> AppState {
         session: session::Session::new(),
         host: host::Host::new(),
         gallery,
+        updates,
     }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // One instance per user, matching the desktop launcher; the update helper
+    // waits on these same locks after the window closes.
+    #[cfg(target_os = "macos")]
+    let instance = crossdesk_platform::single_instance::SingleInstanceGuard::new(APP_NAME);
+    #[cfg(target_os = "macos")]
+    if instance.try_acquire(crossdesk_platform::single_instance::InstanceRole::Launcher)
+        != crossdesk_platform::single_instance::InstanceResult::Acquired
+        || instance.try_acquire(crossdesk_platform::single_instance::InstanceRole::Client)
+            != crossdesk_platform::single_instance::InstanceResult::Acquired
+    {
+        log_warn!("CrossDesk is already running");
+        return;
+    }
     let state = initialize();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1130,7 +1147,11 @@ pub fn run() {
             open_url,
             build_info,
             diagnostic_file_name,
-            export_diagnostics
+            export_diagnostics,
+            update::update_check,
+            update::update_state,
+            update::update_start,
+            update::update_cancel
         ])
         .build(tauri::generate_context!())
         .expect("error while running the CrossDesk desktop app");

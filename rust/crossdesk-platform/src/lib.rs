@@ -26,8 +26,12 @@ pub mod macos_sck;
 pub mod macos_screen_lock;
 #[cfg(target_os = "macos")]
 pub mod macos_system_info;
+#[cfg(target_os = "macos")]
+pub mod macos_update;
 pub mod nv12_scaler;
 pub mod sdr_color;
+#[cfg(unix)]
+pub mod single_instance;
 pub mod video_resolution;
 pub mod windows_capture;
 

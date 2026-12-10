@@ -62,11 +62,23 @@ is not wired yet; `bundle.active` is off until installers are packaged.
 - The window shows recent connections with previews and presence, a session
   panel with display selection, remote resolution and video settings, and a
   remote file browser, and an About page that exports a bounded diagnostic ZIP.
+- The About page checks `version.crossdesk.cn`, verifies the signed envelope and
+  downloads the package through the configured full proxy; the relocated
+  `crossdesk_updater` helper coordinates the macOS installer (administrator
+  dialog, maintenance lock, restart) exactly like the C++ updater.
 - Saving settings applies the macOS login item; the app starts hosting when an
   identity exists and shows a tray icon (show, settings, quit), hiding the
-  window instead of exiting.
+  window instead of exiting. One instance owns the same per-user `flock` roles
+  as the C++ client, and the update helper waits on them after the window
+  closes.
+
+Release builds must set `CROSSDESK_VERSION` and `CROSSDESK_UPDATE_PUBLIC_KEY`
+(the same variables the C++ build uses) so that the compiled signing key and
+version match the release manifest; the `crossdesk_updater` binary has to sit
+next to the main executable inside the app bundle. The bundle identifier is
+`com.kunkundi.crossdesk`, the C++ client's, so macOS keeps existing screen
+recording and accessibility grants.
 
 Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows and
-Linux capture/input backends, the privacy overlay, microphone capture,
-conversation unlock and the platform installer still follow the platform
-units.
+Linux capture/input backends, the privacy overlay, microphone capture and
+conversation unlock still follow the platform units.
