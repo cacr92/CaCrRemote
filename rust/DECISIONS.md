@@ -907,3 +907,32 @@ Windows 实机验证。
 3 项会话页交互测试（文本键、输入法提交、Windows 拼音键）覆盖；真实
 IME、非美式布局与各远端平台的文本注入仍需实机验证。原生钩子未移植时，
 会话窗口失焦后不再捕获按键，与浏览器事件模型一致。
+
+## ADR-033 Windows 虚拟显示器：无头启动沿用上次物理显示器分辨率
+
+**状态**：已接受（2026-12-10）
+
+**背景**：原 C++ 被控端在无显示器主机插入 usbmmidd 虚拟显示器时，用
+`ResolveVirtualDisplayMode` 读取上次真实屏幕的像素模式，而不是固定的
+1080p，否则远端画面会与用户平时的桌面比例/分辨率不一致。Tauri 迁移的
+`provision` 只接受硬编码的 `DEFAULT_MODE`。
+
+**决策**：
+- `windows_virtual_display::resolve_virtual_mode(remember_attached)` 移植
+  原逻辑：同时读 HKLM 与 HKCU 的 `SOFTWARE\CaCrRemote`，`LastAttachedDisplayModeV2`
+  为 16 字节原子记录（`i32` 宽、`i32` 高、`u64` FILETIME 观测时间），取
+  时间戳最新的有效记录；没有 V2 时迁移旧版 `LastAttachedDisplayMode`
+  打包 DWORD（`width << 16 | height`）。两侧都按 64 位视图读写。
+- 仅在没有任何 usbmmidd 输出附着桌面时才观测当前物理显示器，避免重新
+  插回的真实屏幕短暂克隆回退显示器的模式被记住；观测到新值或首次值
+  时刷新时间戳，并只在记录不一致时写入两侧注册表（稳态探测不写）。
+- `query_attached_physical_mode` 排除 RDP 会话、镜像/远程适配器与
+  usbmmidd 适配器，并要求 GDI 适配器出现在 CCD 活动路径（按源设备名
+  匹配），每个适配器还须有带真实 `DeviceID` 的已激活显示器，以过滤
+  转换器残留的幻影目标；优先取主显示器。
+- Tauri 被控端 `host.rs::ensure_display` 改为 `provision(resolve_virtual_mode(true))`。
+
+**后果**：无头 Windows 主机插入虚拟显示器时沿用用户上次的桌面分辨率；
+3 项单测覆盖记录往返、旧版打包迁移与尺寸边界，`x86_64-pc-windows-msvc`
+交叉 clippy 通过；注册表写入与真实多显示器/热插拔场景仍需 Windows
+实机验证。

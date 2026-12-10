@@ -7,20 +7,41 @@
 //! mode the driver advertises. Both commands need an elevated token, so a
 //! standard-user session reports an error and the host keeps its old behavior.
 
+use std::mem::size_of;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use windows::Win32::Devices::Display::{
+    DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
+    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+    DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO,
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
+    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY, QDC_ONLY_ACTIVE_PATHS,
+};
+use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LUID};
 use windows_sys::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
-    DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISP_CHANGE_SUCCESSFUL, DM_BITSPERPEL, DM_PELSHEIGHT,
-    DM_PELSWIDTH, ENUM_CURRENT_SETTINGS,
+    DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_MIRRORING_DRIVER,
+    DISPLAY_DEVICE_PRIMARY_DEVICE, DISPLAY_DEVICE_REMOTE, DISP_CHANGE_SUCCESSFUL, DM_BITSPERPEL,
+    DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS,
 };
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegGetValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+    HKEY_LOCAL_MACHINE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY, RRF_RT_REG_BINARY,
+    RRF_RT_REG_DWORD, RRF_SUBKEY_WOW6464KEY,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
 
 /// A requested virtual-screen size, in pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VirtualDisplayMode {
     pub width: i32,
     pub height: i32,
@@ -308,6 +329,401 @@ pub fn release() -> Result<(), String> {
     Ok(())
 }
 
+// The remembered physical mode, from `usbmmidd_virtual_display.cpp`: one
+// atomic record per hive so a headless host starts at the resolution the last
+// real screen used. HKLM also serves a pre-login SYSTEM host.
+const REMEMBERED_KEY: &str = "SOFTWARE\\CaCrRemote";
+const REMEMBERED_MODE_VALUE: &str = "LastAttachedDisplayModeV2";
+const REMEMBERED_MODE_LEGACY_VALUE: &str = "LastAttachedDisplayMode";
+const REMEMBERED_RECORD_SIZE: usize = 16;
+const MAX_DISPLAY_EDGE: i32 = 16384;
+const DISPLAYCONFIG_PATH_ACTIVE: u32 = 1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RememberedMode {
+    mode: VirtualDisplayMode,
+    observed_at: u64,
+}
+
+static REMEMBERED_MODE: Mutex<Option<RememberedMode>> = Mutex::new(None);
+
+fn valid_mode(mode: VirtualDisplayMode) -> bool {
+    mode.width > 0
+        && mode.height > 0
+        && mode.width <= MAX_DISPLAY_EDGE
+        && mode.height <= MAX_DISPLAY_EDGE
+}
+
+fn encode_remembered(record: RememberedMode) -> [u8; REMEMBERED_RECORD_SIZE] {
+    let mut bytes = [0u8; REMEMBERED_RECORD_SIZE];
+    bytes[0..4].copy_from_slice(&record.mode.width.to_ne_bytes());
+    bytes[4..8].copy_from_slice(&record.mode.height.to_ne_bytes());
+    bytes[8..16].copy_from_slice(&record.observed_at.to_ne_bytes());
+    bytes
+}
+
+fn decode_remembered(bytes: &[u8]) -> Option<RememberedMode> {
+    if bytes.len() != REMEMBERED_RECORD_SIZE {
+        return None;
+    }
+    let record = RememberedMode {
+        mode: VirtualDisplayMode {
+            width: i32::from_ne_bytes(bytes[0..4].try_into().ok()?),
+            height: i32::from_ne_bytes(bytes[4..8].try_into().ok()?),
+        },
+        observed_at: u64::from_ne_bytes(bytes[8..16].try_into().ok()?),
+    };
+    valid_mode(record.mode).then_some(record)
+}
+
+/// The packed DWORD earlier versions wrote as `width << 16 | height`.
+fn legacy_remembered(packed: u32) -> Option<RememberedMode> {
+    let mode = VirtualDisplayMode {
+        width: (packed >> 16) as i32,
+        height: (packed & 0xffff) as i32,
+    };
+    valid_mode(mode).then_some(RememberedMode {
+        mode,
+        observed_at: 0,
+    })
+}
+
+/// 100 ns ticks since 1601, the unit `GetSystemTimeAsFileTime` stores.
+fn filetime_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64 / 100 + 116_444_736_000_000_000)
+        .unwrap_or(0)
+}
+
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn read_remembered(hive: HKEY) -> Option<RememberedMode> {
+    let subkey = wide(REMEMBERED_KEY);
+    let value = wide(REMEMBERED_MODE_VALUE);
+    let mut bytes = [0u8; REMEMBERED_RECORD_SIZE];
+    let mut size = bytes.len() as u32;
+    let mut kind = 0u32;
+    // SAFETY: both names are NUL-terminated and the buffer is 16 bytes, as
+    // `size` states; the flags pin the 64-bit registry view.
+    let status = unsafe {
+        RegGetValueW(
+            hive,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY,
+            &mut kind,
+            bytes.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status == 0 && size as usize == REMEMBERED_RECORD_SIZE {
+        if let Some(record) = decode_remembered(&bytes) {
+            return Some(record);
+        }
+    }
+    let legacy = wide(REMEMBERED_MODE_LEGACY_VALUE);
+    let mut packed = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the value name is NUL-terminated and `packed` is four bytes.
+    let status = unsafe {
+        RegGetValueW(
+            hive,
+            subkey.as_ptr(),
+            legacy.as_ptr(),
+            RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY,
+            &mut kind,
+            (&mut packed as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    (status == 0).then(|| legacy_remembered(packed)).flatten()
+}
+
+fn write_remembered(hive: HKEY, record: RememberedMode) {
+    let subkey = wide(REMEMBERED_KEY);
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: the name is NUL-terminated; the null security attributes and
+    // disposition pointer are documented as optional.
+    let status = unsafe {
+        RegCreateKeyExW(
+            hive,
+            subkey.as_ptr(),
+            0,
+            std::ptr::null(),
+            0,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            std::ptr::null(),
+            &mut key,
+            std::ptr::null_mut(),
+        )
+    };
+    if status != 0 || key.is_null() {
+        return;
+    }
+    let value = wide(REMEMBERED_MODE_VALUE);
+    let bytes = encode_remembered(record);
+    // SAFETY: `key` is open for writing and `bytes` outlives the call.
+    unsafe {
+        RegSetValueExW(
+            key,
+            value.as_ptr(),
+            0,
+            REG_BINARY,
+            bytes.as_ptr(),
+            bytes.len() as u32,
+        );
+        RegCloseKey(key);
+    }
+}
+
+fn is_embedded_or_virtual_target(technology: DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY) -> bool {
+    technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+        || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS
+        || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+        || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED
+        || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST
+        || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED
+        || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL
+}
+
+/// `HasDisplayTargetIdentity`: EDID, a monitor interface, or a built-in/IDD
+/// target; a phantom monitor path is not an identity.
+fn has_display_target_identity(target: &DISPLAYCONFIG_TARGET_DEVICE_NAME) -> bool {
+    // SAFETY: the flags union is initialized by the driver query.
+    let edid_valid = unsafe { target.flags.Anonymous.Anonymous._bitfield } & 1 != 0;
+    is_embedded_or_virtual_target(target.outputTechnology)
+        || edid_valid
+        || (target.monitorDevicePath[0] != 0
+            && !contains_case_insensitive(
+                &from_units(&target.monitorDevicePath),
+                "Default_Monitor",
+            ))
+}
+
+fn device_name_text(units: &[u16]) -> String {
+    from_units(units)
+}
+
+fn display_header(
+    kind: windows::Win32::Devices::Display::DISPLAYCONFIG_DEVICE_INFO_TYPE,
+    size: usize,
+    adapter_id: LUID,
+    id: u32,
+) -> windows::Win32::Devices::Display::DISPLAYCONFIG_DEVICE_INFO_HEADER {
+    windows::Win32::Devices::Display::DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        r#type: kind,
+        size: size as u32,
+        adapterId: adapter_id,
+        id,
+    }
+}
+
+/// `ActivePhysicalDisplays`: GDI device names of active non-indirect outputs.
+/// `false` means CCD could not be queried, so callers may fall back to GDI.
+fn active_physical_displays() -> (Vec<String>, bool) {
+    let mut queried = false;
+    for _attempt in 0..4 {
+        let mut path_count = 0u32;
+        let mut mode_count = 0u32;
+        // SAFETY: both counts are writable.
+        if unsafe {
+            GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
+        } != ERROR_SUCCESS
+        {
+            break;
+        }
+        queried = true;
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count.max(1) as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count.max(1) as usize];
+        // SAFETY: the buffers have the sizes the previous call asked for.
+        let result = unsafe {
+            QueryDisplayConfig(
+                QDC_ONLY_ACTIVE_PATHS,
+                &mut path_count,
+                paths.as_mut_ptr(),
+                &mut mode_count,
+                modes.as_mut_ptr(),
+                None,
+            )
+        };
+        // A topology change between the two calls needs a fresh size.
+        if result == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if result != ERROR_SUCCESS {
+            break;
+        }
+        let mut devices = Vec::new();
+        for path in paths.iter().take(path_count as usize) {
+            if path.flags & DISPLAYCONFIG_PATH_ACTIVE == 0
+                || !path.targetInfo.targetAvailable.as_bool()
+            {
+                continue;
+            }
+            if path.targetInfo.outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED
+                || path.targetInfo.outputTechnology
+                    == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL
+            {
+                continue;
+            }
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+                header: display_header(
+                    DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                    size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>(),
+                    path.targetInfo.adapterId,
+                    path.targetInfo.id,
+                ),
+                ..Default::default()
+            };
+            // SAFETY: the header describes this writable structure.
+            if unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } != 0
+                || !has_display_target_identity(&target)
+            {
+                continue;
+            }
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+                header: display_header(
+                    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                    size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(),
+                    path.sourceInfo.adapterId,
+                    path.sourceInfo.id,
+                ),
+                ..Default::default()
+            };
+            // SAFETY: the header describes this writable structure.
+            if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 {
+                continue;
+            }
+            devices.push(device_name_text(&source.viewGdiDeviceName));
+        }
+        return (devices, queried);
+    }
+    (Vec::new(), queried)
+}
+
+/// `QueryAttachedPhysicalDisplayMode`: the primary real monitor's current
+/// pixel mode, or `None` for a headless or RDP desktop.
+pub fn query_attached_physical_mode() -> Option<VirtualDisplayMode> {
+    // SAFETY: GetSystemMetrics has no preconditions.
+    if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 {
+        return None;
+    }
+    let (sources, queried) = active_physical_displays();
+    let mut attached: Option<VirtualDisplayMode> = None;
+    for index in 0.. {
+        // SAFETY: all-zeroes is a valid `DISPLAY_DEVICEW`; `cb` is set.
+        let mut adapter: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+        adapter.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+        // SAFETY: a null device asks for adapters; the structure is writable.
+        if unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut adapter, 0) } == 0 {
+            break;
+        }
+        let flags = adapter.StateFlags;
+        if flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0
+            || flags & (DISPLAY_DEVICE_MIRRORING_DRIVER | DISPLAY_DEVICE_REMOTE) != 0
+            || is_usbmmidd(
+                &from_units(&adapter.DeviceString),
+                &from_units(&adapter.DeviceID),
+            )
+        {
+            continue;
+        }
+        // A converter can keep a stale GDI monitor after its target vanished;
+        // once CCD answers, require the corresponding active path.
+        if queried
+            && !sources
+                .iter()
+                .any(|device| device.eq_ignore_ascii_case(&from_units(&adapter.DeviceName)))
+        {
+            continue;
+        }
+        let mut present = false;
+        for child in 0.. {
+            // SAFETY: all-zeroes is a valid `DISPLAY_DEVICEW`; `cb` is set.
+            let mut monitor: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
+            monitor.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+            // SAFETY: enumerates monitors of a live adapter name.
+            if unsafe { EnumDisplayDevicesW(adapter.DeviceName.as_ptr(), child, &mut monitor, 0) }
+                == 0
+            {
+                break;
+            }
+            present = monitor.StateFlags & DISPLAY_DEVICE_ACTIVE != 0
+                && monitor.DeviceID[0] != 0
+                && !contains_case_insensitive(&from_units(&monitor.DeviceID), "Default_Monitor");
+            if present {
+                break;
+            }
+        }
+        let Some(mode) = enumerate(&adapter.DeviceName, ENUM_CURRENT_SETTINGS) else {
+            continue;
+        };
+        let current = VirtualDisplayMode {
+            width: mode.dmPelsWidth as i32,
+            height: mode.dmPelsHeight as i32,
+        };
+        if !present || !valid_mode(current) {
+            continue;
+        }
+        if attached.is_none() || flags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0 {
+            attached = Some(current);
+        }
+        if flags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0 {
+            break;
+        }
+    }
+    attached
+}
+
+/// `ResolveVirtualDisplayMode`: remember the attached screen's mode for the
+/// next headless start, preferring the newest record across both hives.
+pub fn resolve_virtual_mode(remember_attached: bool) -> VirtualDisplayMode {
+    let mut remembered = REMEMBERED_MODE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut saved = remembered.unwrap_or_default();
+    for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        if let Some(record) = read_remembered(hive) {
+            if valid_mode(record.mode)
+                && (!valid_mode(saved.mode) || record.observed_at > saved.observed_at)
+            {
+                saved = record;
+            }
+        }
+    }
+    // A reattached screen may briefly clone the fallback monitor; only a
+    // desktop without any usbmmidd output describes the user's real mode.
+    if remember_attached && attached_count() == 0 {
+        if let Some(mode) = query_attached_physical_mode() {
+            if !valid_mode(saved.mode) || saved.mode != mode {
+                saved = RememberedMode {
+                    mode,
+                    observed_at: filetime_now(),
+                };
+            }
+            // Propagate a record another process or hive observed first.
+            for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+                let current = read_remembered(hive);
+                if current.is_some_and(|record| {
+                    record.mode == saved.mode && record.observed_at == saved.observed_at
+                }) {
+                    continue;
+                }
+                write_remembered(hive, saved);
+            }
+        }
+    }
+    *remembered = Some(saved);
+    if valid_mode(saved.mode) {
+        saved.mode
+    } else {
+        DEFAULT_MODE
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +791,37 @@ mod tests {
         assert!(contains_case_insensitive("usbmmidd", "usbmmidd"));
         assert!(!contains_case_insensitive("usbmmid", "usbmmidd"));
         assert!(contains_case_insensitive("anything", ""));
+    }
+
+    #[test]
+    fn remembered_records_round_trip_with_their_timestamp() {
+        let record = RememberedMode {
+            mode: mode(2560, 1440),
+            observed_at: 133_000_000_000_000_001,
+        };
+        assert_eq!(decode_remembered(&encode_remembered(record)), Some(record));
+        assert_eq!(decode_remembered(&[0; 15]), None);
+    }
+
+    #[test]
+    fn legacy_packed_modes_migrate_only_when_valid() {
+        assert_eq!(
+            legacy_remembered(1920 << 16 | 1080),
+            Some(RememberedMode {
+                mode: mode(1920, 1080),
+                observed_at: 0,
+            })
+        );
+        assert_eq!(legacy_remembered(0), None);
+        assert_eq!(legacy_remembered(u32::MAX), None);
+    }
+
+    #[test]
+    fn remembered_modes_are_bounded() {
+        assert!(valid_mode(mode(1, 1)));
+        assert!(valid_mode(mode(16384, 16384)));
+        assert!(!valid_mode(mode(0, 1080)));
+        assert!(!valid_mode(mode(1920, 0)));
+        assert!(!valid_mode(mode(16_385, 1080)));
     }
 }

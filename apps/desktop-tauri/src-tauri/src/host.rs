@@ -432,8 +432,8 @@ impl Host {
         let mut displays = displays;
         #[cfg(target_os = "windows")]
         if displays.is_empty() {
-            use cacrremote_platform::windows_virtual_display::{provision, DEFAULT_MODE};
-            match provision(DEFAULT_MODE) {
+            use cacrremote_platform::windows_virtual_display::{provision, resolve_virtual_mode};
+            match provision(resolve_virtual_mode(true)) {
                 Ok(plugged) => {
                     self.virtual_display.store(plugged > 0, Ordering::Relaxed);
                     displays = capture_displays()?;
