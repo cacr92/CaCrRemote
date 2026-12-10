@@ -11,7 +11,7 @@ ARG RUSTUP_VERSION=1.28.2
 
 LABEL org.opencontainers.image.title="CrossDesk Linux build environment" \
       org.opencontainers.image.description="Ubuntu 20.04 compatibility build environment for CrossDesk" \
-      org.opencontainers.image.source="https://github.com/kunkundi/crossdesk" \
+      org.opencontainers.image.source="https://github.com/cacr92/CaCrRemote" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 
 ENV DEBIAN_FRONTEND=noninteractive \

@@ -93,7 +93,7 @@ Clone the repository with its submodules. Run these commands from the parent
 directory where you want to place the checkout:
 
 ```sh
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
 cd crossdesk
 ```
 
@@ -101,7 +101,7 @@ For an existing checkout, run `git submodule update --init --recursive` from
 the repository root. All remaining commands below use that root directory.
 For a released app, select the tag shown in **Settings → About and open-source
 licenses** when cloning: `git clone --branch <source-tag> --recurse-submodules
-https://github.com/kunkundi/crossdesk.git`. Combined releases share the desktop
+https://github.com/cacr92/CaCrRemote.git`. Combined releases share the desktop
 tag's numeric version. Use the source tag or commit recorded in the app to
 identify its exact source.
 

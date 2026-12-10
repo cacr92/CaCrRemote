@@ -41,7 +41,7 @@ cargo run
 安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和“适用于 Windows 的 C++ Clang 编译器”组件，并安装 Xmake。Windows x64 的 libyuv 使用 clang-cl 编译，以启用 SIMD 图像转换和缩放；主程序仍使用 MSVC。在开发者 PowerShell 中执行：
 
 ```powershell
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
 cd crossdesk
 xmake f -c -p windows -a x64 -m release --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy crossdesk
@@ -79,7 +79,7 @@ xmake b crossdesk
 安装 Xcode 及其命令行工具、Xmake，然后执行：
 
 ```bash
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
 cd crossdesk
 xmake f -c -m release --target_minver=14.0 --CROSSDESK_VERSION=1.4.3 --USE_CUDA=false -y
 xmake b -vy crossdesk
@@ -189,7 +189,7 @@ Ubuntu 20.04 默认的 GCC 9 缺少 Slint C++ API 所需的部分 C++20 标准�
 下载子模块并编译 Release 版本：
 
 ```bash
-git clone --recurse-submodules https://github.com/kunkundi/crossdesk.git
+git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
 cd crossdesk
 
 # 已经克隆过仓库时执行这一行

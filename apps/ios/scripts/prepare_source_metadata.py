@@ -10,8 +10,8 @@ import sys
 from urllib.parse import quote
 
 REPO = Path(__file__).resolve().parents[3]
-REPOSITORY_URL = "https://github.com/kunkundi/crossdesk"
-MINIRTC_URL = "https://github.com/kunkundi/minirtc"
+REPOSITORY_URL = "https://github.com/cacr92/CaCrRemote"
+MINIRTC_URL = "https://github.com/cacr92/minirtc"
 
 
 def git(*args, root=REPO):

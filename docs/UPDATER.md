@@ -21,7 +21,7 @@ macOS / Linux 在准备阶段取消授权会保留原程序和连接。下载或
 - 安装位置不受应用内更新支持。
 - 当前发布包没有可用的签名更新信息，或校验未通过。
 
-从 [官网](https://www.crossdesk.cn/) 或 [GitHub Releases](https://github.com/kunkundi/crossdesk/releases) 下载与你的系统和架构匹配的完整安装包，关闭 CrossDesk 后安装。保留原有安装类型；Linux 普通版和虚拟桌面版按实际用途选择。
+从 [官网](https://www.crossdesk.cn/) 或 [GitHub Releases](https://github.com/cacr92/CaCrRemote/releases) 下载与你的系统和架构匹配的完整安装包，关闭 CrossDesk 后安装。保留原有安装类型；Linux 普通版和虚拟桌面版按实际用途选择。
 
 ## 各平台注意事项
 

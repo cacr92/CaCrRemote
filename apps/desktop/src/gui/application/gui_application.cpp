@@ -2860,7 +2860,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_open_feedback_github([this, main] {
-    if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
+    if (!OpenUrl("https://github.com/cacr92/CaCrRemote/issues/new/choose")) {
       main->set_feedback_succeeded(false);
       main->set_feedback_status(UiText(localization::Literal(
           "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
@@ -2873,13 +2873,13 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
   main->on_open_afdian_sponsor([this] {
-    OpenUrl("https://afdian.com/a/kunkundi");
+    OpenUrl("https://afdian.com/a/cacr92");
   });
   main->on_open_github_sponsor([this] {
-    OpenUrl("https://github.com/sponsors/kunkundi");
+    OpenUrl("https://github.com/sponsors/cacr92");
   });
   main->on_open_kofi_sponsor([this] {
-    OpenUrl("https://ko-fi.com/kunkundi");
+    OpenUrl("https://ko-fi.com/cacr92");
   });
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);

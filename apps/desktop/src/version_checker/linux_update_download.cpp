@@ -9,7 +9,7 @@ std::string LinuxUpdateDownloadUrl(const nlohmann::json& manifest,
                                    const VersionInfo& latest,
                                    const std::string& architecture,
                                    const std::filesystem::path& executable_dir) {
-  const std::string fallback = "https://github.com/kunkundi/crossdesk/releases";
+  const std::string fallback = "https://github.com/cacr92/CaCrRemote/releases";
   if ((architecture != "amd64" && architecture != "arm64") ||
       executable_dir.empty()) {
     return fallback;

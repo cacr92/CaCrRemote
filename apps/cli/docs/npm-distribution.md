@@ -162,7 +162,7 @@ git push origin cli-v0.2.1
 
 | npm 字段 | 值 |
 | --- | --- |
-| Organization or user | `kunkundi`（GitHub 仓库所有者，不是 npm scope） |
+| Organization or user | `cacr92`（GitHub 仓库所有者，不是 npm scope） |
 | Repository | `crossdesk` |
 | Workflow filename | `release-cli.yml`（只填写文件名） |
 | Environment name | `npm` |

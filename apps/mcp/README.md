@@ -31,7 +31,7 @@ MCP 通过原生 CLI 以设备 ID 建立会话，服务端需支持临时 `cli` 
 
 DSH 和 Codex 都使用下表中的**平台安装包**，其中已包含所需的原生程序。
 
-1. 登录 GitHub，打开 [CrossDesk 构建页面](https://github.com/kunkundi/crossdesk/actions/workflows/build-cli.yml)。
+1. 登录 GitHub，打开 [CrossDesk 构建页面](https://github.com/cacr92/CaCrRemote/actions/workflows/build-cli.yml)。
 2. 选择一次成功的运行，在页面的 **Artifacts** 区域下载与你的本机对应的文件。
 3. 解压下载的 `.zip`，取出里面的 `.tgz` 安装包，例如 `chunkdash-crossdesk-mcp-0.2.0.tgz`。保留 `.tgz`，安装时直接使用它。
 
@@ -240,7 +240,7 @@ dsh plugin --profile desktop remove @chunkdash/crossdesk-mcp
 | 提示 `NATIVE_PACKAGE_MISSING` 或 `NATIVE_PROTOCOL_MISMATCH` | 重新安装表中对应平台的完整包；源码运行请检查 [原生程序配置](DEVELOPMENT.md#从源码运行) |
 | 为什么没有自动重连 | 在 **会话详情** 中按需启用“断线自动恢复”；此功能需要已保存的自动连接授权和可用凭据，主动断开不会触发恢复 |
 
-如果仍有问题，可 [提交反馈](https://github.com/kunkundi/crossdesk/issues)，说明本机和远端系统、Codex / DSH 版本、安装包来源、报错内容及复现步骤。不要附上设备密码或带配对凭据的页面地址。
+如果仍有问题，可 [提交反馈](https://github.com/cacr92/CaCrRemote/issues)，说明本机和远端系统、Codex / DSH 版本、安装包来源、报错内容及复现步骤。不要附上设备密码或带配对凭据的页面地址。
 
 <a id="从源码运行"></a>
 
