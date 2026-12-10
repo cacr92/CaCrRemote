@@ -16,10 +16,28 @@ use cacrremote_wire::remote_action::{Payload, RemoteAction};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
-/// One host output; `id` is the native display id (macOS) or monitor handle.
+/// One host output: the macOS display id or the Windows monitor handle.
 #[derive(Clone, Copy, Debug)]
 pub struct NativeDisplay {
+    #[cfg(not(target_os = "windows"))]
     pub id: u32,
+    #[cfg(target_os = "windows")]
+    pub handle: usize,
+}
+
+impl NativeDisplay {
+    pub fn new(id: u32, handle: usize) -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = id;
+            Self { handle }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = handle;
+            Self { id }
+        }
+    }
 }
 
 /// What the host can do with display modes; faked in tests.
@@ -48,7 +66,12 @@ impl ResolutionBackend for PlatformResolution {
             let ids: Vec<_> = displays.iter().map(|display| display.id).collect();
             cacrremote_platform::macos_resolution::query_display_resolutions(&ids)
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            let monitors: Vec<_> = displays.iter().map(|display| display.handle).collect();
+            cacrremote_platform::windows_resolution::query_display_resolutions(&monitors)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = displays;
             Vec::new()
@@ -68,7 +91,15 @@ impl ResolutionBackend for PlatformResolution {
                 &change.display_key,
             )
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            let display = displays.get(usize::try_from(change.display_id).ok()?)?;
+            cacrremote_platform::windows_resolution::capture_display_resolution(
+                display.handle,
+                &change.display_key,
+            )
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = (displays, change);
             None
@@ -96,14 +127,28 @@ impl ResolutionBackend for PlatformResolution {
                 pixel_size,
             )
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            let _ = pixel_size;
+            let Some(display) = usize::try_from(change.display_id)
+                .ok()
+                .and_then(|index| displays.get(index))
+            else {
+                return false;
+            };
+            cacrremote_platform::windows_resolution::apply_display_resolution(
+                display.handle,
+                &change.display_key,
+                change.resolution,
+            )
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = (displays, change, pixel_size);
             false
         }
     }
 }
-
 struct Pending {
     controller: String,
     change: DisplayResolutionChange,
@@ -405,7 +450,7 @@ mod tests {
     #[test]
     fn an_announced_mode_is_applied_and_reported() {
         let fake = Fake::with(display());
-        let mut resolution = HostResolution::new(vec![NativeDisplay { id: 1 }], fake.clone());
+        let mut resolution = HostResolution::new(vec![NativeDisplay::new(1, 0)], fake.clone());
         let now = Instant::now();
         resolution.queue("peer", request(1280, 720));
         let tick = resolution.tick(&controller(), now);
@@ -426,7 +471,7 @@ mod tests {
     #[test]
     fn an_unknown_mode_fails_without_touching_the_display() {
         let fake = Fake::with(display());
-        let mut resolution = HostResolution::new(vec![NativeDisplay { id: 1 }], fake.clone());
+        let mut resolution = HostResolution::new(vec![NativeDisplay::new(1, 0)], fake.clone());
         resolution.queue("peer", request(2560, 1440));
         let tick = resolution.tick(&controller(), Instant::now());
         let Payload::DisplayResolutionStatus(status) = &tick.replies[0].1.payload else {
@@ -439,7 +484,7 @@ mod tests {
     #[test]
     fn a_remembered_preference_is_applied_once() {
         let fake = Fake::with(display());
-        let mut resolution = HostResolution::new(vec![NativeDisplay { id: 1 }], fake.clone());
+        let mut resolution = HostResolution::new(vec![NativeDisplay::new(1, 0)], fake.clone());
         resolution.connected("peer", 0);
         resolution.receive(
             "peer",
@@ -463,7 +508,7 @@ mod tests {
     #[test]
     fn the_original_mode_returns_after_the_last_controller_leaves() {
         let fake = Fake::with(display());
-        let mut resolution = HostResolution::new(vec![NativeDisplay { id: 1 }], fake.clone());
+        let mut resolution = HostResolution::new(vec![NativeDisplay::new(1, 0)], fake.clone());
         resolution.queue("peer", request(1280, 720));
         resolution.tick(&controller(), Instant::now());
         let now = Instant::now() + POLL_INTERVAL;
@@ -476,7 +521,7 @@ mod tests {
     fn a_failed_request_keeps_the_original_capturable() {
         let fake = Fake::with(display());
         fake.0.borrow_mut().fail = true;
-        let mut resolution = HostResolution::new(vec![NativeDisplay { id: 1 }], fake.clone());
+        let mut resolution = HostResolution::new(vec![NativeDisplay::new(1, 0)], fake.clone());
         resolution.queue("peer", request(1280, 720));
         let tick = resolution.tick(&controller(), Instant::now());
         let Payload::DisplayResolutionStatus(status) = &tick.replies[0].1.payload else {

@@ -50,6 +50,8 @@ pub mod windows_gdi_capture;
 pub mod windows_input;
 pub mod windows_privacy;
 #[cfg(target_os = "windows")]
+pub mod windows_resolution;
+#[cfg(target_os = "windows")]
 pub mod windows_screen_lock;
 #[cfg(target_os = "windows")]
 pub mod windows_send_input;

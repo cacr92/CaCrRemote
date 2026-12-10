@@ -1473,7 +1473,7 @@ fn spawn(
         let mut resolution = HostResolution::new(
             displays
                 .iter()
-                .map(|display| NativeDisplay { id: display.id })
+                .map(|display| NativeDisplay::new(display.id, display.handle))
                 .collect(),
             crate::display_modes::PlatformResolution,
         );

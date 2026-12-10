@@ -461,11 +461,15 @@ Rust 被控端从不广告模式列表，也不处理请求，导致该功能两
 - Tauri 新增 `display_modes::HostResolution`：2s 轮询并对变化重新广告；
   请求在主循环内同步应用并回 `DisplayResolutionStatus`（回带最新列表）；
   启动偏好只应用一次；最后一个控制端断开后每 2s 重试恢复；停机强制恢复。
-  Windows 后端暂返回空列表，因此不广告该能力。
+- Windows 后端 `windows_resolution` 以 `EnumDisplaySettingsW` 枚举、按桌面尺寸
+  去重并取刷新率近邻，`ChangeDisplaySettingsExW` 先 `CDS_TEST` 再以 flags 0 动态
+  切换（不写注册表），键为 `设备名|DeviceID`；`pixel_size` 在 Windows 无对应
+  概念，请求中传了像素尺寸即视为不受支持。仅通过 `x86_64-pc-windows-msvc`
+  交叉 check/clippy，尚未在 Windows 实机切换过。
 - 控制端在 hello 中携带按远端设备记住的 `preferred_display_resolutions`；
   被控端在准入后重新应用仍受支持的模式。
 
 **后果**：macOS 被控端的远程分辨率切换与重连恢复恢复为可用；切换不重启
 ScreenCaptureKit 流（与原实现一致），输入坐标按归一化映射不受分辨率影响。
-Windows 被控端仍需补 `display_resolution_win` 等价后端；在此之前 Windows
-不广告分辨率能力，控制端会隐藏该下拉。
+Windows 被控端已具备等价后端并可广告该能力，但只做了交叉编译验证；Windows
+实机切换/恢复仍需补验。
