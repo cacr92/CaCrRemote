@@ -501,3 +501,32 @@ C++ 参考实现用 Win32 触摸注入处理，Windows 10 1803 起还提供合�
 **后果**：Windows 被控端可接收移动端的原生触控与笔输入；仅做了
 `x86_64-pc-windows-msvc` 交叉 check/clippy，实机注入、压感/倾斜与多控制端
 同时触控（触点 id 可能重叠）仍需 Windows 实机验证。
+
+## ADR-020 Windows 隐私屏：排除采集的点击穿透覆盖 + 低频键鼠钩子
+
+**状态**：已接受（2026-12-10）
+
+**背景**：隐私屏在 macOS 由 AppKit 覆盖窗与 CGEventTap 实现，Windows 被控端此前
+没有后端，`supports_privacy_screen` 恒为 false。Windows 需要同时满足三件事：
+本机看到覆盖画面、被控端采集与远端控制端仍看到真实桌面、本机键鼠被屏蔽但
+远端注入与本地解锁组合键仍可用。
+
+**决策**：
+- 每个显示器创建一个 `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+  WS_EX_LAYERED | WS_EX_TRANSPARENT` 覆盖窗，整屏填充提示或纯黑画面，并调用
+  `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` 从采集里排除。窗口点击穿透
+  且不抢焦点，所以远端注入的鼠标仍落到应用窗口。
+- 本地输入由 `WH_KEYBOARD_LL`/`WH_MOUSE_LL` 钩子吞掉；`dwExtraInfo` 等于本端
+  注入标记（`INJECTED_KEYBOARD_INPUT_MARKER`/`INJECTED_MOUSE_INPUT_MARKER`）的事件
+  放行，保证远程控制不被自己拦截。
+- 本地解锁组合键 Ctrl+Alt+Shift+Esc 在键盘钩子里识别：先立即卸载两个钩子并上报
+  `emergency_exit`，再交给系统，避免控制线程卡住时把本机用户困住。
+- 覆盖窗与钩子由一个专用消息循环线程持有，后端只发命令并等待应答；屏幕拓扑每
+  2s 复核并重建覆盖窗，断开/禁用/析构时销毁窗口并卸载钩子。
+- 关闭显示器模式不在本单元：它依赖 Windows 虚拟显示驱动，`query_for_mode(true)`
+  明确返回不支持；本机触摸/笔输入不经低级鼠标钩子，暂不屏蔽。
+
+**后果**：Windows 隐私屏提供提示/纯黑画面、本地键鼠屏蔽与本机解锁；覆盖窗、
+采集排除与钩子行为只有 `x86_64-pc-windows-msvc` 交叉 check/clippy，需 Windows
+实机验证。若 `WDA_EXCLUDEFROMCAPTURE` 在旧系统不可用，启用会失败并报告需要
+Windows 10 2004 或更新。

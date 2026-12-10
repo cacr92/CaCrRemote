@@ -182,7 +182,17 @@ impl HostPrivacy {
                 capture,
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            let _ = app;
+            let factory: PrivacyFactory = Arc::new(|| {
+                cacrremote_platform::windows_privacy_screen::create_windows_privacy_backend()
+            });
+            let controller = Arc::new(PrivacyController::new(factory));
+            controller.set_text(text);
+            Self { controller }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = (app, text);
             let factory: PrivacyFactory = Arc::new(|| None);
@@ -2809,7 +2819,7 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
                 bottom: (display.bounds.y + display.bounds.height) as i32,
             })
             .collect(),
-        supports_privacy_screen: cfg!(target_os = "macos"),
+        supports_privacy_screen: cfg!(any(target_os = "macos", target_os = "windows")),
         supports_native_touch: native_touch_supported(),
         supports_video_settings: false,
         supports_high_frame_rate: false,
