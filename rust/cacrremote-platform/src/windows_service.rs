@@ -74,6 +74,7 @@ pub use helper::{
 pub mod host;
 #[cfg(windows)]
 mod pipe;
+pub mod rdp_handoff;
 #[cfg(windows)]
 mod sas;
 #[cfg(windows)]

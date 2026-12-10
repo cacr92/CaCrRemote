@@ -2166,7 +2166,7 @@ mod windows_imp {
         host: &'static ServiceHost,
         command: &str,
         client_session: u32,
-        _client_pipe: HANDLE,
+        client_pipe: HANDLE,
     ) -> String {
         if command.starts_with(SECURE_TEXT_INPUT_PREFIX) {
             let Some(request) = parse_secure_text_input_command(command) else {
@@ -2176,9 +2176,30 @@ mod windows_imp {
         }
         let normalized = normalized_command(command);
         if normalized == RDP_HANDOFF_COMMAND {
-            // shortcut: RDP session handoff is a later unit; the client gets an
-            // explicit refusal instead of a silent `unknown_command`.
-            return host_error_json("rdp_handoff_unavailable", 0);
+            let observed = lock(host).session.rdp_sessions.contains(&client_session);
+            // SAFETY: the caller passes the connected server pipe it is serving.
+            let result = unsafe {
+                crate::windows_service::rdp_handoff::handoff_disconnected_rdp_session(
+                    client_pipe,
+                    client_session,
+                    observed,
+                )
+            };
+            if let Some(error) = result.error {
+                return host_error_json(error, result.error_code);
+            }
+            // Wake the state loop so it samples the moved session at once.
+            let guard = lock(host);
+            // SAFETY: the wake event is manual-reset and owned by the runtime.
+            unsafe { SetEvent(guard.wake_event) };
+            return format!(
+                "{{\"ok\":true,\"rdp_handoff\":\"{}\",\"session_id\":{client_session}}}",
+                if result.already_console {
+                    "already_console"
+                } else {
+                    "requested"
+                }
+            );
         }
         if normalized == "ping" {
             return "{\"ok\":true,\"reply\":\"pong\"}".to_string();
