@@ -193,7 +193,7 @@ pub struct HelperStatus {
     pub now_tick: u64,
 }
 
-fn json_string(value: &str) -> String {
+pub(super) fn json_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for c in value.chars() {

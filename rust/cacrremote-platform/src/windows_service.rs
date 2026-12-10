@@ -8,6 +8,18 @@
 
 mod helper;
 mod registration;
+pub mod secure_input;
+
+pub use secure_input::{
+    build_secure_text_input_command, desktop_name_for_interactive_stage, desktop_switch_details,
+    mouse_plan, parse_interaction_tail, parse_secure_input_capture,
+    parse_secure_input_capture_start, parse_secure_input_keyboard, parse_secure_input_mouse,
+    secure_input_failure_json, secure_keyboard_response_json, secure_mouse_response_json,
+    secure_text_command_fits, validate_secure_text_input, DesktopSwitchDetails, MouseAction,
+    MousePlan, SecureCaptureRequest, SecureInputResult, SecureKeyboardCommand, SecureMouseRequest,
+    SecureTextInputRequest, SECURE_INPUT_COMMAND_BUFFER_BYTES, SECURE_INPUT_PING_RESPONSE,
+    SECURE_TEXT_INPUT_PREFIX, SECURE_TEXT_INPUT_RESPONSE,
+};
 
 pub use helper::{
     determine_interactive_stage, helper_error_json, helper_status_json, is_credential_ui_visible,
