@@ -73,6 +73,7 @@ pub mod windows_resolution;
 pub mod windows_screen_lock;
 #[cfg(target_os = "windows")]
 pub mod windows_send_input;
+pub mod windows_service;
 #[cfg(target_os = "windows")]
 pub mod windows_speaker;
 #[cfg(target_os = "windows")]
