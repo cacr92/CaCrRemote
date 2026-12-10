@@ -93,4 +93,9 @@ helper, so the bundle needs no second binary. The bundle identifier is
 `com.cacr92.cacrremote`, the C++ client's, so macOS keeps existing screen
 recording and accessibility grants.
 
-Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows capture/input backends remain pending; Linux is not supported. The privacy overlay, microphone capture and conversation unlock still follow the platform units.
+Hosting works on macOS (ScreenCaptureKit + CGEvent) and Windows (WGC → DXGI →
+GDI capture with SendInput injection, text and file clipboard, per-user
+autostart, the usbmmidd virtual display for headless hosts, and elevated NSIS
+updates). The Windows service with lock-screen/secure-desktop access and the
+display-off privacy mode are still being migrated; Linux is not supported.
+Microphone capture and conversation unlock still follow the platform units.
