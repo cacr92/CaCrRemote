@@ -128,6 +128,8 @@ Each connection opens its own control window. The first connection uses the defa
 
 **Physical keyboards and local shortcuts.** Click the remote picture and keep the session window in front. While capture is active, Windows and macOS with Accessibility permission can intercept and forward standard F1–F12 keys, navigation keys, and shortcuts delivered to the app. If the top row on a Mac controls brightness or volume, hold Fn or Globe to send a standard function key.
 
+Text committed by the controller's input method (Chinese, Japanese, and so on) is sent to the remote host as text. For a Windows host, composition and candidate selection happen locally on the controller; only the committed text is injected remotely.
+
 On macOS, fullscreen moves the session into its own Space. Swipe left or right with three fingers on the trackpad to switch between that Space and the desktop.
 
 **Settings → General → Interface → Immersive fullscreen** is on by default. The local menu bar and Dock stay hidden and the session toolbar starts at the bottom. To switch monitors or open a separate display window, leave immersive fullscreen and use the display tabs in the title bar. To use Split View alongside a local app, turn off immersive fullscreen and save. If the session is already fullscreen, exit fullscreen first, then choose Split View from the green window button. The menu bar and Dock return to their usual behavior the next time the session enters fullscreen.

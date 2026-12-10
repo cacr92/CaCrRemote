@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App";
@@ -125,5 +125,84 @@ describe("SessionView", () => {
       const call = mock.calls.find((entry) => entry.command === "start_session");
       expect(call?.args).toEqual({ remoteId: "987654321", remember: true });
     });
+  });
+
+  it("types layout text instead of key edges on a text host", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession({ hostPlatform: "macos", textInput: true }),
+    });
+    render(<App api={mock.api} />);
+    await waitFor(() => {
+      expect(document.querySelector("#session-status")?.textContent).toBe("已连接");
+    });
+    const keyboard = document.querySelector<HTMLTextAreaElement>("#session-keyboard");
+    if (!keyboard) throw new Error("keyboard input missing");
+
+    fireEvent.keyDown(keyboard, { key: "é", keyCode: 233 });
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) => call.command === "session_text" && call.args?.text === "é",
+        ),
+      ).toBe(true);
+    });
+    fireEvent.keyUp(keyboard, { key: "é", keyCode: 233 });
+    expect(mock.calls.some((call) => call.command === "session_key")).toBe(false);
+  });
+
+  it("forwards composed text and suppresses the keys an IME owns", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession({ hostPlatform: "windows", textInput: true }),
+    });
+    render(<App api={mock.api} />);
+    await waitFor(() => {
+      expect(document.querySelector("#session-status")?.textContent).toBe("已连接");
+    });
+    const keyboard = document.querySelector<HTMLTextAreaElement>("#session-keyboard");
+    if (!keyboard) throw new Error("keyboard input missing");
+
+    fireEvent.keyDown(keyboard, { key: "Process", keyCode: 229 });
+    fireEvent.compositionEnd(keyboard, { data: "你" });
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) => call.command === "session_text" && call.args?.text === "你",
+        ),
+      ).toBe(true);
+    });
+    fireEvent.keyUp(keyboard, { key: "Process", keyCode: 229 });
+    expect(mock.calls.some((call) => call.command === "session_key")).toBe(false);
+  });
+
+  it("still sends key edges for typing keys on a Windows host", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession({ hostPlatform: "windows", textInput: true }),
+    });
+    render(<App api={mock.api} />);
+    await waitFor(() => {
+      expect(document.querySelector("#session-status")?.textContent).toBe("已连接");
+    });
+    const keyboard = document.querySelector<HTMLTextAreaElement>("#session-keyboard");
+    if (!keyboard) throw new Error("keyboard input missing");
+
+    fireEvent.keyDown(keyboard, { key: "a", keyCode: 65 });
+    fireEvent.keyUp(keyboard, { key: "a", keyCode: 65 });
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) =>
+            call.command === "session_key" &&
+            call.args?.key === 65 &&
+            call.args?.down === true,
+        ),
+      ).toBe(true);
+    });
+    expect(
+      mock.calls.some(
+        (call) =>
+          call.command === "session_key" && call.args?.key === 65 && call.args?.down === false,
+      ),
+    ).toBe(true);
+    expect(mock.calls.some((call) => call.command === "session_text")).toBe(false);
   });
 });

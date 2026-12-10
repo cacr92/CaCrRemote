@@ -105,6 +105,8 @@ export const idleSession: SessionSnapshot = {
     unlockNotice: false,
   },
   swapModifier: false,
+  hostPlatform: "unknown",
+  textInput: false,
 };
 
 export function connectedSession(

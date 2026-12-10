@@ -74,6 +74,10 @@ pub struct SessionSnapshot {
     pub privacy: PrivacySnapshot,
     /// The remote OS is the opposite family, so Ctrl/Command can be swapped.
     pub swap_modifier: bool,
+    /// Canonical remote platform name; picks between physical keys and text.
+    pub host_platform: String,
+    /// The host injects layout-resolved text, so text chords can use it.
+    pub text_input: bool,
 }
 
 /// One remote display the controller may switch to.
@@ -1620,6 +1624,8 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
             }
         },
         swap_modifier: connected && macos_modifier_swap::applies_to(session.host_platform()),
+        host_platform: status["platform"].as_str().unwrap_or("unknown").to_string(),
+        text_input: status["text_input"].as_bool().unwrap_or(false),
     }
 }
 

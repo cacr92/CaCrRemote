@@ -8,6 +8,8 @@ import {
   sessionStatusKey,
   wheelPixels,
 } from "../lib/format";
+import { keyboardMode, sendsText, typedText } from "../lib/keyboard";
+import type { KeyboardMode } from "../lib/keyboard";
 import { useApp } from "../state/AppContext";
 
 export function SessionView() {
@@ -61,6 +63,10 @@ export function SessionView() {
   const [preferenceValue, setPreferenceValue] = useState("0");
   const wheelSensitivityRef = useRef(wheelSensitivity);
   const screenRef = useRef<HTMLCanvasElement | null>(null);
+  const keyboardRef = useRef<HTMLTextAreaElement | null>(null);
+  const keyboardModeRef = useRef<KeyboardMode>("physical");
+  // Keys whose key-down travelled as text, so their key-up must stay silent.
+  const textKeysRef = useRef(new Set<number>());
 
   const connected = session?.signal === "connected";
   const ipEnabled = Boolean(settings?.enableIpDirect);
@@ -103,6 +109,13 @@ export function SessionView() {
     setWheelSlider(wheelSensitivity);
   }, [wheelSensitivity]);
 
+  useEffect(() => {
+    keyboardModeRef.current = keyboardMode(
+      session?.hostPlatform ?? "unknown",
+      Boolean(session?.textInput),
+    );
+  }, [session?.hostPlatform, session?.textInput]);
+
   const setCanvasRef = (node: HTMLCanvasElement | null) => {
     screenRef.current = node;
     canvasRef.current = node;
@@ -141,11 +154,40 @@ export function SessionView() {
     });
   };
 
-  const sendKey = (event: KeyboardEvent<HTMLCanvasElement>, down: boolean) => {
+  const sendKey = (event: KeyboardEvent<HTMLElement>, down: boolean) => {
     const key = event.keyCode;
     if (!key || key > 255) return;
     event.preventDefault();
-    api.invoke("session_key", { key, down }).catch(() => undefined);
+    // An IME owns this key; the composed text arrives at compositionend.
+    if (event.nativeEvent.isComposing || key === 229) {
+      if (down) textKeysRef.current.add(key);
+      return;
+    }
+    if (down) {
+      const modifiers = {
+        shift: event.shiftKey,
+        control: event.ctrlKey,
+        alt: event.altKey,
+        altGraph: event.getModifierState?.("AltGraph") ?? false,
+        meta: event.metaKey,
+      };
+      if (sendsText(keyboardModeRef.current, event.key, modifiers)) {
+        textKeysRef.current.add(key);
+        api.invoke("session_text", { text: typedText(event.key) }).catch(() => undefined);
+        return;
+      }
+      textKeysRef.current.delete(key);
+      api
+        .invoke("session_key", { key, down: true })
+        .catch((error) => {
+          console.warn(error);
+        });
+      return;
+    }
+    if (textKeysRef.current.delete(key)) return;
+    api.invoke("session_key", { key, down: false }).catch((error) => {
+      console.warn(error);
+    });
   };
 
   const commitWheel = async () => {
@@ -514,6 +556,28 @@ export function SessionView() {
           onBlur={() => void commitWheel()}
         />
       </label>
+      <textarea
+        id="session-keyboard"
+        ref={keyboardRef}
+        className="session-keyboard"
+        tabIndex={-1}
+        aria-label="远程键盘输入"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        onKeyDown={(event) => sendKey(event, true)}
+        onKeyUp={(event) => sendKey(event, false)}
+        onCompositionEnd={(event) => {
+          const text = event.data;
+          event.currentTarget.value = "";
+          if (text) {
+            api.invoke("session_text", { text }).catch(() => undefined);
+          }
+        }}
+        onBlur={(event) => {
+          event.currentTarget.value = "";
+        }}
+      />
       <canvas
         id="remote-screen"
         ref={setCanvasRef}
@@ -521,14 +585,14 @@ export function SessionView() {
         height={720}
         tabIndex={0}
         className={connected ? "is-live" : ""}
+        onFocus={() => keyboardRef.current?.focus({ preventScroll: true })}
         onPointerMove={(event) => sendPointer(event, 0)}
         onPointerDown={(event) => {
+          keyboardRef.current?.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture(event.pointerId);
           sendPointer(event, mouseFlag(event.button, true));
         }}
         onPointerUp={(event) => sendPointer(event, mouseFlag(event.button, false))}
-        onKeyDown={(event) => sendKey(event, true)}
-        onKeyUp={(event) => sendKey(event, false)}
       />
       <label className="toggle">
         <input

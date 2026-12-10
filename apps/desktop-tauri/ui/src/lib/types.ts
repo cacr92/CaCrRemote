@@ -92,6 +92,8 @@ export interface SessionSnapshot {
   videoSettings: VideoSettingsSnapshot;
   privacy: PrivacySnapshot;
   swapModifier: boolean;
+  hostPlatform: string;
+  textInput: boolean;
 }
 
 export interface FilePushSnapshot {

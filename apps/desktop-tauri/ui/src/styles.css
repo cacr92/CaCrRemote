@@ -646,8 +646,23 @@ input[type="radio"] {
   outline: none;
 }
 
-#remote-screen:focus-visible {
+#remote-screen:focus-visible,
+.session-keyboard:focus + #remote-screen {
   border-color: var(--accent, #5b8def);
+}
+
+/* Offscreen IME target: receives composition events the canvas cannot. */
+.session-keyboard {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
 }
 
 .toggle {

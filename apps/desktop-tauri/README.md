@@ -53,7 +53,9 @@ environment variables.
 - Decoded NV12 frames are converted to RGBA in Rust and streamed to the
   webview through a Tauri channel; the canvas renders them directly.
 - Pointer, wheel and keyboard events on the canvas are sent to the remote host
-  while the "remote control" toggle is on.
+  while the "remote control" toggle is on. The offscreen keyboard input also
+  carries layout-resolved characters and IME commits (`session_text`), choosing
+  text or key edges from the host platform and its `supports_text_input` flag.
 - Signal/connection state, endpoints, RTT and bitrates arrive as `session`
   events; `session_status` exposes the full controller state as JSON.
 - Accept `device` or `device@credential` in the remote ID field; without an

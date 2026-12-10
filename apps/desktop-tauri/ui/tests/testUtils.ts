@@ -101,6 +101,8 @@ export const idleSession: SessionSnapshot = {
     unlockNotice: false,
   },
   swapModifier: false,
+  hostPlatform: "unknown",
+  textInput: false,
 };
 
 export function connectedSession(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
@@ -300,6 +302,7 @@ export function createMockApi(responses: Record<string, MockResponse> = {}): Moc
     session_pointer: true,
     session_wheel: true,
     session_key: true,
+    session_text: true,
     session_files: 1,
     save_wheel_sensitivity: undefined,
     start_host: {

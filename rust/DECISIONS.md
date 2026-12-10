@@ -876,3 +876,34 @@ Windows 单测覆盖引号、helper 与互斥体命名，`x86_64-pc-windows-msvc
 交叉 clippy 通过；`src-tauri` 的 Windows 交叉检查仍被 `aws-lc-sys` 需要
 `windows.h` 阻断，UAC、服务停止/恢复、NSIS 静默安装与实际升级仍需
 Windows 实机验证。
+
+## ADR-032 控制端键盘：布局文本与输入法上屏走文本通道
+
+**状态**：已接受（2026-12-10）
+
+**背景**：原 C++ 控制端用平台键盘捕获器读取物理扫描码，并按
+`KeyboardLayoutMode` 处理布局文本：远端为 Windows 时用
+`WindowsImeTypingKey` 保留拼音按键边，由远端输入法组字；远端为 macOS 时
+把可打印字符作为文本发送；其余情况发按键边。Tauri 迁移只把
+`keydown`/`keyup` 的 `keyCode` 转成按键边，既没有文本通道，也没有输入法
+组合事件，因此中文、日文、韩文以及非美式布局字符无法输入远端。
+
+**决策**：
+- `ui/src/lib/keyboard.ts` 移植上述判定：`keyboardMode`（Windows →
+  `windows-ime`，macOS → `text`，其他或主机未广告 `supports_text_input`
+  → `physical`）、`typedText`、`WindowsImeTypingKey` 与 AltGr 文本和弦
+  规则。主机平台与文本能力经会话快照的 `hostPlatform`/`textInput` 暴露。
+- 会话画面外挂一个离屏 `textarea`，点击画面时获得焦点；它接收键盘边沿
+  和输入法 `compositionend`。被文本通道消费的按键记录在集合中，其
+  `keyup` 不再发按键边；组合中的 `keyCode 229` 直接忽略。
+- 上屏文字（含中文等 IME 提交）一律经既有的 `session_text` 命令发送，
+  主机按 `Payload::TextInput` 注入；文本发送失败或主机不支持时按键边仍
+  照发，不会静默丢字符以外的输入。
+- 与 C++ 的差异：Windows 远端不再收到拼音候选按键边，组字和候选在控制
+  端本地输入法完成，提交后才发给远端；原生低级键盘钩子（全局捕获、
+  扫描码、死键状态机）仍未移植。
+
+**后果**：控制端可以输入非美式布局字符与输入法上屏文本，4 项策略单测 +
+3 项会话页交互测试（文本键、输入法提交、Windows 拼音键）覆盖；真实
+IME、非美式布局与各远端平台的文本注入仍需实机验证。原生钩子未移植时，
+会话窗口失焦后不再捕获按键，与浏览器事件模型一致。
