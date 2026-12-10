@@ -6,7 +6,26 @@
 //! input path, keep the unattended host alive and order shutdown. They are
 //! pure so the rules stay testable without a Windows desktop.
 
+mod helper;
 mod registration;
+
+pub use helper::{
+    determine_interactive_stage, helper_error_json, helper_status_json, is_credential_ui_visible,
+    is_desktop_transition_input_error, is_secure_input_desktop, lock_app_visible,
+    secure_desktop_frame_mapping, secure_desktop_frame_ready_event, secure_input_helper_pipe,
+    session_helper_pipe, session_locked_or_fallback, HelperStatus, SecureDesktopFrameHeader,
+    SecureDesktopSharedFrameHeader, SessionUiProcesses, SECURE_DESKTOP_FRAME_MAGIC,
+    SECURE_DESKTOP_FRAME_MAPPING_PREFIX, SECURE_DESKTOP_FRAME_READY_EVENT_PREFIX,
+    SECURE_DESKTOP_FRAME_VERSION, SECURE_INPUT_CAPTURE_PREFIX, SECURE_INPUT_CAPTURE_START_PREFIX,
+    SECURE_INPUT_CAPTURE_STOP_COMMAND, SECURE_INPUT_HELPER_PIPE_PREFIX,
+    SECURE_INPUT_KEYBOARD_PREFIX, SECURE_INPUT_MOUSE_PREFIX, SECURE_INPUT_PIPE_BUFFER_BYTES,
+    SECURE_INPUT_RELATIVE_MOUSE_PREFIX, SERVICE_PRECISE_WHEEL_HORIZONTAL,
+    SERVICE_PRECISE_WHEEL_VERTICAL, SESSION_HELPER_PIPE_PREFIX, SESSION_HELPER_STATUS_COMMAND,
+};
+#[cfg(windows)]
+pub use helper::{
+    input_desktop_info, query_session_lock_state, query_session_ui_processes, InputDesktopInfo,
+};
 
 #[cfg(windows)]
 pub mod host;
