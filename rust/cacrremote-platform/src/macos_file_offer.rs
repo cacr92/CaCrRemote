@@ -39,19 +39,7 @@ const MAX_RENAME_ATTEMPTS: u32 = 10_000;
 const TOKEN_BYTES: usize = 16;
 
 /// One materialized batch; the paths stay readable while the batch is alive.
-pub trait FileBatch: Send {
-    fn paths(&self) -> Vec<String>;
-}
-
-/// The native side of one published offer.
-pub trait FileOfferTarget: Send + Sync {
-    /// Stable identity of the underlying promise, for ownership checks.
-    fn fingerprint(&self) -> u64;
-    fn valid(&self) -> bool;
-    /// Blocks until the paste batch is ready. Native transfer threads only.
-    fn wait_files(&self) -> Option<Box<dyn FileBatch>>;
-    fn fail(&self);
-}
+pub use crate::file_offer::{FileBatch, FileOfferTarget};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // INFALLIBLE: no code panics while holding this mutex.

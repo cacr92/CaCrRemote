@@ -186,21 +186,21 @@ impl ClipboardHost for HostClipboard {
 pub struct PlatformClipboard;
 
 /// Adapts the shared file promise to the platform offer traits.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 struct PromiseBatch(Arc<cacrremote_core::clipboard_file_transfer::PromiseFiles>);
 
-#[cfg(target_os = "macos")]
-impl cacrremote_platform::macos_file_offer::FileBatch for PromiseBatch {
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl cacrremote_platform::file_offer::FileBatch for PromiseBatch {
     fn paths(&self) -> Vec<String> {
         self.0.paths()
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 struct PromiseOffer(Arc<cacrremote_core::clipboard_file_transfer::ClipboardFilePromise>);
 
-#[cfg(target_os = "macos")]
-impl cacrremote_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl cacrremote_platform::file_offer::FileOfferTarget for PromiseOffer {
     fn fingerprint(&self) -> u64 {
         Arc::as_ptr(&self.0) as u64
     }
@@ -209,10 +209,9 @@ impl cacrremote_platform::macos_file_offer::FileOfferTarget for PromiseOffer {
         self.0.valid()
     }
 
-    fn wait_files(&self) -> Option<Box<dyn cacrremote_platform::macos_file_offer::FileBatch>> {
+    fn wait_files(&self) -> Option<Box<dyn cacrremote_platform::file_offer::FileBatch>> {
         self.0.wait().map(|files| {
-            Box::new(PromiseBatch(files))
-                as Box<dyn cacrremote_platform::macos_file_offer::FileBatch>
+            Box::new(PromiseBatch(files)) as Box<dyn cacrremote_platform::file_offer::FileBatch>
         })
     }
 
@@ -269,12 +268,39 @@ impl ClipboardBackend for PlatformClipboard {
         cacrremote_platform::windows_clipboard::change_count()
     }
 
+    fn files_supported(&self) -> bool {
+        true
+    }
+
+    fn get_files(&self) -> Option<Vec<String>> {
+        cacrremote_platform::windows_file_offer::get_files()
+    }
+
     fn read_text(&self) -> Option<String> {
         cacrremote_platform::windows_clipboard::read_text()
     }
 
     fn set_text(&self, text: &str) -> bool {
         cacrremote_platform::windows_clipboard::set_text(text)
+    }
+
+    fn owns_file_offer(&self, offer: &Arc<ClipboardFilePromise>) -> bool {
+        cacrremote_platform::windows_file_offer::owns_file_offer(Arc::as_ptr(offer) as u64)
+    }
+
+    fn set_file_offer(&self, offer: Arc<ClipboardFilePromise>) -> Result<(), FileOfferError> {
+        if offer.entries().is_empty() {
+            return Err(FileOfferError::PublishFailed);
+        }
+        if cacrremote_platform::windows_file_offer::set_file_offer(Arc::new(PromiseOffer(offer))) {
+            Ok(())
+        } else {
+            Err(FileOfferError::PublishFailed)
+        }
+    }
+
+    fn clear_file_offer(&self) {
+        cacrremote_platform::windows_file_offer::clear_file_offer();
     }
 }
 

@@ -197,7 +197,7 @@ Phones and tablets use a native ArkUI controller with touch, external input devi
 
 ## Unattended and headless access
 
-- **Windows:** the Rust desktop already captures through Windows Graphics Capture, falling back to GDI, injects input through SendInput, locks the local screen, and keeps running in the system tray. The installer prepares the Amyuni usbmmidd_v2 virtual display driver for hosts without a monitor. The Windows service, lock-screen/secure-desktop access and auto start are still being migrated and are not part of the current release.
+- **Windows:** the Rust desktop already captures through Windows Graphics Capture, falling back to GDI, injects input through SendInput, locks the local screen, shares the clipboard including files, and keeps running in the system tray. The installer prepares the Amyuni usbmmidd_v2 virtual display driver for hosts without a monitor. The Windows service and lock-screen/secure-desktop access are still being migrated and are not part of the current release.
 - **macOS:** CaCrRemote can automatically create a virtual display on a signed-in Mac with no monitor attached. This feature is built into CaCrRemote and uses code adapted from [Snug 2.8.0](https://github.com/zephyr4123/snug/tree/v2.8.0).
 
 <a id="self-hosting"></a>

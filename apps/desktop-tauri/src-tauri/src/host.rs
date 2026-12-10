@@ -2803,8 +2803,8 @@ fn native_touch_supported() -> bool {
 }
 
 fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
-    // The native file clipboard offer exists in the macOS backend for now.
-    let file_clipboard = cfg!(target_os = "macos");
+    // The native file clipboard offer exists in the macOS and Windows backends.
+    let file_clipboard = cfg!(any(target_os = "macos", target_os = "windows"));
     HostInfo {
         host_name: host_name(),
         platform: host_platform(),
@@ -3208,9 +3208,9 @@ mod tests {
         assert!(info.supports_text_input);
         assert!(info.supports_chunked_clipboard_text);
         assert!(info.supports_file_browser);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         assert!(info.supports_file_clipboard && info.file_clipboard_version == 2);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         assert!(!info.supports_file_clipboard && info.file_clipboard_version == 0);
     }
 

@@ -4,6 +4,7 @@
 //! input backends follow (unit 8).
 
 pub mod captured_nv12_frame;
+pub mod file_offer;
 pub mod hdr_tone_map;
 #[cfg(target_os = "macos")]
 pub mod macos_autostart;
@@ -44,6 +45,8 @@ pub mod video_resolution;
 pub mod windows_autostart;
 pub mod windows_capture;
 pub mod windows_clipboard;
+#[cfg(target_os = "windows")]
+pub mod windows_file_offer;
 #[cfg(target_os = "windows")]
 pub mod windows_gdi_capture;
 pub mod windows_input;
