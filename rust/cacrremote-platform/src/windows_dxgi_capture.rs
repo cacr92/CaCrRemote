@@ -5,8 +5,8 @@
 //! output (tone-mapped to BGRA8); each frame is copied into a staging texture,
 //! read back and converted to tightly packed NV12. Duplication never contains
 //! the pointer, so a visible cursor is composited with GDI onto the read-back
-//! image, as the GDI backend does. Rotated outputs are rejected so the host
-//! falls through to WGC/GDI.
+//! image, as the GDI backend does. A rotated output is read back in its
+//! physical orientation and rotated clockwise to the logical one.
 //!
 //! A lost duplication (UAC prompt, lock screen, fullscreen toggle) is rebuilt
 //! in place, as the native capturer does; a replaced backend still needs a
@@ -29,8 +29,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION_IDENTITY,
-    DXGI_MODE_ROTATION_UNSPECIFIED, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION_ROTATE180,
+    DXGI_MODE_ROTATION_ROTATE270, DXGI_MODE_ROTATION_ROTATE90, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5,
@@ -40,7 +40,9 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorInfo, CURSORINFO, CURSOR_SHOWING};
 
 use crate::hdr_tone_map::tone_map_rows;
-use crate::windows_capture::{bgra_to_nv12, DisplayInfo, DXGI_MAX_ACQUIRE_TIMEOUT_MS};
+use crate::windows_capture::{
+    bgra_to_nv12, rotate_bgra, rotated_size, BgraRotation, DisplayInfo, DXGI_MAX_ACQUIRE_TIMEOUT_MS,
+};
 use crate::windows_gdi_capture::{draw_cursor, Dib};
 use crate::windows_hdr_capture::read_hdr_white_scale;
 
@@ -108,11 +110,14 @@ impl DxgiCapturer {
                 "DXGI output is not BGRA8".to_string()
             });
         }
-        if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY
-            && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED
-        {
-            return Err("DXGI output is rotated".to_string());
-        }
+        // A rotated output is delivered in its physical orientation; the frame is
+        // rotated after readback, as the native capturer does.
+        let rotation = match desc.Rotation {
+            DXGI_MODE_ROTATION_ROTATE90 => BgraRotation::Clockwise90,
+            DXGI_MODE_ROTATION_ROTATE180 => BgraRotation::Clockwise180,
+            DXGI_MODE_ROTATION_ROTATE270 => BgraRotation::Clockwise270,
+            _ => BgraRotation::None,
+        };
         let mut session = Session {
             duplication,
             device,
@@ -122,6 +127,8 @@ impl DxgiCapturer {
             display,
             show_cursor,
             hdr,
+            rotation,
+            rotated: Vec::new(),
             callback: Box::new(callback),
             interval: Duration::from_nanos(1_000_000_000 / u64::from(fps)),
             next_delivery: None,
@@ -249,6 +256,11 @@ struct Session {
     show_cursor: bool,
     /// SDR white scale of an HDR output; 0 means the frames are already BGRA8.
     hdr: f32,
+    /// `DXGI_OUTDUPL_DESC::Rotation`: the readback is in physical orientation.
+    rotation: BgraRotation,
+    /// The rotated desktop for `present`; only used when `rotation` is not
+    /// `None`.
+    rotated: Vec<u8>,
     callback: Box<dyn Fn(DxgiFrame) + Send>,
     interval: Duration,
     next_delivery: Option<Instant>,
@@ -314,10 +326,9 @@ impl Session {
         {
             return;
         }
-        let (width, height) = self.staging_size;
         if !self.clean.is_empty() {
-            let nv12 = self.composite(width as usize, height as usize);
-            self.deliver(width as usize, height as usize, nv12);
+            let frame = self.present();
+            self.deliver(frame);
         }
     }
 
@@ -387,12 +398,8 @@ impl Session {
             // SAFETY: the resource was mapped just above and is unmapped once.
             unsafe { self.context.Unmap(staging, 0) };
         }
-        let nv12 = if valid {
-            self.composite(width as usize, height as usize)
-        } else {
-            None
-        };
-        self.deliver(width as usize, height as usize, nv12);
+        let nv12 = if valid { self.present() } else { None };
+        self.deliver(nv12);
     }
 
     /// Pointer-only frame: redraw the cursor over the cached desktop.
@@ -400,28 +407,38 @@ impl Session {
         if self.clean.is_empty() {
             return;
         }
-        let width = self.staging_size.0 as usize;
-        let height = self.staging_size.1 as usize;
-        if width == 0 || height == 0 {
-            return;
-        }
-        let nv12 = self.composite(width, height);
-        self.deliver(width, height, nv12);
+        let frame = self.present();
+        self.deliver(frame);
     }
 
-    /// Turns the clean BGRA copy into NV12, drawing the cursor when it is on
-    /// this display.
-    fn composite(&mut self, width: usize, height: usize) -> Option<Vec<u8>> {
-        if self.show_cursor && cursor_on_display(&self.display) {
-            let stride = width.checked_mul(4)?;
-            // A failed DIB still delivers the frame, just without the cursor.
-            if self.dib.ensure(width, height, std::ptr::null_mut()) {
-                self.dib.copy_rows(&self.clean, stride);
-                draw_cursor(self.dib.dc(), &self.display, width, height);
-                return bgra_to_nv12(self.dib.bytes(), width, height);
-            }
+    /// Rotates the cached desktop when the output is rotated, composites the
+    /// cursor and converts to NV12. The frame carries the logical size.
+    fn present(&mut self) -> Option<(usize, usize, Vec<u8>)> {
+        let width = self.staging_size.0 as usize;
+        let height = self.staging_size.1 as usize;
+        if width == 0
+            || height == 0
+            || self.clean.len() < width.checked_mul(height)?.checked_mul(4)?
+        {
+            return None;
         }
-        bgra_to_nv12(&self.clean, width, height)
+        let (width, height, source) = if self.rotation == BgraRotation::None {
+            (width, height, &self.clean)
+        } else if rotate_bgra(&self.clean, width, height, self.rotation, &mut self.rotated) {
+            let (width, height) = rotated_size(width, height, self.rotation);
+            (width, height, &self.rotated)
+        } else {
+            return None;
+        };
+        let nv12 = composite(
+            self.show_cursor,
+            &self.display,
+            &mut self.dib,
+            source,
+            width,
+            height,
+        )?;
+        Some((width, height, nv12))
     }
 
     fn copy_to_staging(&mut self, texture: &ID3D11Texture2D) -> Option<(u32, u32)> {
@@ -479,8 +496,8 @@ impl Session {
         true
     }
 
-    fn deliver(&mut self, width: usize, height: usize, nv12: Option<Vec<u8>>) {
-        let Some(nv12) = nv12 else {
+    fn deliver(&mut self, frame: Option<(usize, usize, Vec<u8>)>) {
+        let Some((width, height, nv12)) = frame else {
             return;
         };
         self.next_delivery = Some(Instant::now() + self.interval);
@@ -490,6 +507,27 @@ impl Session {
             nv12,
         });
     }
+}
+
+/// Draws the cursor when it is on this display and converts the desktop to
+/// NV12. A failed DIB still delivers the frame, just without the cursor.
+fn composite(
+    show_cursor: bool,
+    display: &DisplayInfo,
+    dib: &mut Dib,
+    source: &[u8],
+    width: usize,
+    height: usize,
+) -> Option<Vec<u8>> {
+    if show_cursor && cursor_on_display(display) {
+        let stride = width.checked_mul(4)?;
+        if dib.ensure(width, height, std::ptr::null_mut()) {
+            dib.copy_rows(source, stride);
+            draw_cursor(dib.dc(), display, width, height);
+            return bgra_to_nv12(dib.bytes(), width, height);
+        }
+    }
+    bgra_to_nv12(source, width, height)
 }
 
 /// Copies `height` rows of `row_bytes` from a source whose rows are `pitch`

@@ -804,6 +804,65 @@ pub fn shared_captured_cursor_state() -> &'static CapturedCursorState {
     SHARED.get_or_init(CapturedCursorState::default)
 }
 
+/// `ARGBRotate`'s modes; the desktop capturer reports them from
+/// `DXGI_OUTDUPL_DESC::Rotation`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BgraRotation {
+    None,
+    Clockwise90,
+    Clockwise180,
+    Clockwise270,
+}
+
+/// The dimensions after a clockwise rotation.
+pub fn rotated_size(width: usize, height: usize, rotation: BgraRotation) -> (usize, usize) {
+    match rotation {
+        BgraRotation::Clockwise90 | BgraRotation::Clockwise270 => (height, width),
+        BgraRotation::None | BgraRotation::Clockwise180 => (width, height),
+    }
+}
+
+/// Rotates top-down BGRA rows clockwise, like libyuv's `ARGBRotate`. Returns
+/// false for a short buffer; `out` is only valid then when the call succeeds.
+pub fn rotate_bgra(
+    source: &[u8],
+    width: usize,
+    height: usize,
+    rotation: BgraRotation,
+    out: &mut Vec<u8>,
+) -> bool {
+    let Some(size) = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(4))
+    else {
+        return false;
+    };
+    if width == 0 || height == 0 || source.len() < size {
+        return false;
+    }
+    let (out_width, out_height) = rotated_size(width, height, rotation);
+    out.clear();
+    out.resize(size, 0);
+    if rotation == BgraRotation::None {
+        out.copy_from_slice(&source[..size]);
+        return true;
+    }
+    for y in 0..out_height {
+        for x in 0..out_width {
+            let (source_x, source_y) = match rotation {
+                BgraRotation::Clockwise90 => (y, height - 1 - x),
+                BgraRotation::Clockwise180 => (width - 1 - x, height - 1 - y),
+                BgraRotation::Clockwise270 => (width - 1 - y, x),
+                BgraRotation::None => unreachable!(),
+            };
+            let from = (source_y * width + source_x) * 4;
+            let to = (y * out_width + x) * 4;
+            out[to..to + 4].copy_from_slice(&source[from..from + 4]);
+        }
+    }
+    true
+}
+
 /// `ARGBToNV12` from libyuv: BT.601 limited range, chroma averaged over each
 /// 2x2 block. `bgra` is top-down 32-bit `B,G,R,A` memory, as `BitBlt` writes
 /// into a top-down DIB section. Odd dimensions are rejected like the GDI
@@ -969,6 +1028,75 @@ mod tests {
         assert!(bgra_to_nv12(&[0; 16], 2, 4).is_none());
         assert!(bgra_to_nv12(&[0; 15], 2, 2).is_none());
         assert!(bgra_to_nv12(&[], 2, 2).is_none());
+    }
+
+    fn pixel_grid(width: usize, height: usize) -> Vec<u8> {
+        let mut pixels = Vec::new();
+        for value in 0..(width * height) as u8 {
+            pixels.extend_from_slice(&[value, value, value, 255]);
+        }
+        pixels
+    }
+
+    fn pixel_values(frame: &[u8]) -> Vec<u8> {
+        frame.chunks_exact(4).map(|pixel| pixel[0]).collect()
+    }
+
+    #[test]
+    fn bgra_rotation_matches_a_clockwise_turn() {
+        let source = pixel_grid(2, 3);
+        let mut out = Vec::new();
+        // 0 1      4 2 0
+        // 2 3  ->  5 3 1
+        // 4 5
+        assert!(rotate_bgra(
+            &source,
+            2,
+            3,
+            BgraRotation::Clockwise90,
+            &mut out
+        ));
+        assert_eq!(rotated_size(2, 3, BgraRotation::Clockwise90), (3, 2));
+        assert_eq!(pixel_values(&out), vec![4, 2, 0, 5, 3, 1]);
+        // 0 1      5 4
+        // 2 3  ->  3 2
+        // 4 5      1 0
+        assert!(rotate_bgra(
+            &source,
+            2,
+            3,
+            BgraRotation::Clockwise180,
+            &mut out
+        ));
+        assert_eq!(rotated_size(2, 3, BgraRotation::Clockwise180), (2, 3));
+        assert_eq!(pixel_values(&out), vec![5, 4, 3, 2, 1, 0]);
+        // 0 1      1 3 5
+        // 2 3  ->  0 2 4
+        // 4 5
+        assert!(rotate_bgra(
+            &source,
+            2,
+            3,
+            BgraRotation::Clockwise270,
+            &mut out
+        ));
+        assert_eq!(rotated_size(2, 3, BgraRotation::Clockwise270), (3, 2));
+        assert_eq!(pixel_values(&out), vec![1, 3, 5, 0, 2, 4]);
+        assert!(rotate_bgra(&source, 2, 3, BgraRotation::None, &mut out));
+        assert_eq!(pixel_values(&out), vec![0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn bgra_rotation_rejects_short_buffers() {
+        let mut out = Vec::new();
+        assert!(!rotate_bgra(
+            &[0; 15],
+            2,
+            2,
+            BgraRotation::Clockwise90,
+            &mut out
+        ));
+        assert!(!rotate_bgra(&[], 0, 0, BgraRotation::Clockwise90, &mut out));
     }
 
     #[test]

@@ -701,8 +701,9 @@ DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不
   `IDXGIFactory1` 的适配器/输出中定位显示器，`IDXGIOutput1::DuplicateOutput`
   建复制，帧经 staging texture `Map` 读回，行距补齐后 `pack_rows` 收成紧凑
   BGRA 再转 NV12。
-- 只接受 `DXGI_FORMAT_B8G8R8A8_UNORM`（HDR 输出改为 FP16，见 ADR-029）
-  且未旋转的输出；旋转输出让 `start` 返回错误，宿主按顺序落到 WGC/GDI。
+- 接受 `DXGI_FORMAT_B8G8R8A8_UNORM`（HDR 输出改为 FP16，见 ADR-029）；
+  输出旋转时按 `DXGI_OUTDUPL_DESC::Rotation` 在读取后顺时针旋转到逻辑
+  方向（见 ADR-030）。
   复制不含指针，`GetCursorInfo` 在指针靠近该显示器时（64px 余量）把桌面
   拷进共享的 `Dib` 并用 `draw_cursor` 合成，与 GDI 后端同一套代码。
 - 帧节奏沿用已有可移植策略的语义：`AcquireNextFrame(16ms)` 轮询，缓慢
@@ -819,3 +820,26 @@ Rust 的 DXGI/WGC 后端此前一律请求 BGRA8 并拒绝 HDR 输出，HDR 桌�
 未移植 GPU 着色器，极高分辨率/帧率下 CPU 占用高于原生路径。`DISPLAYCONFIG`
 与 `DuplicateOutput1` 只有 `x86_64-pc-windows-msvc` 交叉 clippy 校验，需在
 HDR 实机上验证白点、色彩与切换行为。
+
+## ADR-030 DXGI 旋转输出：读取后按 Rotation 顺时针旋转
+
+**状态**：已接受（2026-12-10）
+
+**背景**：Desktop Duplication 的读回图是物理方向（未旋转），
+`DXGI_OUTDUPL_DESC::Rotation` 指出该如何转到逻辑方向。原实现用 libyuv
+`ARGBRotate` 在 BGRA 上旋转；Rust 后端此前直接拒绝旋转输出，宿主落到
+WGC/GDI。
+
+**决策**：
+- `windows_capture` 新增可移植的 `BgraRotation`、`rotated_size`、
+  `rotate_bgra`，按 90/180/270 顺时针逐像素重排紧凑 BGRA；2 项单测覆盖
+  四种模式与短缓冲。
+- DXGI `Session` 保存 `Rotation`；每帧在色调映射（HDR）或去行距（SDR）
+  之后旋转到 `rotated`，再以逻辑尺寸做指针合成与 NV12 转换。帧的
+  width/height 随旋转交换，静止重发与指针刷新走同一条 `present` 路径。
+- 旋转后指针位置仍按显示器逻辑矩形计算，与原生 `ARGBRotate` 后
+  `CursorFrameCompositor` 的顺序一致。
+
+**后果**：竖屏/旋转显示器不再落到 GDI，DXGI 覆盖全部方向；CPU 旋转每帧
+多一次复制（1080p@60 可接受）。布局由 macOS 单测覆盖，`Rotation` 取值与
+合成顺序仍需 Windows 实机验证。
