@@ -52,6 +52,13 @@ impl AudioBufferList2 {
 
 /// Mixes `frames` frames of `channels` down to mono S16. `right` starts at the
 /// second sample of interleaved input, or is the second plane when planar.
+/// `offsetof(AudioBufferList, mBuffers) + planes * sizeof(AudioBuffer)`;
+/// CoreMedia rejects a larger list than it asks for.
+fn buffer_list_size(planes: usize) -> usize {
+    std::mem::size_of::<AudioBufferList>()
+        + planes.saturating_sub(1) * std::mem::size_of::<AudioBuffer>()
+}
+
 fn downmix_float(
     left: &[f32],
     right: &[f32],
@@ -138,12 +145,13 @@ unsafe fn pcm_from_sample_buffer(sample_buffer: &CMSampleBuffer) -> Option<Vec<i
     let mut list = AudioBufferList2::zeroed();
     let mut block: *mut CMBlockBuffer = std::ptr::null_mut();
     let planes = if planar { channels } else { 1 };
+    let buffer_list_size = buffer_list_size(planes);
     // SAFETY: `list` holds `planes` buffers (at most two), and the returned
     // block buffer is released below.
     let status = sample_buffer.audio_buffer_list_with_retained_block_buffer(
         std::ptr::null_mut(),
         (&mut list as *mut AudioBufferList2).cast::<AudioBufferList>(),
-        std::mem::size_of::<AudioBufferList2>(),
+        buffer_list_size,
         None,
         None,
         kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
@@ -397,6 +405,12 @@ fn stop_stream(stream: &SCStream) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_buffer_list_is_sized_for_its_planes() {
+        assert_eq!(buffer_list_size(1), 24);
+        assert_eq!(buffer_list_size(2), 40);
+    }
 
     #[test]
     fn float_planes_average_to_mono() {
