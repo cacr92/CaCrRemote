@@ -73,10 +73,11 @@ CrossDesk позволяет подключаться к компьютеру и
 
 ```bash
 git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+cd CaCrRemote
 ```
 
 - **Настольный клиент.** Инструкции по настройке, сборке и запуску доступны для [Windows](docs/BUILD_EN.md#windows), [macOS](docs/BUILD_EN.md#macos) и [Linux](docs/BUILD_EN.md#linux). Упаковка, подпись и настройка CI описаны в [полном руководстве](docs/BUILD_EN.md).
+- **Rust / Tauri для настольного клиента.** Версия на Rust + Tauri 2 находится в [apps/desktop-tauri](apps/desktop-tauri/README.md); шаги сборки — в [руководстве](docs/BUILD_EN.md#rust--tauri-desktop) (на английском).
 - **Мобильные платформы и HarmonyOS.** [iOS / iPadOS](apps/ios/README.md) (на английском), [Android](apps/android/README.md), [HarmonyOS для телефонов и планшетов](apps/harmony/README.md) и [HarmonyOS для ПК](apps/harmony/desktop-port/README.md) (на китайском).
 - **Терминал и интеграции.** [Сборка и использование CLI](apps/cli/README.md) и [сборка и интеграция MCP](apps/mcp/DEVELOPMENT.md) (на китайском).
 

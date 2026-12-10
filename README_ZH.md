@@ -73,10 +73,11 @@ CrossDesk 让你从电脑、浏览器、手机或终端（桌面 CLI）连接远
 
 ```bash
 git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+cd CaCrRemote
 ```
 
 - **桌面客户端：** 按 [Windows](docs/BUILD.md#windows)、[macOS](docs/BUILD.md#macos) 或 [Linux](docs/BUILD.md#linux) 的步骤配置、编译和运行；打包、签名与 CI 配置见 [完整构建指南](docs/BUILD.md)。
+- **Rust / Tauri 桌面端：** Rust + Tauri 2 重写版位于 [apps/desktop-tauri](apps/desktop-tauri/README.md)，构建步骤见 [Rust / Tauri 桌面端](docs/BUILD.md#rust--tauri-桌面端)。
 - **移动端与鸿蒙：** [iOS / iPadOS](apps/ios/README.md)、[Android](apps/android/README.md)、[鸿蒙手机 / 平板](apps/harmony/README.md)、[鸿蒙 PC](apps/harmony/desktop-port/README.md)。
 - **终端与集成：** [CLI 构建与运行](apps/cli/README.md)、[MCP 构建与集成](apps/mcp/DEVELOPMENT.md)。
 

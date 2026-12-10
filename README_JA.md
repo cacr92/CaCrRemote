@@ -73,10 +73,11 @@ CrossDesk は、デスクトップ、ブラウザ、モバイル、ターミナ�
 
 ```bash
 git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+cd CaCrRemote
 ```
 
 - **デスクトップ:** [Windows](docs/BUILD_EN.md#windows)、[macOS](docs/BUILD_EN.md#macos)、[Linux](docs/BUILD_EN.md#linux) の手順に従って、設定、ビルド、実行を行います。パッケージング、署名、CI の設定については [完全なビルドガイド](docs/BUILD_EN.md) を参照してください。
+- **Rust / Tauri デスクトップ:** Rust + Tauri 2 版は [apps/desktop-tauri](apps/desktop-tauri/README.md) にあり、ビルド手順は [ビルドガイド](docs/BUILD_EN.md#rust--tauri-desktop)（英語）を参照してください。
 - **モバイルと HarmonyOS:** [iOS / iPadOS](apps/ios/README.md)、[Android](apps/android/README.md)、[HarmonyOS のスマートフォン / タブレット](apps/harmony/README.md)、[HarmonyOS PC](apps/harmony/desktop-port/README.md)（中国語）。
 - **ターミナルと連携:** [CLI のビルドと使い方](apps/cli/README.md) と [MCP のビルドと連携](apps/mcp/DEVELOPMENT.md)（中国語）。
 

@@ -130,7 +130,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6f | `config_center/proxy_settings.*`、`ExportSharedHostConfig`/`ApplySharedHostConfig` | `crossdesk-minirtc`（代理/地址规范化、校验） | porting | 代理规范化与 `ValidProxySettings` 已通过 FFI 单测；共享主机配置与凭据存储随单元 8 |
 | 6e | `common/private_file.*`（0600 私有文件、原子替换、目录 0700） | `private_file.rs` | gated | 单测 4 项（往返/0600、拒绝 0644 与符号链接、64KiB 上限、目录 0700）；Windows ACL 随单元 8 |
 | 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
-| 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 待定 | todo | 随单元 2/8/9；解锁握手协议已拆入 6v |
+| 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 已拆分至 6z（会话）、6m（隐私）、6av（缩略图）、8b-5（自动启动） | gated | 无剩余独立逻辑；隐私覆盖窗口与托盘交互随单元 8b |
 | 6g | `updater/update_core.*`（签名信封、发布文件名、包校验、安装顺序） | `updater.rs` | gated | 单测 8 项（Ed25519 签名/篡改、平台/版本/URL 规则、SHA-256、包与文本、安装顺序） |
 | 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | `update_controller.rs` | porting | 状态机 9 项单测（重启后中断/失败/已确认回执、下载→准备→提交、取消、超时、helper 错误、不支持安装）；平台 `UpdateRuntime` 实现与 HTTP 下载随单元 8 |
 | 6i | `gui/runtime/` 小型状态机（host_ip_policy、disconnect_lock_policy、connection_latency、device_presence_cache、confirmed_video_frame_rate、cursor_position、display_resolution_state、display_resolution_restoration） | `gui_state.rs` | gated | 单测 16 项（策略/去抖/过期/帧率确认/光标映射/分辨率握手与回滚） |

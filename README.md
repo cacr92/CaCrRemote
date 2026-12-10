@@ -73,10 +73,11 @@ The desktop client uses Xmake. Install Git, Xmake 3.1.1 or newer, and the toolch
 
 ```bash
 git clone --recurse-submodules https://github.com/cacr92/CaCrRemote.git
-cd crossdesk
+cd CaCrRemote
 ```
 
 - **Desktop:** follow the [Windows](docs/BUILD_EN.md#windows), [macOS](docs/BUILD_EN.md#macos), or [Linux](docs/BUILD_EN.md#linux) steps to configure, build, and run. See the [full build guide](docs/BUILD_EN.md) for packaging, signing, and CI configuration.
+- **Rust / Tauri desktop:** the Rust + Tauri 2 rewrite lives in [apps/desktop-tauri](apps/desktop-tauri/README.md); see [Rust / Tauri desktop](docs/BUILD_EN.md#rust--tauri-desktop) for build steps.
 - **Mobile and HarmonyOS:** [iOS / iPadOS](apps/ios/README.md), [Android](apps/android/README.md), [HarmonyOS phones / tablets](apps/harmony/README.md), and [HarmonyOS PC](apps/harmony/desktop-port/README.md) (Chinese).
 - **Terminal and integrations:** [CLI build and usage](apps/cli/README.md) and [MCP build and integration](apps/mcp/DEVELOPMENT.md) (Chinese).
 
