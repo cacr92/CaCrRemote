@@ -395,11 +395,13 @@ Tauri 窗口内运行。
   判断目标平台，避免交叉 `cargo check --target x86_64-pc-windows-msvc` 时
   在 macOS 主机上输出 Apple framework 链接指令。
 
-**后果**：Windows 被控端具备可用的屏幕采集与输入注入；Windows 目标
-`cargo check` 不需 Windows SDK，但实际链接/运行仍需 Windows 实机验证。
-GDI 在独占全屏、HDR、受保护内容等场景弱于 DXGI/WGC，属于已登记的剩余
-能力。Windows 隐私屏、服务会话、共享配置、虚拟显示器与原生文件剪贴板
-仍缺失，`HostInfo` 如实公告 `supports_privacy_screen=false`、
-`supports_file_clipboard=false`。`src-tauri` 的 Windows 交叉 check 仍会被
-`aws-lc-sys` 的 `windows.h` 需求阻断（依赖链
-`ureq → rustls-platform-verifier → rustls → aws-lc-rs`），与被控端代码无关。
+**后果**：Windows 被控端具备可用的屏幕采集、输入注入、文本剪贴板与
+登录自启动；Windows 目标 `cargo check` 不需 Windows SDK，但实际链接/运行
+仍需 Windows 实机验证。GDI 在独占全屏、HDR、受保护内容等场景弱于
+DXGI/WGC，属于已登记的剩余能力。自启动使用每用户 `Run` 项而不是原实现
+的任务计划，因此不会以“最高可用”令牌启动；Windows 隐私屏、服务会话、
+共享配置、虚拟显示器创建与原生文件剪贴板仍缺失，`HostInfo` 如实公告
+`supports_privacy_screen=false`、`supports_file_clipboard=false`。
+`src-tauri` 的 Windows 交叉 check 仍会被 `aws-lc-sys` 的 `windows.h` 需求
+阻断（依赖链 `ureq → rustls-platform-verifier → rustls → aws-lc-rs`），
+与被控端代码无关；Windows 构建与测试由 CI 的 `windows-2022` 作业覆盖。

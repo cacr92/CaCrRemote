@@ -37,7 +37,10 @@ pub mod sdr_color;
 #[cfg(unix)]
 pub mod single_instance;
 pub mod video_resolution;
+#[cfg(target_os = "windows")]
+pub mod windows_autostart;
 pub mod windows_capture;
+pub mod windows_clipboard;
 #[cfg(target_os = "windows")]
 pub mod windows_gdi_capture;
 pub mod windows_input;

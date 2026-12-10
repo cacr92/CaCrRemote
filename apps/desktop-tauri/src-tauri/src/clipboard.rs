@@ -3,8 +3,8 @@
 //! The desktop window hosts controllers only (viewer sessions arrive with the
 //! remote-control window unit), so [`HostClipboard`] exposes the controller
 //! side of the runtime: one event token and one text-channel set per connected
-//! controller. The platform clipboard is polled; the macOS pasteboard backend
-//! lives in `cacrremote-platform`.
+//! controller. The platform clipboard is polled; the macOS pasteboard and
+//! Windows clipboard backends live in `cacrremote-platform`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -263,7 +263,22 @@ impl ClipboardBackend for PlatformClipboard {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+impl ClipboardBackend for PlatformClipboard {
+    fn change_count(&self) -> u64 {
+        cacrremote_platform::windows_clipboard::change_count()
+    }
+
+    fn read_text(&self) -> Option<String> {
+        cacrremote_platform::windows_clipboard::read_text()
+    }
+
+    fn set_text(&self, text: &str) -> bool {
+        cacrremote_platform::windows_clipboard::set_text(text)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl ClipboardBackend for PlatformClipboard {
     fn read_text(&self) -> Option<String> {
         Some(String::new())

@@ -189,9 +189,20 @@ fn apply_autostart(enabled: bool) -> bool {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn apply_autostart(enabled: bool) -> bool {
+    use cacrremote_platform::windows_autostart;
+    if enabled {
+        let executable = windows_autostart::autostart_executable_path();
+        !executable.is_empty() && windows_autostart::enable_autostart(APP_NAME, &executable)
+    } else {
+        !windows_autostart::is_autostart_enabled(APP_NAME)
+            || windows_autostart::disable_autostart(APP_NAME)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply_autostart(_enabled: bool) -> bool {
-    // The Windows service lands with its platform unit.
     true
 }
 
