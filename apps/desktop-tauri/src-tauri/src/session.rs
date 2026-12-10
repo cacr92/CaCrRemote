@@ -16,6 +16,7 @@ use crossdesk_controller::controller_session::{
 };
 use crossdesk_controller::device_trust::DeviceTrustIdentity;
 use crossdesk_controller::frame_image::nv12_to_rgba;
+use crossdesk_controller::macos_modifier_swap;
 use crossdesk_core::clipboard_controller::ClipboardController;
 use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use crossdesk_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
@@ -53,6 +54,8 @@ pub struct SessionSnapshot {
     pub display: i32,
     pub display_resolution: DisplayResolutionSnapshot,
     pub video_settings: VideoSettingsSnapshot,
+    /// The remote OS is the opposite family, so Ctrl/Command can be swapped.
+    pub swap_modifier: bool,
 }
 
 /// One remote display the controller may switch to.
@@ -251,6 +254,7 @@ impl Session {
             device_name,
         );
         session.set_saved_video_settings(saved_video);
+        session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
         let peer_config = crossdesk_client::controller_peer_config(&options);
         crossdesk_client::connect(&mut session, options, device, credential, &peer_config)?;
         let snapshot = snapshot_of(&session);
@@ -383,6 +387,13 @@ impl Session {
             if let Some(controller) = slot.as_ref() {
                 controller.set_sync_enabled(enabled, Instant::now());
             }
+        }
+    }
+
+    /// Applies the Ctrl/Command swap preference to the running session.
+    pub fn set_macos_modifier_swap(&self, enabled: bool) {
+        if let Ok(mut session) = self.inner.lock() {
+            session.set_macos_modifier_swap(enabled);
         }
     }
 
@@ -776,6 +787,7 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
             preference: video["preference"].as_i64().unwrap_or(1) as i32,
             frame_rates,
         },
+        swap_modifier: connected && macos_modifier_swap::applies_to(session.host_platform()),
     }
 }
 

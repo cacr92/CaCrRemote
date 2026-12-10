@@ -19,6 +19,7 @@ pub mod frame_image;
 pub mod game_input;
 pub mod game_layout;
 pub mod latest_frame;
+pub mod macos_modifier_swap;
 pub mod protocol;
 pub mod relative_mouse;
 pub mod video_timing;

@@ -19,7 +19,7 @@ use crossdesk_controller::file_transfer_core::{
 };
 use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
-use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings, VideoEncodeFormat};
 use crossdesk_core::controller_trust::{Action, ControllerTrust};
 use crossdesk_core::device_presence::build_device_presence_request;
 use crossdesk_core::gui_state::{DevicePresenceCache, DisconnectLockPolicy};
@@ -151,6 +151,9 @@ impl Host {
         self.lock_on_disconnect
             .store(config.is_lock_on_disconnect(), Ordering::Relaxed);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
+        let save_path = config.file_transfer_save_path();
+        self.transfers
+            .set_directory((!save_path.is_empty()).then(|| PathBuf::from(save_path)));
         let required = config.is_trusted_devices_only();
         let trust = ControllerTrust::new(
             required,
@@ -301,7 +304,14 @@ fn host_peer_config(
         native_video_output: false,
         enable_srtp: true,
         turn_mode: TurnMode::AutoUdpTcp,
-        codec: VideoCodec::H264,
+        // H.264 keeps the decoder in the portable profile; the other modes
+        // follow the desktop setting like the C++ host.
+        codec: match config.video_encode_format() {
+            VideoEncodeFormat::H264 => VideoCodec::H264Only,
+            VideoEncodeFormat::H265 => VideoCodec::H265,
+            VideoEncodeFormat::Av1 => VideoCodec::Av1,
+        },
+        low_load_encoding: config.is_desktop_realtime_rate_control_enabled(),
         ..PeerConfig::default()
     };
     if self_hosted {

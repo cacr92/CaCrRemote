@@ -4,6 +4,7 @@
 //! `ReceiverFor`; progress rows are keyed by controller and wire file ID.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -33,10 +34,23 @@ pub struct Transfers {
     receivers: Mutex<BTreeMap<String, Arc<FileReceiver>>>,
     files: Arc<Mutex<Vec<FileTransferDto>>>,
     version: Arc<AtomicU64>,
+    directory: Mutex<Option<PathBuf>>,
 }
 
 impl Transfers {
-    /// The controller's receiver, created into `$HOME/Desktop` on first use.
+    /// Sends received files to `directory`, or back to `$HOME/Desktop` when
+    /// empty. Existing receivers switch immediately.
+    pub fn set_directory(&self, directory: Option<PathBuf>) {
+        *lock(&self.directory) = directory.clone();
+        for receiver in lock(&self.receivers).values() {
+            if let Some(directory) = &directory {
+                receiver.set_output_dir(directory.clone());
+            }
+        }
+    }
+
+    /// The controller's receiver, created into the configured directory (or
+    /// `$HOME/Desktop`) on first use.
     pub fn receiver(&self, remote: &str, send: SendFn) -> Arc<FileReceiver> {
         let mut receivers = lock(&self.receivers);
         if let Some(receiver) = receivers.get(remote) {
@@ -48,7 +62,10 @@ impl Transfers {
         let progress = Arc::new(move |state: &ReceiveState| {
             update(&files, &version, &controller, state);
         });
-        let receiver = Arc::new(FileReceiver::new(Some(send), Some(progress)));
+        let receiver = Arc::new(match lock(&self.directory).clone() {
+            Some(directory) => FileReceiver::with_directory(directory, Some(send), Some(progress)),
+            None => FileReceiver::new(Some(send), Some(progress)),
+        });
         receivers.insert(remote.to_string(), Arc::clone(&receiver));
         receiver
     }
@@ -136,6 +153,31 @@ mod tests {
             received,
             status,
         }
+    }
+
+    #[test]
+    fn configured_directory_applies_to_new_and_existing_receivers() {
+        let transfers = Transfers::default();
+        let directory = std::env::temp_dir().join("crossdesk-received");
+        transfers.set_directory(Some(directory.clone()));
+        let receiver = transfers.receiver("111111111", Arc::new(|_, _| 0));
+        assert_eq!(receiver.output_dir(), directory);
+        let next = std::env::temp_dir().join("crossdesk-received-next");
+        transfers.set_directory(Some(next.clone()));
+        assert_eq!(receiver.output_dir(), next);
+        transfers.set_directory(None);
+        assert_eq!(
+            transfers
+                .receiver("111111111", Arc::new(|_, _| 0))
+                .output_dir(),
+            next
+        );
+        assert_eq!(
+            transfers
+                .receiver("222222222", Arc::new(|_, _| 0))
+                .output_dir(),
+            FileReceiver::default_desktop_path()
+        );
     }
 
     #[test]

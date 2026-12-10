@@ -17065,6 +17065,48 @@
       "pt-BR": "Aguardando",
       "tr": "Bekliyor",
       "he": "ממתין"
+    },
+    "设备墙": {
+      "zh-Hans": "设备墙",
+      "en": "Device wall",
+      "ru": "Стена устройств",
+      "zh-Hant": "裝置牆",
+      "ja": "デバイスウォール",
+      "ko": "기기 월",
+      "de": "Gerätewand",
+      "fr": "Mur d’appareils",
+      "es": "Muro de dispositivos",
+      "pt-BR": "Mural de dispositivos",
+      "tr": "Cihaz duvarı",
+      "he": "קיר מכשירים"
+    },
+    "码率": {
+      "zh-Hans": "码率",
+      "en": "Bitrate",
+      "ru": "Битрейт",
+      "zh-Hant": "位元率",
+      "ja": "ビットレート",
+      "ko": "비트레이트",
+      "de": "Bitrate",
+      "fr": "Débit",
+      "es": "Tasa de bits",
+      "pt-BR": "Taxa de bits",
+      "tr": "Bit hızı",
+      "he": "קצב סיביות"
+    },
+    "远程控制": {
+      "zh-Hans": "远程控制",
+      "en": "Remote control",
+      "ru": "Удалённое управление",
+      "zh-Hant": "遠端控制",
+      "ja": "リモートコントロール",
+      "ko": "원격 제어",
+      "de": "Fernsteuerung",
+      "fr": "Contrôle à distance",
+      "es": "Control remoto",
+      "pt-BR": "Controle remoto",
+      "tr": "Uzaktan kontrol",
+      "he": "שליטה מרחוק"
     }
   },
   "desktop": {
@@ -18446,7 +18488,10 @@
       "正在安装…",
       "启用设备或重启",
       "安装失败，重试",
-      "请重启 Windows"
+      "请重启 Windows",
+      "设备墙",
+      "码率",
+      "远程控制"
     ],
     "android": [
       "切换应用时进入画中画",

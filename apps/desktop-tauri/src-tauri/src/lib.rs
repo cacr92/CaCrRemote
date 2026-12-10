@@ -5,6 +5,7 @@
 //! wired into this shell yet.
 
 mod clipboard;
+mod gallery;
 mod host;
 mod session;
 mod transfers;
@@ -52,6 +53,7 @@ struct AppState {
     identity: Arc<Mutex<IdentityCache>>,
     session: session::Session,
     host: host::Host,
+    gallery: gallery::Gallery,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -82,6 +84,9 @@ struct SettingsDto {
     pause_video_when_minimized: bool,
     use_remote_cursor: bool,
     clipboard_sync: bool,
+    file_transfer_save_path: String,
+    swap_macos_ctrl_cmd: bool,
+    swap_macos_ctrl_cmd_available: bool,
 }
 
 impl SettingsDto {
@@ -117,6 +122,9 @@ impl SettingsDto {
             pause_video_when_minimized: config.is_pause_video_when_minimized(),
             use_remote_cursor: config.use_remote_cursor(),
             clipboard_sync: config.is_clipboard_sync_enabled(),
+            file_transfer_save_path: config.file_transfer_save_path().to_string(),
+            swap_macos_ctrl_cmd: config.is_swap_macos_ctrl_cmd(),
+            swap_macos_ctrl_cmd_available: crossdesk_controller::macos_modifier_swap::SUPPORTED,
         }
     }
 
@@ -152,6 +160,10 @@ impl SettingsDto {
         config.set_pause_video_when_minimized(self.pause_video_when_minimized);
         config.set_use_remote_cursor(self.use_remote_cursor);
         config.set_clipboard_sync_enabled(self.clipboard_sync);
+        config.set_swap_macos_ctrl_cmd(self.swap_macos_ctrl_cmd);
+        if !config.set_file_transfer_save_path(&self.file_transfer_save_path) {
+            return Err("Invalid file save path".into());
+        }
         config.save().map_err(|error| error.to_string())
     }
 }
@@ -263,6 +275,9 @@ fn save_settings(
     }
     state.host.set_clipboard_sync(settings.clipboard_sync);
     state.session.set_clipboard_sync(settings.clipboard_sync);
+    state
+        .session
+        .set_macos_modifier_swap(settings.swap_macos_ctrl_cmd);
     state
         .host
         .set_lock_on_disconnect(settings.lock_on_disconnect);
@@ -962,12 +977,14 @@ fn initialize() -> AppState {
     }
     log_info!("CrossDesk desktop (Tauri) starting");
     let identity = IdentityCache::load(&paths.cache_dir);
+    let gallery = gallery::Gallery::new(&paths.cache_dir.join("thumbnails"));
     AppState {
         config: Mutex::new(config),
         paths,
         identity: Arc::new(Mutex::new(identity)),
         session: session::Session::new(),
         host: host::Host::new(),
+        gallery,
     }
 }
 
@@ -1028,6 +1045,21 @@ pub fn run() {
             session_status,
             recent_connections,
             remove_recent_connection,
+            gallery::gallery_snapshot,
+            gallery::gallery_add,
+            gallery::gallery_add_many,
+            gallery::gallery_remove,
+            gallery::gallery_forget,
+            gallery::gallery_set_groups,
+            gallery::gallery_rename_group,
+            gallery::gallery_delete_group,
+            gallery::gallery_swap,
+            gallery::gallery_select,
+            gallery::gallery_select_all,
+            gallery::gallery_page,
+            gallery::gallery_capacity,
+            gallery::gallery_stream,
+            gallery::gallery_register_endpoint,
             subscribe_frames,
             subscribe_audio,
             session_set_audio,

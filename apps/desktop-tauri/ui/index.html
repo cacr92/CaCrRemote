@@ -15,6 +15,7 @@
       </div>
       <nav class="tabs">
         <button class="tab is-active" data-view="connect" data-i18n="设备">设备</button>
+        <button class="tab" data-view="gallery" data-i18n="设备墙">设备墙</button>
         <button class="tab" data-view="settings" data-i18n="设置">设置</button>
         <button class="tab" data-view="about" data-i18n="关于">关于</button>
       </nav>
@@ -85,6 +86,10 @@
             </select>
           </label>
           <p id="session-video-feedback" class="muted" hidden></p>
+          <label id="session-swap-field" class="toggle" hidden>
+            <input id="session-swap" type="checkbox" />
+            <span data-i18n="互换 Ctrl 与 Command">互换 Ctrl 与 Command</span>
+          </label>
           <canvas id="remote-screen" width="1280" height="720" tabindex="0"></canvas>
           <label class="toggle"><input id="session-control" type="checkbox" /><span data-i18n="远程控制">远程控制</span></label>
           <label class="toggle"><input id="session-audio" type="checkbox" /><span data-i18n="声音">声音</span></label>
@@ -149,6 +154,46 @@
         </article>
       </section>
 
+      <section id="view-gallery" class="view">
+        <article class="panel gallery-panel">
+          <div class="panel-heading">
+            <h2 data-i18n="设备墙">设备墙</h2>
+            <span id="gallery-count" class="muted"></span>
+          </div>
+          <p class="muted" data-i18n="切换设备分组，查看其他连接记录。">切换设备分组，查看其他连接记录。</p>
+          <div class="gallery-toolbar">
+            <label class="field gallery-group-field">
+              <span data-i18n="分组">分组</span>
+              <select id="gallery-group"></select>
+            </label>
+            <button id="gallery-add" class="primary" type="button" data-i18n="添加设备">添加设备</button>
+            <button id="gallery-select-all" class="ghost" type="button" data-i18n="全选">全选</button>
+            <button id="gallery-rename-group" class="ghost" type="button" data-i18n="重命名分组">重命名分组</button>
+            <button id="gallery-delete-group" class="ghost" type="button" data-i18n="删除分组">删除分组</button>
+          </div>
+          <div id="gallery-wall" class="gallery-wall"></div>
+          <div class="gallery-pager">
+            <button id="gallery-prev" class="ghost" type="button" data-i18n="上一页">上一页</button>
+            <span id="gallery-page" class="muted"></span>
+            <button id="gallery-next" class="ghost" type="button" data-i18n="下一页">下一页</button>
+          </div>
+          <div class="gallery-settings">
+            <label class="field">
+              <span data-i18n="分辨率">分辨率</span>
+              <select id="gallery-resolution"></select>
+            </label>
+            <label class="field">
+              <span data-i18n="帧率">帧率</span>
+              <select id="gallery-frame-rate"></select>
+            </label>
+            <label class="field">
+              <span data-i18n="视频总带宽">视频总带宽</span>
+              <select id="gallery-bandwidth"></select>
+            </label>
+          </div>
+        </article>
+      </section>
+
       <section id="view-settings" class="view">
         <form id="settings-form" class="settings-grid" autocomplete="off">
           <article class="panel">
@@ -193,6 +238,11 @@
                 <option value="2">AV1</option>
               </select>
             </label>
+            <label class="row">
+              <span data-i18n="低负载编码">低负载编码</span>
+              <input type="checkbox" id="desktop-rate-control" />
+            </label>
+            <p class="muted" data-i18n="从下一次桌面连接起，优先使用编码器支持的低负载设置。已有连接沿用原设置。">从下一次桌面连接起，优先使用编码器支持的低负载设置。已有连接沿用原设置。</p>
           </article>
 
           <article class="panel">
@@ -258,6 +308,11 @@
               <span data-i18n="控制窗口最小化时暂停接收视频，降低本机解码资源占用。">控制窗口最小化时暂停接收视频，降低本机解码资源占用。</span>
               <input type="checkbox" id="pause-minimized" />
             </label>
+            <label class="row" id="swap-modifier-row" hidden>
+              <span id="swap-modifier-label">互换 Ctrl 与 Command</span>
+              <input type="checkbox" id="swap-modifier" />
+            </label>
+            <p class="muted" id="swap-modifier-hint" hidden></p>
           </article>
 
           <article class="panel">
@@ -269,6 +324,13 @@
             <label class="row">
               <span data-i18n="启用守护进程">启用守护进程</span>
               <input type="checkbox" id="daemon" />
+            </label>
+            <label class="field">
+              <span data-i18n="文件接收保存路径">文件接收保存路径</span>
+              <div class="inline">
+                <input id="file-save-path" type="text" readonly placeholder="桌面" data-i18n-placeholder="桌面" />
+                <button id="file-save-path-browse" class="ghost" type="button" data-i18n="选择保存目录">选择保存目录</button>
+              </div>
             </label>
           </article>
 
@@ -311,6 +373,61 @@
       <p id="file-browser-status" class="muted" hidden></p>
       <div id="file-browser-transfers" class="transfer-list"></div>
       <div id="file-browser-list" class="file-browser-list"></div>
+    </dialog>
+
+    <dialog id="gallery-add-dialog" class="file-browser panel">
+      <div class="panel-heading">
+        <h2 data-i18n="添加设备">添加设备</h2>
+      </div>
+      <label class="field">
+        <span data-i18n="设备 ID">设备 ID</span>
+        <input id="gallery-add-id" type="text" placeholder="123456789 / 192.168.1.10:4433" />
+      </label>
+      <label class="field">
+        <span data-i18n="密码">密码</span>
+        <input id="gallery-add-password" type="password" />
+      </label>
+      <label class="field">
+        <span data-i18n="分组名称（可选）">分组名称（可选）</span>
+        <input id="gallery-add-group" type="text" list="gallery-group-options" />
+      </label>
+      <datalist id="gallery-group-options"></datalist>
+      <h3 data-i18n="最近连接">最近连接</h3>
+      <div id="gallery-recent" class="gallery-picker"></div>
+      <div class="gallery-dialog-actions">
+        <button id="gallery-add-cancel" class="ghost" type="button" data-i18n="取消">取消</button>
+        <button id="gallery-add-confirm" class="primary" type="button" data-i18n="添加">添加</button>
+      </div>
+    </dialog>
+
+    <dialog id="gallery-group-dialog" class="file-browser panel">
+      <div class="panel-heading">
+        <h2 data-i18n="修改分组">修改分组</h2>
+        <span id="gallery-group-device" class="muted"></span>
+      </div>
+      <div id="gallery-group-list" class="gallery-picker"></div>
+      <label class="field">
+        <span data-i18n="新建分组（可选）">新建分组（可选）</span>
+        <input id="gallery-group-new" type="text" />
+      </label>
+      <div class="gallery-dialog-actions">
+        <button id="gallery-group-cancel" class="ghost" type="button" data-i18n="取消">取消</button>
+        <button id="gallery-group-save" class="primary" type="button" data-i18n="保存">保存</button>
+      </div>
+    </dialog>
+
+    <dialog id="gallery-rename-dialog" class="file-browser panel">
+      <div class="panel-heading">
+        <h2 data-i18n="重命名分组">重命名分组</h2>
+      </div>
+      <label class="field">
+        <span data-i18n="分组">分组</span>
+        <input id="gallery-rename-input" type="text" />
+      </label>
+      <div class="gallery-dialog-actions">
+        <button id="gallery-rename-cancel" class="ghost" type="button" data-i18n="取消">取消</button>
+        <button id="gallery-rename-save" class="primary" type="button" data-i18n="保存">保存</button>
+      </div>
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

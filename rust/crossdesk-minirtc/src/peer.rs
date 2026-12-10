@@ -18,12 +18,12 @@ use crossdesk_minirtc_sys::{
     MiniRtcAddAudioStream, MiniRtcAddDataStream, MiniRtcAddVideoStream, MiniRtcAudioFrame,
     MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
     MiniRtcCreatePeerWithSignalingProxy, MiniRtcCreatePeerWithVideoCodec,
-    MiniRtcDesktopEncodingMode_LowLoad, MiniRtcDestroyPeer, MiniRtcDisconnectPeerConnection,
-    MiniRtcInit, MiniRtcJoinConnection, MiniRtcLeaveConnection, MiniRtcNetTrafficStats,
-    MiniRtcNetworkProxy, MiniRtcParams, MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame,
-    MiniRtcSendAudioFrame, MiniRtcSendDataFrame, MiniRtcSendReliableDataFrame,
-    MiniRtcSendReliableDataFrameToPeer, MiniRtcSendSignalMessage, MiniRtcSendVideoFrame,
-    MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
+    MiniRtcDesktopEncodingMode_EncoderDefault, MiniRtcDesktopEncodingMode_LowLoad,
+    MiniRtcDestroyPeer, MiniRtcDisconnectPeerConnection, MiniRtcInit, MiniRtcJoinConnection,
+    MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
+    MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame, MiniRtcSendDataFrame,
+    MiniRtcSendReliableDataFrame, MiniRtcSendReliableDataFrameToPeer, MiniRtcSendSignalMessage,
+    MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
     MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
     MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
     MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
@@ -264,6 +264,9 @@ pub struct PeerConfig {
     pub relay_start_bitrate_bps: i32,
     pub disable_receiver_padding_probing: bool,
     pub codec: VideoCodec,
+    /// Prefer the encoder's low-load settings (the desktop default). Turning
+    /// this off uses the encoder defaults for new desktop peers.
+    pub low_load_encoding: bool,
     pub turn_mode: TurnMode,
     /// `None` connects directly; an invalid proxy fails creation.
     pub proxy: Option<PeerProxy>,
@@ -283,6 +286,7 @@ impl Default for PeerConfig {
             relay_start_bitrate_bps: 0,
             disable_receiver_padding_probing: false,
             codec: VideoCodec::H264,
+            low_load_encoding: true,
             turn_mode: TurnMode::Disabled,
             proxy: None,
         }
@@ -355,7 +359,11 @@ impl Peer {
         params.video_quality = MiniRtcVideoQuality_MiniRtcVideoQualityHigh;
         params.video_frame_rate = 60;
         params.video_degradation_preference = MiniRtcVideoDegradationPreference_MaintainResolution;
-        params.desktop_encoding_mode = MiniRtcDesktopEncodingMode_LowLoad;
+        params.desktop_encoding_mode = if config.low_load_encoding {
+            MiniRtcDesktopEncodingMode_LowLoad
+        } else {
+            MiniRtcDesktopEncodingMode_EncoderDefault
+        };
         params.on_receive_audio_buffer = Some(on_receive_audio);
         params.on_receive_data_buffer = Some(on_receive_data);
         params.on_receive_video_frame = Some(on_receive_video_frame);

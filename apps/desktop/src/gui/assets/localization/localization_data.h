@@ -747,6 +747,9 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"启用设备或重启", {"启用设备或重启", "Enable device or restart", "Включите устройство или перезагрузите ПК", "啟用裝置或重新啟動", "デバイスを有効化または再起動", "장치 활성화 또는 재시작", "Gerät aktivieren oder neu starten", "Activer le périphérique ou redémarrer", "Activar el dispositivo o reiniciar", "Ative o dispositivo ou reinicie", "Aygıtı etkinleştirin veya yeniden başlatın", "הפעלת ההתקן או הפעלה מחדש"}},
   {"安装失败，重试", {"安装失败，重试", "Installation failed · Retry", "Ошибка установки · Повторить", "安裝失敗，重試", "インストール失敗・再試行", "설치 실패 · 재시도", "Installation fehlgeschlagen · Erneut versuchen", "Échec de l’installation · Réessayer", "Error de instalación · Reintentar", "Falha na instalação · Tentar novamente", "Yükleme başarısız · Yeniden dene", "ההתקנה נכשלה · ניסיון חוזר"}},
   {"请重启 Windows", {"请重启 Windows", "Restart Windows", "Перезагрузите Windows", "請重新啟動 Windows", "Windows を再起動", "Windows 다시 시작", "Windows neu starten", "Redémarrer Windows", "Reiniciar Windows", "Reiniciar o Windows", "Windows’u yeniden başlatın", "יש להפעיל מחדש את Windows"}},
+  {"设备墙", {"设备墙", "Device wall", "Стена устройств", "裝置牆", "デバイスウォール", "기기 월", "Gerätewand", "Mur d’appareils", "Muro de dispositivos", "Mural de dispositivos", "Cihaz duvarı", "קיר מכשירים"}},
+  {"码率", {"码率", "Bitrate", "Битрейт", "位元率", "ビットレート", "비트레이트", "Bitrate", "Débit", "Tasa de bits", "Taxa de bits", "Bit hızı", "קצב סיביות"}},
+  {"远程控制", {"远程控制", "Remote control", "Удалённое управление", "遠端控制", "リモートコントロール", "원격 제어", "Fernsteuerung", "Contrôle à distance", "Control remoto", "Controle remoto", "Uzaktan kontrol", "שליטה מרחוק"}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };

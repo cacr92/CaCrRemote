@@ -19,6 +19,8 @@ pub mod device_login;
 pub mod device_presence;
 pub mod diagnostic_export;
 pub mod file_receiver;
+pub mod gallery;
+pub mod gallery_workspace;
 pub mod gui_state;
 pub mod history_record;
 pub mod host_session;

@@ -9,7 +9,6 @@
 
   let settings = null;
   let lastSnapshot = null;
-  let lastHost = null;
 
   function languageValue(index) {
     return index < 10 ? index : index + 1;
@@ -40,6 +39,7 @@
     $("#signal-port-input").value = settings.signalServerPort;
     $("#self-hosted").checked = settings.selfHosted;
     $("#video-format").value = String(settings.videoEncodeFormat);
+    $("#desktop-rate-control").checked = settings.desktopRealtimeRateControl;
     $("#proxy-mode").value = String(settings.proxyMode);
     $("#proxy-url").value = settings.proxyUrl;
     $("#proxy-username").value = settings.proxyUsername;
@@ -52,8 +52,20 @@
     $("#remote-cursor").checked = settings.useRemoteCursor;
     $("#clipboard-sync").checked = settings.clipboardSync;
     $("#pause-minimized").checked = settings.pauseVideoWhenMinimized;
+    const macController = navigator.userAgent.includes("Mac");
+    $("#swap-modifier-label").dataset.i18n = macController
+      ? "控制 Windows 或 Linux 时互换 Ctrl 与 Command"
+      : "控制 macOS 时互换 Ctrl 与 Command";
+    $("#swap-modifier-hint").dataset.i18n = macController
+      ? "控制 Windows 或 Linux 时，Command 对应 Ctrl，Control 对应 Win 或 Super。"
+      : "控制 macOS 时，Ctrl 对应 Command，Win 或 Super 对应 Control。";
+    $("#swap-modifier-row").hidden = !settings.swapMacosCtrlCmdAvailable;
+    $("#swap-modifier-hint").hidden = !settings.swapMacosCtrlCmdAvailable;
+    $("#swap-modifier").checked = settings.swapMacosCtrlCmd;
+    $("#session-swap").checked = settings.swapMacosCtrlCmd;
     $("#autostart").checked = settings.autostart;
     $("#daemon").checked = settings.daemon;
+    $("#file-save-path").value = settings.fileTransferSavePath;
     buildLanguageOptions(settings.languageSetting);
   }
 
@@ -67,6 +79,7 @@
       signalServerPort: Number($("#signal-port-input").value) || settings.signalServerPort,
       selfHosted: $("#self-hosted").checked,
       videoEncodeFormat: Number($("#video-format").value),
+      desktopRealtimeRateControl: $("#desktop-rate-control").checked,
       proxyMode: Number($("#proxy-mode").value),
       proxyUrl: $("#proxy-url").value.trim(),
       proxyUsername: $("#proxy-username").value.trim(),
@@ -79,8 +92,10 @@
       useRemoteCursor: $("#remote-cursor").checked,
       clipboardSync: $("#clipboard-sync").checked,
       pauseVideoWhenMinimized: $("#pause-minimized").checked,
+      swapMacosCtrlCmd: $("#swap-modifier").checked,
       autostart: $("#autostart").checked,
       daemon: $("#daemon").checked,
+      fileTransferSavePath: $("#file-save-path").value,
       languageSetting: Number($("#language").value),
     };
   }
@@ -118,6 +133,8 @@
     $("#session-stop").disabled = snapshot.signal === "idle";
     $("#remote-screen").classList.toggle("is-live", snapshot.signal === "connected");
     $("#file-send-hint").hidden = snapshot.signal !== "connected";
+    $("#session-swap-field").hidden =
+      snapshot.signal !== "connected" || !snapshot.swapModifier;
     const displays = Array.isArray(snapshot.displays) ? snapshot.displays : [];
     const displaySelect = $("#session-display");
     $("#session-display-field").hidden =
@@ -568,7 +585,6 @@
   }
 
   function renderHost(snapshot) {
-    lastHost = snapshot;
     const running = Boolean(snapshot && snapshot.running);
     $("#host-status").textContent = running
       ? i18n.t("已开启")
@@ -603,6 +619,7 @@
       audioTime = 0;
       if (audioContext) audioContext.suspend();
       await loadRecentConnections();
+      await loadGallery();
       $("#remote-screen").getContext("2d").clearRect(0, 0, 1e5, 1e5);
     } catch (error) {
       toast(String(error), true);
@@ -835,6 +852,451 @@
       failed.textContent = String(error);
       list.append(failed);
     }
+  }
+
+  let gallery = null;
+  let galleryGroup = "*";
+  let galleryEditingDevice = "";
+  let galleryCapacitySyncing = false;
+  let galleryPageClamping = false;
+  const galleryCredentials = new Map();
+  const GALLERY_FRAME_RATES = [0, 15, 30, 60, 120, 144];
+  const GALLERY_BANDWIDTHS = [2, 5, 10, 20, 50, 100];
+
+  function galleryMemberMap(snapshot) {
+    const members = new Map();
+    const groups = new Map();
+    for (const member of snapshot.members || []) {
+      if (!members.has(member.id)) members.set(member.id, member);
+      if (!groups.has(member.id)) groups.set(member.id, new Set());
+      if (member.group) groups.get(member.id).add(member.group);
+    }
+    return { members, groups };
+  }
+
+  function galleryVisibleIds(snapshot, groups) {
+    const ids = Array.isArray(snapshot.wallIds) ? snapshot.wallIds : [];
+    if (galleryGroup === "*") return ids;
+    return ids.filter((id) => {
+      const assigned = groups.get(id) || new Set();
+      return galleryGroup === "" ? assigned.size === 0 : assigned.has(galleryGroup);
+    });
+  }
+
+  function galleryGeometry() {
+    const wall = $("#gallery-wall");
+    const gap = parseFloat(getComputedStyle(wall).rowGap) || 12;
+    const cardWidth = 216;
+    const cardHeight = Math.round((cardWidth * 9) / 16) + 130;
+    const columns = Math.max(1, Math.floor((wall.clientWidth + gap) / (cardWidth + gap)));
+    const rows = Math.max(1, Math.floor((wall.clientHeight + gap) / (cardHeight + gap)));
+    return Math.min(48, columns * rows);
+  }
+
+  let gallerySequence = 0;
+  let galleryApplied = 0;
+
+  // Renders only the newest gallery command result; a slow capacity or page
+  // reply must not overwrite a later add, remove or group change.
+  function galleryInvoke(command, args) {
+    const sequence = ++gallerySequence;
+    return invoke(command, args).then((snapshot) => {
+      if (sequence > galleryApplied) {
+        galleryApplied = sequence;
+        renderGallery(snapshot);
+      }
+      return snapshot;
+    });
+  }
+
+  function syncGalleryCapacity(count) {
+    if (!gallery || galleryCapacitySyncing) return;
+    const capacity = galleryGeometry();
+    if (capacity === gallery.capacity) return;
+    galleryCapacitySyncing = true;
+    galleryInvoke("gallery_capacity", { capacity, count })
+      .catch((error) => toast(String(error), true))
+      .finally(() => {
+        galleryCapacitySyncing = false;
+      });
+  }
+
+  function galleryGroupOptions(snapshot) {
+    const select = $("#gallery-group");
+    const options = [["*", i18n.t("全部设备")], ["", i18n.t("未分组")]].concat(
+      (snapshot.groups || []).map((name) => [name, name])
+    );
+    if (!options.some(([value]) => value === galleryGroup)) galleryGroup = "*";
+    select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+    select.value = galleryGroup;
+    $("#gallery-group-options").replaceChildren(
+      ...(snapshot.groups || []).map((name) => new Option(name, name))
+    );
+  }
+
+  function fillGalleryStream(snapshot) {
+    const resolutions = [
+      i18n.t("跟随设备设置"),
+      "320 × 180",
+      "640 × 360",
+      "1280 × 720",
+      "1920 × 1080",
+      "2560 × 1440",
+      "3840 × 2160",
+      i18n.t("原始分辨率"),
+    ];
+    $("#gallery-resolution").replaceChildren(
+      ...resolutions.map((label, index) => new Option(label, String(index)))
+    );
+    $("#gallery-resolution").value = String(snapshot.streamResolution);
+    $("#gallery-frame-rate").replaceChildren(
+      new Option(i18n.t("跟随设备设置"), "0"),
+      ...GALLERY_FRAME_RATES.slice(1).map((rate, index) => new Option(rate + " FPS", String(index + 1)))
+    );
+    $("#gallery-frame-rate").value = String(
+      Math.max(0, GALLERY_FRAME_RATES.indexOf(snapshot.streamFrameRate))
+    );
+    $("#gallery-bandwidth").replaceChildren(
+      ...GALLERY_BANDWIDTHS.map((rate, index) => new Option(rate + " Mbps", String(index)))
+    );
+    $("#gallery-bandwidth").value = String(
+      Math.max(0, GALLERY_BANDWIDTHS.indexOf(snapshot.streamBandwidthMbps))
+    );
+  }
+
+  function galleryCard(id, member, assigned, selected, visibleIds) {
+    const card = document.createElement("div");
+    card.className = "gallery-card" + (selected ? " is-selected" : "");
+    card.draggable = true;
+    card.dataset.id = id;
+
+    const top = document.createElement("div");
+    top.className = "gallery-card-top";
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = selected;
+    check.addEventListener("change", () => {
+      galleryInvoke("gallery_select", { remoteId: id, selected: check.checked }).catch((error) =>
+        toast(String(error), true)
+      );
+    });
+    top.append(check);
+    if (member && (member.online === true || member.online === false)) {
+      const presence = document.createElement("span");
+      presence.className = "presence" + (member.online ? " is-online" : "");
+      presence.textContent = i18n.t(member.online ? "在线" : "离线");
+      top.append(presence);
+    }
+    card.append(top);
+
+    const preview = document.createElement("div");
+    preview.className = "gallery-preview";
+    if (member && member.preview) {
+      const image = document.createElement("img");
+      image.src = "data:image/png;base64," + member.preview;
+      image.alt = "";
+      image.draggable = false;
+      preview.append(image);
+    } else {
+      preview.textContent = i18n.t("未连接");
+    }
+    card.append(preview);
+
+    const meta = document.createElement("div");
+    meta.className = "gallery-meta";
+    const name = document.createElement("strong");
+    name.textContent = (member && member.hostName) || id;
+    const code = document.createElement("span");
+    code.className = "muted";
+    code.textContent = id;
+    const group = document.createElement("span");
+    group.className = "muted";
+    group.textContent = [...assigned].join(", ") || i18n.t("未分组");
+    meta.append(name, code, group);
+    card.append(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "gallery-card-actions";
+    const connect = document.createElement("button");
+    connect.className = "ghost";
+    connect.type = "button";
+    connect.textContent = i18n.t("连接");
+    connect.disabled = !/^\d{9}$/.test(id);
+    connect.addEventListener("click", () => connectGalleryDevice(id));
+    const edit = document.createElement("button");
+    edit.className = "ghost";
+    edit.type = "button";
+    edit.textContent = i18n.t("修改分组");
+    edit.addEventListener("click", () => openGalleryGroup(id, assigned));
+    const remove = document.createElement("button");
+    remove.className = "ghost";
+    remove.type = "button";
+    remove.textContent = i18n.t("删除");
+    remove.addEventListener("click", () => removeGalleryDevice(id));
+    actions.append(connect, edit, remove);
+    card.append(actions);
+
+    card.addEventListener("dragstart", (event) => {
+      event.dataTransfer.setData("text/plain", id);
+      event.dataTransfer.effectAllowed = "move";
+    });
+    card.addEventListener("dragover", (event) => event.preventDefault());
+    card.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const source = event.dataTransfer.getData("text/plain");
+      if (!source || source === id) return;
+      galleryInvoke("gallery_swap", { source, target: id, visibleIds }).catch((error) =>
+        toast(String(error), true)
+      );
+    });
+    return card;
+  }
+
+  function renderGallery(snapshot) {
+    if (!snapshot) return;
+    gallery = snapshot;
+    const { members, groups } = galleryMemberMap(snapshot);
+    const visible = galleryVisibleIds(snapshot, groups);
+    galleryGroupOptions(snapshot);
+    const capacity = Math.max(1, snapshot.capacity);
+    const pages = Math.max(1, Math.ceil(visible.length / capacity));
+    if (snapshot.page > pages - 1 && !galleryPageClamping) {
+      galleryPageClamping = true;
+      galleryInvoke("gallery_page", { page: pages - 1 })
+        .catch((error) => toast(String(error), true))
+        .finally(() => {
+          galleryPageClamping = false;
+        });
+      return;
+    }
+    const pageIds = visible.slice(snapshot.page * capacity, (snapshot.page + 1) * capacity);
+    const selected = new Set(snapshot.selected || []);
+    $("#gallery-count").textContent = selected.size
+      ? visible.length + " · " + selected.size
+      : String(visible.length);
+
+    const wall = $("#gallery-wall");
+    wall.replaceChildren();
+    if (!pageIds.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted gallery-empty";
+      empty.textContent =
+        galleryGroup === "*" || galleryGroup === ""
+          ? i18n.t("添加设备，建立你的桌面墙")
+          : i18n.t("该分组暂无近期连接");
+      wall.append(empty);
+    }
+    for (const id of pageIds) {
+      wall.append(
+        galleryCard(id, members.get(id), groups.get(id) || new Set(), selected.has(id), visible)
+      );
+    }
+
+    $("#gallery-page").textContent = snapshot.page + 1 + " / " + pages;
+    $("#gallery-prev").disabled = snapshot.page <= 0;
+    $("#gallery-next").disabled = snapshot.page >= pages - 1;
+    const allSelected = visible.length > 0 && visible.every((id) => selected.has(id));
+    $("#gallery-select-all").textContent = i18n.t(allSelected ? "取消全选" : "全选");
+    const renameable = galleryGroup !== "*" && galleryGroup !== "";
+    $("#gallery-rename-group").disabled = !renameable;
+    $("#gallery-delete-group").disabled = !renameable;
+    fillGalleryStream(snapshot);
+    syncGalleryCapacity(visible.length);
+  }
+
+  async function loadGallery() {
+    try {
+      await galleryInvoke("gallery_snapshot");
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  function connectGalleryDevice(id) {
+    $("#remote-id").value = id + (galleryCredentials.has(id) ? "@" + galleryCredentials.get(id) : "");
+    selectView("connect");
+    connectSession();
+  }
+
+  async function removeGalleryDevice(id) {
+    const inGroup = galleryGroup !== "*" && galleryGroup !== "";
+    if (!window.confirm(i18n.t(inGroup ? "从当前分组移除此设备？" : "删除") + "?")) return;
+    try {
+      await (inGroup
+        ? galleryInvoke("gallery_remove", { remoteId: id, group: galleryGroup })
+        : galleryInvoke("gallery_forget", { remoteId: id }));
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  async function openGalleryAdd() {
+    $("#gallery-add-id").value = "";
+    $("#gallery-add-password").value = "";
+    $("#gallery-add-group").value = "";
+    const list = $("#gallery-recent");
+    list.replaceChildren();
+    try {
+      const connections = await invoke("recent_connections");
+      const onWall = new Set((gallery && gallery.wallIds) || []);
+      if (!connections.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = i18n.t("连接过的设备会显示在这里，方便下次快速访问。");
+        list.append(empty);
+      }
+      for (const connection of connections) {
+        const label = document.createElement("label");
+        label.className = "gallery-pick-row";
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.value = connection.remoteId;
+        check.disabled = onWall.has(connection.remoteId);
+        const text = document.createElement("span");
+        text.textContent =
+          (connection.hostName || connection.remoteId) + " · " + connection.remoteId;
+        label.append(check, text);
+        list.append(label);
+      }
+    } catch (error) {
+      toast(String(error), true);
+    }
+    $("#gallery-add-dialog").showModal();
+    $("#gallery-add-id").focus();
+  }
+
+  async function confirmGalleryAdd() {
+    const raw = $("#gallery-add-id").value.trim();
+    const credential = $("#gallery-add-password").value;
+    const group = $("#gallery-add-group").value.trim();
+    const picked = [...document.querySelectorAll("#gallery-recent input:checked")].map(
+      (input) => input.value
+    );
+    if (!raw && !picked.length) {
+      toast(i18n.t("设备 ID"), true);
+      return;
+    }
+    try {
+      if (raw) {
+        const id = /^\d{9}$/.test(raw) ? raw : await invoke("gallery_register_endpoint", { endpoint: raw });
+        await galleryInvoke("gallery_add", { remoteId: id, group });
+        if (credential) galleryCredentials.set(id, credential);
+      }
+      if (picked.length) {
+        await galleryInvoke("gallery_add_many", { remoteIds: picked, group });
+      }
+      $("#gallery-add-dialog").close();
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  function openGalleryGroup(id, assigned) {
+    galleryEditingDevice = id;
+    $("#gallery-group-device").textContent = id;
+    const list = $("#gallery-group-list");
+    list.replaceChildren();
+    for (const name of (gallery && gallery.groups) || []) {
+      const label = document.createElement("label");
+      label.className = "gallery-pick-row";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.value = name;
+      check.checked = assigned.has(name);
+      const text = document.createElement("span");
+      text.textContent = name;
+      label.append(check, text);
+      list.append(label);
+    }
+    if (!list.childElementCount) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = i18n.t("未分组");
+      list.append(empty);
+    }
+    $("#gallery-group-new").value = "";
+    $("#gallery-group-dialog").showModal();
+  }
+
+  async function saveGalleryGroup() {
+    if (!galleryEditingDevice) return;
+    const names = [...document.querySelectorAll("#gallery-group-list input:checked")].map(
+      (input) => input.value
+    );
+    const extra = $("#gallery-group-new").value.trim();
+    if (extra) names.push(extra);
+    try {
+      await galleryInvoke("gallery_set_groups", {
+        remoteId: galleryEditingDevice,
+        groups: names,
+        extraReserved: [],
+      });
+      $("#gallery-group-dialog").close();
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  function openGalleryRename() {
+    if (galleryGroup === "*" || galleryGroup === "") return;
+    $("#gallery-rename-input").value = galleryGroup;
+    $("#gallery-rename-dialog").showModal();
+    $("#gallery-rename-input").focus();
+  }
+
+  async function saveGalleryRename() {
+    if (galleryGroup === "*" || galleryGroup === "") return;
+    const name = $("#gallery-rename-input").value.trim();
+    try {
+      await galleryInvoke("gallery_rename_group", {
+        oldName: galleryGroup,
+        newName: name,
+        extraReserved: [],
+      });
+      galleryGroup = name;
+      renderGallery(gallery);
+      $("#gallery-rename-dialog").close();
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  async function deleteGalleryGroup() {
+    if (galleryGroup === "*" || galleryGroup === "") return;
+    if (!window.confirm(i18n.t("删除分组") + " " + galleryGroup + "?")) return;
+    const name = galleryGroup;
+    try {
+      galleryGroup = "*";
+      await galleryInvoke("gallery_delete_group", { name });
+    } catch (error) {
+      toast(String(error), true);
+    }
+  }
+
+  function galleryStreamChanged() {
+    galleryInvoke("gallery_stream", {
+      resolution: Number($("#gallery-resolution").value),
+      frameRate: Number($("#gallery-frame-rate").value),
+      bandwidth: Number($("#gallery-bandwidth").value),
+    }).catch((error) => toast(String(error), true));
+  }
+
+  function gallerySelectAll() {
+    if (!gallery) return;
+    const { groups } = galleryMemberMap(gallery);
+    const visible = galleryVisibleIds(gallery, groups);
+    const selected = new Set(gallery.selected || []);
+    const allSelected = visible.length > 0 && visible.every((id) => selected.has(id));
+    galleryInvoke("gallery_select_all", { remoteIds: visible, selected: !allSelected }).catch(
+      (error) => toast(String(error), true)
+    );
+  }
+
+  function galleryChangePage(delta) {
+    if (!gallery) return;
+    galleryInvoke("gallery_page", { page: Math.max(0, gallery.page + delta) }).catch((error) =>
+      toast(String(error), true)
+    );
   }
 
   let announcementState = null;
@@ -1109,7 +1571,10 @@
 
   async function start() {
     document.querySelectorAll(".tab").forEach((tab) => {
-      tab.addEventListener("click", () => selectView(tab.dataset.view));
+      tab.addEventListener("click", () => {
+        selectView(tab.dataset.view);
+        if (tab.dataset.view === "gallery") loadGallery();
+      });
     });
 
     $("#settings-form").addEventListener("submit", async (event) => {
@@ -1140,11 +1605,45 @@
       $("#file-browser-list").replaceChildren();
       $("#file-browser-status").hidden = true;
     });
+    $("#file-save-path-browse").addEventListener("click", async () => {
+      try {
+        const selected = await invoke("plugin:dialog|open", {
+          options: { directory: true, multiple: false, title: i18n.t("选择保存目录") },
+        });
+        if (typeof selected === "string" && selected) $("#file-save-path").value = selected;
+      } catch (error) {
+        toast(String(error), true);
+      }
+    });
     $("#host-start").addEventListener("click", startHost);
     $("#export-diagnostics").addEventListener("click", exportDiagnostics);
     $("#host-stop").addEventListener("click", async () => {
       await invoke("stop_host");
       renderHost(await invoke("host_snapshot"));
+    });
+
+    $("#gallery-add").addEventListener("click", openGalleryAdd);
+    $("#gallery-add-cancel").addEventListener("click", () => $("#gallery-add-dialog").close());
+    $("#gallery-add-confirm").addEventListener("click", confirmGalleryAdd);
+    $("#gallery-group-cancel").addEventListener("click", () => $("#gallery-group-dialog").close());
+    $("#gallery-group-save").addEventListener("click", saveGalleryGroup);
+    $("#gallery-rename-cancel").addEventListener("click", () => $("#gallery-rename-dialog").close());
+    $("#gallery-rename-save").addEventListener("click", saveGalleryRename);
+    $("#gallery-select-all").addEventListener("click", gallerySelectAll);
+    $("#gallery-prev").addEventListener("click", () => galleryChangePage(-1));
+    $("#gallery-next").addEventListener("click", () => galleryChangePage(1));
+    $("#gallery-group").addEventListener("change", (event) => {
+      galleryGroup = event.target.value;
+      renderGallery(gallery);
+    });
+    $("#gallery-rename-group").addEventListener("click", openGalleryRename);
+    $("#gallery-delete-group").addEventListener("click", deleteGalleryGroup);
+    for (const selector of ["#gallery-resolution", "#gallery-frame-rate", "#gallery-bandwidth"]) {
+      $(selector).addEventListener("change", galleryStreamChanged);
+    }
+    window.addEventListener("resize", () => {
+      if (!gallery) return;
+      syncGalleryCapacity(galleryVisibleIds(gallery, galleryMemberMap(gallery).groups).length);
     });
 
     $("#announcement-refresh").addEventListener("click", () =>
@@ -1215,6 +1714,12 @@
       if (event.target.checked && audioContext) audioContext.resume();
     });
 
+    $("#session-swap").addEventListener("change", async (event) => {
+      if (!settings) return;
+      const saved = await saveSettings({ ...settings, swapMacosCtrlCmd: event.target.checked });
+      if (!saved) event.target.checked = settings.swapMacosCtrlCmd;
+    });
+
     $("#session-display").addEventListener("change", (event) => {
       invoke("session_select_display", { index: Number(event.target.value) }).catch(
         (error) => toast(String(error), true)
@@ -1258,6 +1763,7 @@
       if (index < 0) i18n.followSystem();
       else i18n.setLanguage(index);
       renderSession(lastSnapshot);
+      renderGallery(gallery);
       if (!settings) return;
       const next = { ...settings, languageSetting: value };
       if (await saveSettings(next)) buildLanguageOptions(value);
@@ -1271,7 +1777,7 @@
     try {
       i18n.load(await invoke("localization_catalog"));
       i18n.followSystem();
-      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot, transfersSnapshot, fileProgress] =
+      const [loadedSettings, identity, localIdentity, info, snapshot, host, announcementsSnapshot, transfersSnapshot, fileProgress, gallerySnapshot] =
         await Promise.all([
           invoke("settings"),
           invoke("identity"),
@@ -1282,6 +1788,7 @@
           invoke("announcements"),
           invoke("file_transfers"),
           invoke("session_file_progress"),
+          invoke("gallery_snapshot"),
         ]);
       settings = loadedSettings;
       const languageIndex =
@@ -1305,11 +1812,16 @@
       renderHost(host);
       renderAnnouncements(announcementsSnapshot);
       renderFileTransfers(transfersSnapshot);
+      galleryApplied = ++gallerySequence;
+      renderGallery(gallerySnapshot);
       if (listen) {
         await listen("session", (event) => renderSession(event.payload));
         await listen("host", (event) => renderHost(event.payload));
         await listen("announcements", (event) => renderAnnouncements(event.payload));
-        await listen("presence", () => loadRecentConnections());
+        await listen("presence", () => {
+          loadRecentConnections();
+          loadGallery();
+        });
         await listen("file-transfer", (event) => renderFileTransfers(event.payload));
         await listen("file-send", (event) => renderFileSend(event.payload));
         await listen("open-settings", () => selectView("settings"));
