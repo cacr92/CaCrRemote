@@ -3,8 +3,8 @@
 //! `secure_text_input.h`.
 //!
 //! The GUI sends these lines to the secure input helper; the helper must never
-//! let a malformed line reach `SendInput`. Parsing only — injection stays in
-//! the helper process.
+//! let a malformed line reach `SendInput`. Parsing is pure; the Windows-only
+//! `injection` submodule binds the target desktop and calls `SendInput`.
 
 use cacrremote_wire::remote_action::MAX_TEXT_INPUT_BYTES;
 
@@ -14,6 +14,11 @@ use super::{
     SECURE_INPUT_MOUSE_PREFIX, SECURE_INPUT_RELATIVE_MOUSE_PREFIX,
     SERVICE_PRECISE_WHEEL_HORIZONTAL, SERVICE_PRECISE_WHEEL_VERTICAL,
 };
+
+#[cfg(target_os = "windows")]
+pub mod injection;
+#[cfg(target_os = "windows")]
+pub use injection::{inject_keyboard, inject_mouse, inject_text, ScopedInteractiveDesktop};
 
 pub const SECURE_TEXT_INPUT_PREFIX: &str = "text:";
 /// JSON can escape each text byte as six ASCII bytes. Leave room for metadata.

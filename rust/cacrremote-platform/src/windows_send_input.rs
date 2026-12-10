@@ -4,10 +4,11 @@
 //! Touch and pen use synthetic pointer devices (`InjectSyntheticPointerInput`);
 //! the rest use `SendInput`.
 //!
-//! Only the direct user-desktop path is ported: the host runs in the
-//! interactive session, so a locked or non-default desktop rejects injection
-//! instead of routing through the C++ service helper. Coordinates and key
-//! translation reuse the portable policy in [`crate::windows_input`].
+//! This is the direct user-desktop path: the host runs in the interactive
+//! session, so a locked or non-default desktop rejects injection. The
+//! lock-screen path lives in `crate::windows_service::secure_input::injection`.
+//! Coordinates and key translation reuse the portable policy in
+//! [`crate::windows_input`].
 
 use std::mem::size_of;
 
@@ -20,11 +21,11 @@ use windows_sys::Win32::UI::Controls::{
     POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
-    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, MOUSEEVENTF_ABSOLUTE,
-    MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
-    MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL,
+    MOUSEINPUT,
 };
 use windows_sys::Win32::UI::Input::Pointer::{
     InjectSyntheticPointerInput, POINTER_CHANGE_NONE, POINTER_PEN_INFO, POINTER_TOUCH_INFO,
@@ -37,7 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::windows_input::{
-    build_windows_keyboard_input, key_metadata_from_vk, mouse_display_coordinate,
+    build_windows_keyboard_input_from_command, mouse_display_coordinate,
     normalize_absolute_mouse_coordinate, windows_text_input_keys, windows_touch_point,
     WindowsPointer, WindowsTextInputKey, MAX_RELATIVE_MOUSE_DELTA, POINTER_FLAG_CANCELED,
     POINTER_FLAG_UP, TOUCH_CONTACT_RADIUS,
@@ -55,6 +56,60 @@ pub struct DisplayBounds {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+}
+
+/// `BuildWindowsTextInputs`: one down/up pair per key, so surrogate pairs and
+/// modifier chords stay together.
+pub fn build_text_inputs(text: &str) -> Option<Vec<INPUT>> {
+    let keys = windows_text_input_keys(text)?;
+    let mut inputs = Vec::with_capacity(keys.len() * 2);
+    for key in keys {
+        let event = match key {
+            WindowsTextInputKey::Unicode(unit) => KEYBDINPUT {
+                wVk: 0,
+                wScan: unit,
+                dwFlags: KEYEVENTF_UNICODE,
+                time: 0,
+                dwExtraInfo: INJECTED_KEYBOARD_INPUT_MARKER,
+            },
+            WindowsTextInputKey::Virtual(key) => KEYBDINPUT {
+                wVk: key,
+                wScan: 0,
+                dwFlags: 0,
+                time: 0,
+                dwExtraInfo: INJECTED_KEYBOARD_INPUT_MARKER,
+            },
+        };
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: event },
+        });
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    dwFlags: event.dwFlags | KEYEVENTF_KEYUP,
+                    ..event
+                },
+            },
+        });
+    }
+    Some(inputs)
+}
+
+/// `SendWindowsTextInputs`: returns the event count Windows accepted; a
+/// partially sent batch releases its dangling down event.
+pub fn send_text_inputs(inputs: &[INPUT]) -> u32 {
+    let count = inputs.len() as u32;
+    // SAFETY: the slice holds exactly `count` initialized INPUTs.
+    let sent = unsafe { SendInput(count, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+    if sent < count && sent % 2 != 0 {
+        if let Some(release) = inputs.get(sent as usize) {
+            // SAFETY: one remaining initialized INPUT is passed.
+            unsafe { SendInput(1, release, size_of::<INPUT>() as i32) };
+        }
+    }
+    sent
 }
 
 /// Injects remote input into the current user desktop.
@@ -232,24 +287,12 @@ impl WindowsInputInjector {
     /// `SendKeyboardCommand`; a key without a mapping is still a successful
     /// no-op, matching the macOS backend.
     pub fn send_key(&mut self, key: &Key) -> bool {
-        let key_code = key.key_value as u32;
-        let down = key.flag == KeyFlag::KeyDown;
-        let (scan_code, extended) = if key.scan_code == 0 {
-            match key_metadata_from_vk(key_code) {
-                Some((scan_code, extended)) => (scan_code, extended),
-                None => (0, key.extended),
-            }
-        } else {
-            (key.scan_code, key.extended)
-        };
-        let resolved_scan_code = if scan_code != 0 {
-            (scan_code & 0xFF) | if extended { 0xE000 } else { 0 }
-        } else {
-            // SAFETY: a pure lookup for the given virtual key.
-            unsafe { MapVirtualKeyW(key_code, MAPVK_VK_TO_VSC_EX) }
-        };
-        let plan =
-            build_windows_keyboard_input(key_code, down, scan_code, extended, resolved_scan_code);
+        let plan = build_windows_keyboard_input_from_command(
+            key.key_value as u32,
+            key.flag == KeyFlag::KeyDown,
+            key.scan_code,
+            key.extended,
+        );
         let input = INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
@@ -269,54 +312,10 @@ impl WindowsInputInjector {
     /// `SendTextCommand`: one batch keeps surrogate pairs and releases
     /// together; a partially sent batch releases its dangling down event.
     pub fn send_text(&mut self, text: &str) -> bool {
-        let Some(keys) = windows_text_input_keys(text) else {
+        let Some(inputs) = build_text_inputs(text) else {
             return false;
         };
-        let mut inputs = Vec::with_capacity(keys.len() * 2);
-        for key in keys {
-            let event = match key {
-                WindowsTextInputKey::Unicode(unit) => KEYBDINPUT {
-                    wVk: 0,
-                    wScan: unit,
-                    dwFlags: KEYEVENTF_UNICODE,
-                    time: 0,
-                    dwExtraInfo: INJECTED_KEYBOARD_INPUT_MARKER,
-                },
-                WindowsTextInputKey::Virtual(key) => KEYBDINPUT {
-                    wVk: key,
-                    wScan: 0,
-                    dwFlags: 0,
-                    time: 0,
-                    dwExtraInfo: INJECTED_KEYBOARD_INPUT_MARKER,
-                },
-            };
-            inputs.push(INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 { ki: event },
-            });
-            inputs.push(INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        dwFlags: event.dwFlags | KEYEVENTF_KEYUP,
-                        ..event
-                    },
-                },
-            });
-        }
-        let count = inputs.len() as u32;
-        // SAFETY: the vector holds exactly `count` initialized INPUTs.
-        let sent = unsafe { SendInput(count, inputs.as_ptr(), size_of::<INPUT>() as i32) };
-        if sent == count {
-            return true;
-        }
-        if sent < count && sent % 2 != 0 {
-            if let Some(release) = inputs.get(sent as usize) {
-                // SAFETY: one remaining initialized INPUT is passed.
-                unsafe { SendInput(1, release, size_of::<INPUT>() as i32) };
-            }
-        }
-        false
+        send_text_inputs(&inputs) == inputs.len() as u32
     }
 
     /// `ReleasePressedButtons`: sends one event clearing every requested bit.

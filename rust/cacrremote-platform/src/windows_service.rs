@@ -21,6 +21,9 @@ pub use secure_input::{
     SECURE_TEXT_INPUT_PREFIX, SECURE_TEXT_INPUT_RESPONSE,
 };
 
+#[cfg(windows)]
+pub use secure_input::{inject_keyboard, inject_mouse, inject_text, ScopedInteractiveDesktop};
+
 pub use helper::{
     determine_interactive_stage, helper_error_json, helper_status_json, is_credential_ui_visible,
     is_desktop_transition_input_error, is_secure_input_desktop, lock_app_visible,

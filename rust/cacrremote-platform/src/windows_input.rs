@@ -349,6 +349,37 @@ pub fn build_windows_keyboard_input(
     input
 }
 
+/// `BuildWindowsKeyboardInput` without a pre-resolved scan code; the secure
+/// input helper forwards raw controller metadata.
+#[cfg(target_os = "windows")]
+pub fn build_windows_keyboard_input_from_command(
+    key_code: u32,
+    is_down: bool,
+    scan_code: u32,
+    extended: bool,
+) -> WindowsKeyboardInput {
+    let (scan_code, extended) = if scan_code == 0 {
+        match key_metadata_from_vk(key_code) {
+            Some((scan_code, extended)) => (scan_code, extended),
+            None => (0, extended),
+        }
+    } else {
+        (scan_code, extended)
+    };
+    let resolved_scan_code = if scan_code != 0 {
+        (scan_code & 0xFF) | if extended { 0xE000 } else { 0 }
+    } else {
+        // SAFETY: a pure lookup for the given virtual key.
+        unsafe {
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::MapVirtualKeyW(
+                key_code,
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC_EX,
+            )
+        }
+    };
+    build_windows_keyboard_input(key_code, is_down, scan_code, extended, resolved_scan_code)
+}
+
 /// One event of `BuildWindowsTextInputs`; the backend sends a down/up pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowsTextInputKey {
