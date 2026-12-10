@@ -363,3 +363,43 @@ Tauri 窗口内运行。
 **后果**：`rust/MAP.md` 中 CLI/MCP 单元标记为移除；Windows 平台后端与
 安装包仍需补齐。协议层保留 `HostPlatform::Linux` 等枚举值用于解码旧消息，
 但不再有 Linux 实现。
+
+---
+
+## ADR-016 Windows 被控端后端采用 `windows-sys`（GDI 采集 + SendInput 输入）
+
+**状态**：已接受（2026-12-10）
+
+**背景**：Tauri 被控端在 Windows 上仍使用占位实现。C++ 参考实现
+（`apps/desktop/src/platform/windows/{screen_capturer,input}`）依赖 Win32
+（GDI、SendInput、显示器枚举、光标图标）。迁移单元 8c 要求至少移植 GDI
+采集与 SendInput 注入，且不得新增跨仓库依赖。
+
+**决策**：
+- `cacrremote-platform` 增加 target 限定的 `windows-sys = 0.59` 依赖
+  （仅 `cfg(target_os = "windows")` 编译），启用 `Win32_Foundation`、
+  `Win32_Graphics_Gdi`、`Win32_System_Shutdown`、
+  `Win32_System_SystemInformation`、`Win32_UI_Input_KeyboardAndMouse`、
+  `Win32_UI_WindowsAndMessaging`。不引入 `windows` crate 或任何 C 传递依赖。
+- 平台无关的坐标归一化、按键元数据/注入规则（`windows_input`）保持纯 Rust
+  并在所有主机测试；Win32 调用集中在 `windows_gdi_capture`、
+  `windows_send_input`、`windows_system_info`、`windows_screen_lock` 四个
+  cfg(Windows) 模块，裸指针与句柄生命周期用 RAII（`Dib`、`IconBitmaps`）
+  收口，逐处带 `// SAFETY:`。
+- BGRA→NV12 不引入 libyuv：在 `windows_capture` 实现可移植的 BT.601
+  有限范围 2x2 色度平均转换，macOS 上单测。
+- 采集后端顺序：当前仅提供 GDI（DXGI/WGC 未移植），如何时启用哪种后端
+  的策略（`capture_backend_policy`）已可移植并通过单测；未来补 DXGI/WGC
+  不改调用方接口。
+- `cacrremote-minirtc-sys/build.rs` 改用运行时读取 `CARGO_CFG_TARGET_OS`
+  判断目标平台，避免交叉 `cargo check --target x86_64-pc-windows-msvc` 时
+  在 macOS 主机上输出 Apple framework 链接指令。
+
+**后果**：Windows 被控端具备可用的屏幕采集与输入注入；Windows 目标
+`cargo check` 不需 Windows SDK，但实际链接/运行仍需 Windows 实机验证。
+GDI 在独占全屏、HDR、受保护内容等场景弱于 DXGI/WGC，属于已登记的剩余
+能力。Windows 隐私屏、服务会话、共享配置、虚拟显示器与原生文件剪贴板
+仍缺失，`HostInfo` 如实公告 `supports_privacy_screen=false`、
+`supports_file_clipboard=false`。`src-tauri` 的 Windows 交叉 check 仍会被
+`aws-lc-sys` 的 `windows.h` 需求阻断（依赖链
+`ureq → rustls-platform-verifier → rustls → aws-lc-rs`），与被控端代码无关。

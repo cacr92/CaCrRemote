@@ -804,6 +804,58 @@ pub fn shared_captured_cursor_state() -> &'static CapturedCursorState {
     SHARED.get_or_init(CapturedCursorState::default)
 }
 
+/// `ARGBToNV12` from libyuv: BT.601 limited range, chroma averaged over each
+/// 2x2 block. `bgra` is top-down 32-bit `B,G,R,A` memory, as `BitBlt` writes
+/// into a top-down DIB section. Odd dimensions are rejected like the GDI
+/// backend's `width & ~1` crop.
+pub fn bgra_to_nv12(bgra: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
+    if width < 2 || height < 2 || width % 2 != 0 || height % 2 != 0 {
+        return None;
+    }
+    let pixels = width.checked_mul(height)?;
+    if bgra.len() < pixels.checked_mul(4)? {
+        return None;
+    }
+    let luma_size = pixels;
+    let chroma_size = pixels / 2;
+    let mut nv12 = vec![0u8; luma_size + chroma_size];
+    let (luma, chroma) = nv12.split_at_mut(luma_size);
+    let sample = |offset: usize| {
+        let pixel = &bgra[offset..offset + 4];
+        (
+            i32::from(pixel[2]),
+            i32::from(pixel[1]),
+            i32::from(pixel[0]),
+        )
+    };
+    for row in (0..height).step_by(2) {
+        for column in (0..width).step_by(2) {
+            let top = row * width + column;
+            let bottom = top + width;
+            let (r0, g0, b0) = sample(top * 4);
+            let (r1, g1, b1) = sample((top + 1) * 4);
+            let (r2, g2, b2) = sample(bottom * 4);
+            let (r3, g3, b3) = sample((bottom + 1) * 4);
+            for (index, (r, g, b)) in [(r0, g0, b0), (r1, g1, b1), (r2, g2, b2), (r3, g3, b3)]
+                .into_iter()
+                .enumerate()
+            {
+                let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                luma[top + index % 2 + (index / 2) * width] = y.clamp(0, 255) as u8;
+            }
+            let r = (r0 + r1 + r2 + r3 + 2) / 4;
+            let g = (g0 + g1 + g2 + g3 + 2) / 4;
+            let b = (b0 + b1 + b2 + b3 + 2) / 4;
+            let u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+            let v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+            let offset = (row / 2) * width + column;
+            chroma[offset] = u.clamp(0, 255) as u8;
+            chroma[offset + 1] = v.clamp(0, 255) as u8;
+        }
+    }
+    Some(nv12)
+}
+
 /// The fields of `CURSORINFO` that decide whether the cursor image changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CursorInfo {
@@ -873,6 +925,39 @@ mod tests {
             desktop_devices: 1,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn bgra_converts_to_limited_range_nv12() {
+        // A 2x2 black block is BT.601 limited black; white is limited white.
+        let black = bgra_to_nv12(&[0; 16], 2, 2).expect("black frame");
+        assert_eq!(&black[..4], &[16, 16, 16, 16]);
+        assert_eq!(&black[4..], &[128, 128]);
+
+        let white = bgra_to_nv12(&[255; 16], 2, 2).expect("white frame");
+        assert_eq!(&white[..4], &[235, 235, 235, 235]);
+        assert_eq!(&white[4..], &[128, 128]);
+
+        // The chroma plane averages each 2x2 block: left black, right white.
+        let mut row = Vec::new();
+        for _ in 0..2 {
+            row.extend_from_slice(&[0, 0, 0, 255]);
+            row.extend_from_slice(&[0, 0, 0, 255]);
+            row.extend_from_slice(&[255, 255, 255, 255]);
+            row.extend_from_slice(&[255, 255, 255, 255]);
+        }
+        let frame = bgra_to_nv12(&row, 4, 2).expect("two-tone frame");
+        assert_eq!(&frame[..8], &[16, 16, 235, 235, 16, 16, 235, 235]);
+        assert_eq!(frame[8], 128, "black keeps neutral chroma");
+        assert_eq!(frame[10], 128, "white keeps neutral chroma");
+    }
+
+    #[test]
+    fn bgra_rejects_odd_or_short_buffers() {
+        assert!(bgra_to_nv12(&[0; 4], 1, 1).is_none());
+        assert!(bgra_to_nv12(&[0; 16], 2, 4).is_none());
+        assert!(bgra_to_nv12(&[0; 15], 2, 2).is_none());
+        assert!(bgra_to_nv12(&[], 2, 2).is_none());
     }
 
     #[test]

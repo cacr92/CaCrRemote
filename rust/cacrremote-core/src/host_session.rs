@@ -184,6 +184,15 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
             return DataOutcome::Invalid;
         };
         let control = stream == CONTROL_STREAM || stream == WEB_CONTROL_STREAM;
+        // Controllers send pointer and keyboard data on their own streams;
+        // the reliable control streams carry the same actions from web peers.
+        let input_stream = match &action.payload {
+            Payload::Mouse(_) | Payload::TouchFrame => stream == MOUSE_STREAM,
+            Payload::Keyboard(_) | Payload::KeyboardState(_) | Payload::TextInput(_) => {
+                stream == KEYBOARD_STREAM
+            }
+            _ => false,
+        };
         match action.payload {
             Payload::PrivacyCommand(command) if control => {
                 self.pending_privacy = Some(command);
@@ -202,11 +211,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
                 DataOutcome::DisplaySelected(display)
             }
             Payload::HostInformation(info) if control => DataOutcome::HostInformation(info),
-            Payload::TextInput(_) if stream != KEYBOARD_STREAM && stream != CONTROL_STREAM => {
-                DataOutcome::Ignored
-            }
-            Payload::TouchFrame if stream != MOUSE_STREAM && !control => DataOutcome::Ignored,
-            _ if !control => DataOutcome::Ignored,
+            _ if !control && !input_stream => DataOutcome::Ignored,
             payload => {
                 let action = RemoteAction { payload, ..action };
                 DataOutcome::Input(self.input.push(controller, action, now))

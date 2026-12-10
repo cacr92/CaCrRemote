@@ -206,7 +206,7 @@ configure_xmake() {
 (
   cd "${WIRE_WORK_DIR}"
   configure_xmake "${WIRE_WORK_DIR}" "${WIRE_BUILD_DIR}" \
-    --CACRREMOTE_BUILD_DESKTOP=false --CACRREMOTE_BUILD_CLI=false
+    --CACRREMOTE_BUILD_DESKTOP=false
 )
 
 # CI can persist the installed packages before compiling either archive.

@@ -696,10 +696,63 @@ impl InputBackend for HostInput {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+struct HostInput {
+    injector: cacrremote_platform::windows_send_input::WindowsInputInjector,
+    display: i32,
+}
+
+#[cfg(target_os = "windows")]
+impl HostInput {
+    fn new(bounds: Vec<cacrremote_platform::windows_send_input::DisplayBounds>) -> Self {
+        Self {
+            injector: cacrremote_platform::windows_send_input::WindowsInputInjector::new(bounds),
+            display: 0,
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl InputBackend for HostInput {
+    fn apply(&mut self, _controller: &str, action: &RemoteAction) -> InputOutcome {
+        let applied = match &action.payload {
+            Payload::Mouse(mouse) => self.injector.send_mouse(mouse, self.display),
+            Payload::Keyboard(key) => self.injector.send_key(key),
+            Payload::TextInput(text) => self.injector.send_text(text),
+            _ => return InputOutcome::Ignored,
+        };
+        if applied {
+            InputOutcome::Applied
+        } else {
+            InputOutcome::Failed
+        }
+    }
+
+    fn release(&mut self, _controller: &str) -> InputOutcome {
+        if self.injector.release_all() {
+            InputOutcome::Applied
+        } else {
+            InputOutcome::Failed
+        }
+    }
+
+    fn release_mouse(&mut self, _controller: &str, mask: u8) -> InputOutcome {
+        if self.injector.release_mouse(mask) {
+            InputOutcome::Applied
+        } else {
+            InputOutcome::Failed
+        }
+    }
+
+    fn set_display(&mut self, display: i32) {
+        self.display = display;
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 struct HostInput;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl InputBackend for HostInput {
     fn apply(&mut self, _controller: &str, _action: &RemoteAction) -> InputOutcome {
         InputOutcome::Ignored
@@ -1395,7 +1448,12 @@ fn request_screen_lock() {
     let _ = cacrremote_platform::macos_screen_lock::lock_screen();
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn request_screen_lock() {
+    let _ = cacrremote_platform::windows_screen_lock::lock_screen();
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn request_screen_lock() {}
 
 fn disconnect_controller(
@@ -1530,7 +1588,7 @@ fn browser_message(
     };
     match value.get("type").and_then(serde_json::Value::as_str) {
         Some("file_browser") => {
-            browser.handle(controller, value, HostPlatform::MacOS);
+            browser.handle(controller, value, host_platform());
             true
         }
         Some("automation") => {
@@ -1643,9 +1701,29 @@ pub(crate) fn host_name() -> String {
     cacrremote_platform::macos_system_info::host_name()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+pub(crate) fn host_name() -> String {
+    cacrremote_platform::windows_system_info::host_name()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn host_name() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
+}
+
+fn host_platform() -> HostPlatform {
+    #[cfg(target_os = "macos")]
+    {
+        HostPlatform::MacOS
+    }
+    #[cfg(target_os = "windows")]
+    {
+        HostPlatform::Windows
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        HostPlatform::Unknown
+    }
 }
 
 fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
@@ -1653,7 +1731,7 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
     let file_clipboard = cfg!(target_os = "macos");
     HostInfo {
         host_name: host_name(),
-        platform: HostPlatform::MacOS,
+        platform: host_platform(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         displays: displays
             .iter()
@@ -1687,6 +1765,8 @@ struct DisplaySpec {
     index: usize,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     id: u32,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    handle: usize,
     bounds: Bounds,
 }
 
@@ -1699,6 +1779,13 @@ struct Bounds {
 }
 
 #[cfg(target_os = "macos")]
+type CaptureHandle = cacrremote_platform::macos_sck::SckCapturer;
+#[cfg(target_os = "windows")]
+type CaptureHandle = cacrremote_platform::windows_gdi_capture::GdiCapturer;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+type CaptureHandle = ();
+
+#[cfg(target_os = "macos")]
 fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
     let displays = cacrremote_platform::macos_sck::displays()?;
     Ok(displays
@@ -1709,6 +1796,7 @@ fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
             DisplaySpec {
                 index,
                 id: display.id,
+                handle: 0,
                 bounds: Bounds {
                     x: bounds.x,
                     y: bounds.y,
@@ -1720,17 +1808,33 @@ fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
         .collect())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
+    let displays = cacrremote_platform::windows_gdi_capture::displays()?;
+    Ok(displays
+        .into_iter()
+        .enumerate()
+        .map(|(index, display)| DisplaySpec {
+            index,
+            id: 0,
+            handle: display.handle,
+            bounds: Bounds {
+                x: display.left as f64,
+                y: display.top as f64,
+                width: display.width as f64,
+                height: display.height as f64,
+            },
+        })
+        .collect())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
     Err("Host capture is not available on this platform yet".into())
 }
 
 #[cfg(target_os = "macos")]
-fn start_capture(
-    queues: &Arc<Queues>,
-    displays: &[DisplaySpec],
-    fps: u32,
-) -> Vec<cacrremote_platform::macos_sck::SckCapturer> {
+fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Vec<CaptureHandle> {
     let mut capturers = Vec::new();
     for display in displays {
         let queues = Arc::clone(queues);
@@ -1748,6 +1852,34 @@ fn start_capture(
     capturers
 }
 
+#[cfg(target_os = "windows")]
+fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Vec<CaptureHandle> {
+    use cacrremote_platform::windows_capture::DisplayInfo;
+    use cacrremote_platform::windows_gdi_capture::GdiCapturer;
+
+    let mut capturers = Vec::new();
+    for display in displays {
+        let queues = Arc::clone(queues);
+        let index = display.index;
+        let info = DisplayInfo::with_primary(
+            display.handle,
+            format!("Display {}", index + 1),
+            index == 0,
+            display.bounds.x as i32,
+            display.bounds.y as i32,
+            (display.bounds.x + display.bounds.width) as i32,
+            (display.bounds.y + display.bounds.height) as i32,
+        );
+        let started = GdiCapturer::start(info, fps, true, move |frame| {
+            queues.push(index, frame.width, frame.height, frame.nv12)
+        });
+        if let Ok(capturer) = started {
+            capturers.push(capturer);
+        }
+    }
+    capturers
+}
+
 /// Streams the isolated display-off desktop on the first display stream and
 /// reports captured frames to the privacy controller.
 #[cfg(target_os = "macos")]
@@ -1756,7 +1888,7 @@ fn start_display_capture(
     display_id: u32,
     fps: u32,
     privacy: Arc<PrivacyController>,
-) -> Vec<cacrremote_platform::macos_sck::SckCapturer> {
+) -> Vec<CaptureHandle> {
     let queues = Arc::clone(queues);
     let started = cacrremote_platform::macos_sck::SckCapturer::start(
         Some(display_id),
@@ -1770,8 +1902,12 @@ fn start_display_capture(
     started.into_iter().collect()
 }
 
-#[cfg(not(target_os = "macos"))]
-fn start_capture(_queues: &Arc<Queues>, _displays: &[DisplaySpec], _fps: u32) -> Vec<()> {
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn start_capture(
+    _queues: &Arc<Queues>,
+    _displays: &[DisplaySpec],
+    _fps: u32,
+) -> Vec<CaptureHandle> {
     Vec::new()
 }
 
@@ -1790,7 +1926,24 @@ fn input_backend(displays: &[DisplaySpec]) -> HostInput {
     )
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn input_backend(displays: &[DisplaySpec]) -> HostInput {
+    HostInput::new(
+        displays
+            .iter()
+            .map(
+                |display| cacrremote_platform::windows_send_input::DisplayBounds {
+                    x: display.bounds.x as i32,
+                    y: display.bounds.y as i32,
+                    width: display.bounds.width as i32,
+                    height: display.bounds.height as i32,
+                },
+            )
+            .collect(),
+    )
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn input_backend(_displays: &[DisplaySpec]) -> HostInput {
     HostInput
 }
@@ -1937,6 +2090,7 @@ mod tests {
             DisplaySpec {
                 index: 0,
                 id: 1,
+                handle: 0,
                 bounds: Bounds {
                     x: 0.0,
                     y: 0.0,
@@ -1947,6 +2101,7 @@ mod tests {
             DisplaySpec {
                 index: 1,
                 id: 2,
+                handle: 0,
                 bounds: Bounds {
                     x: 1440.0,
                     y: 0.0,

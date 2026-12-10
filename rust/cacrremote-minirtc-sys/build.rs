@@ -3,6 +3,12 @@
 
 use std::path::PathBuf;
 
+/// Link against the target platform, not the build host, so `cargo check`
+/// for another target does not emit Apple frameworks to it.
+fn target_is_macos() -> bool {
+    std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+}
+
 fn main() {
     let root = std::env::var_os("MINIRTC_DIR")
         .map(PathBuf::from)
@@ -34,9 +40,10 @@ fn main() {
         .unwrap_or_else(|| root.join("build/macosx/arm64/release"));
     println!("cargo:rustc-link-search=native={}", build.display());
     println!("cargo:rustc-link-lib=static=minirtc");
-    #[cfg(target_os = "macos")]
-    println!("cargo:rustc-link-lib=c++");
-    link_dependencies();
+    if target_is_macos() {
+        println!("cargo:rustc-link-lib=c++");
+        link_dependencies();
+    }
 }
 
 /// Static libraries the MiniRTC objects reference.

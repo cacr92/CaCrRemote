@@ -119,6 +119,9 @@ impl NoPointingDeviceProbe {
     }
 }
 
+/// Largest relative displacement accepted from one packet, in host pixels.
+pub const MAX_RELATIVE_MOUSE_DELTA: f32 = 10_000.0;
+
 /// `MouseDisplayCoordinate`: the upper endpoint stays on the last pixel.
 pub fn mouse_display_coordinate(value: f32, origin: i32, size: i32) -> i32 {
     let offset = (value.clamp(0.0, 1.0) * size as f32) as i32;
@@ -175,6 +178,130 @@ impl LockedMouseMotion {
         self.previous = point;
         delta
     }
+}
+
+/// Virtual keys injected with their logical VK, not a scan code, so Windows
+/// keeps the left/right distinction the controller observed.
+pub fn prefer_side_specific_vk_injection(key_code: u32) -> bool {
+    matches!(
+        key_code,
+        0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5 | 0x5B | 0x5C
+    )
+}
+
+/// `LookupWindowsKeyMetadataFromVk`: explicit extended scan metadata for the
+/// navigation, keypad and modifier keys whose E0 prefix MapVirtualKey lacks.
+pub fn key_metadata_from_vk(key_code: u32) -> Option<(u32, bool)> {
+    Some(match key_code {
+        0x21 => (0x49, true), // Page Up
+        0x22 => (0x51, true), // Page Down
+        0x23 => (0x4F, true), // End
+        0x24 => (0x47, true), // Home
+        0x25 => (0x4B, true), // Left arrow
+        0x26 => (0x48, true), // Up arrow
+        0x27 => (0x4D, true), // Right arrow
+        0x28 => (0x50, true), // Down arrow
+        0x2D => (0x52, true), // Insert
+        0x2E => (0x53, true), // Delete
+        0x6F => (0x35, true), // Numpad /
+        0xA3 => (0x1D, true), // Right Ctrl
+        0xA5 => (0x38, true), // Right Alt
+        0x5B => (0x5B, true), // Left Win
+        0x5C => (0x5C, true), // Right Win
+        _ => return None,
+    })
+}
+
+/// `KEYBDINPUT` fields before SendInput. `dwFlags` uses the Win32
+/// `KEYEVENTF_*` bit values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowsKeyboardInput {
+    pub vk: u16,
+    pub scan: u16,
+    pub flags: u32,
+}
+
+pub const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
+pub const KEYEVENTF_KEYUP: u32 = 0x0002;
+pub const KEYEVENTF_UNICODE: u32 = 0x0004;
+pub const KEYEVENTF_SCANCODE: u32 = 0x0008;
+
+/// `BuildWindowsKeyboardInput`: `resolved_scan_code` is the metadata lookup or
+/// `MapVirtualKeyW` result the backend supplies for a missing scan code.
+pub fn build_windows_keyboard_input(
+    key_code: u32,
+    is_down: bool,
+    scan_code: u32,
+    extended: bool,
+    resolved_scan_code: u32,
+) -> WindowsKeyboardInput {
+    let mut input = WindowsKeyboardInput {
+        vk: key_code as u16,
+        scan: 0,
+        flags: if is_down { 0 } else { KEYEVENTF_KEYUP },
+    };
+    if key_code == 0xE7 {
+        // VK_PACKET carries a UTF-16 unit in the controller's scan code.
+        input.vk = 0;
+        input.scan = scan_code as u16;
+        input.flags |= KEYEVENTF_UNICODE;
+        return input;
+    }
+    if key_code == 0x90 {
+        // SendInput does not toggle Num Lock from a scan-only event.
+        input.scan = 0x45;
+        input.flags |= KEYEVENTF_EXTENDEDKEY;
+        return input;
+    }
+    let resolved = if scan_code != 0 {
+        (scan_code & 0xFF) | if extended { 0xE000 } else { 0 }
+    } else {
+        resolved_scan_code
+    };
+    input.scan = (resolved & 0xFF) as u16;
+    if resolved & 0xFF00 != 0 {
+        input.flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if (scan_code != 0 || resolved_scan_code != 0) && !prefer_side_specific_vk_injection(key_code) {
+        input.vk = 0;
+        input.flags |= KEYEVENTF_SCANCODE;
+    }
+    input
+}
+
+/// One event of `BuildWindowsTextInputs`; the backend sends a down/up pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowsTextInputKey {
+    Unicode(u16),
+    Virtual(u16),
+}
+
+/// Validates committed text and turns it into Win32 key events: newlines and
+/// tabs become virtual keys, everything else a `KEYEVENTF_UNICODE` unit.
+pub fn windows_text_input_keys(text: &str) -> Option<Vec<WindowsTextInputKey>> {
+    const MAX_TEXT_INPUT_BYTES: usize = 16 * 1024;
+    if text.is_empty() || text.len() > MAX_TEXT_INPUT_BYTES || text.as_bytes().contains(&0) {
+        return None;
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut keys = Vec::with_capacity(units.len());
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        match unit {
+            0x0D => {
+                keys.push(WindowsTextInputKey::Virtual(0x0D));
+                if units.get(index + 1) == Some(&0x0A) {
+                    index += 1;
+                }
+            }
+            0x0A => keys.push(WindowsTextInputKey::Virtual(0x0D)),
+            0x09 => keys.push(WindowsTextInputKey::Virtual(0x09)),
+            _ => keys.push(WindowsTextInputKey::Unicode(unit)),
+        }
+        index += 1;
+    }
+    Some(keys)
 }
 
 #[cfg(test)]
@@ -301,5 +428,93 @@ mod tests {
             motion.translate(0.8, 0.5, true, Some(8), 100, 0, 100, 50),
             (0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn extended_navigation_keys_keep_their_scan_metadata() {
+        assert_eq!(key_metadata_from_vk(0x21), Some((0x49, true)));
+        assert_eq!(key_metadata_from_vk(0x2E), Some((0x53, true)));
+        assert_eq!(key_metadata_from_vk(0x6F), Some((0x35, true)));
+        assert_eq!(key_metadata_from_vk(0x5C), Some((0x5C, true)));
+        assert_eq!(key_metadata_from_vk(0x41), None);
+        for key in [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C] {
+            assert!(prefer_side_specific_vk_injection(key));
+        }
+        assert!(!prefer_side_specific_vk_injection(0x41));
+    }
+
+    #[test]
+    fn keyboard_inputs_match_the_windows_rules() {
+        // A letter uses its scan code, so SendInput runs the layout mapping.
+        let letter = build_windows_keyboard_input(0x41, true, 0x1E, false, 0);
+        assert_eq!(
+            letter,
+            WindowsKeyboardInput {
+                vk: 0,
+                scan: 0x1E,
+                flags: KEYEVENTF_SCANCODE
+            }
+        );
+        // Side-specific modifiers keep the virtual key.
+        let shift = build_windows_keyboard_input(0xA0, false, 0x2A, false, 0);
+        assert_eq!(
+            shift,
+            WindowsKeyboardInput {
+                vk: 0xA0,
+                scan: 0x2A,
+                flags: KEYEVENTF_KEYUP
+            }
+        );
+        // Extended keys set the E0 flag; missing scans fall back to the lookup.
+        let left = build_windows_keyboard_input(0x25, true, 0, false, 0xE04B);
+        assert_eq!(
+            left,
+            WindowsKeyboardInput {
+                vk: 0,
+                scan: 0x4B,
+                flags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_SCANCODE
+            }
+        );
+        // VK_PACKET carries a UTF-16 unit, and Num Lock needs its explicit scan.
+        assert_eq!(
+            build_windows_keyboard_input(0xE7, true, 0x4F60, false, 0),
+            WindowsKeyboardInput {
+                vk: 0,
+                scan: 0x4F60,
+                flags: KEYEVENTF_UNICODE
+            }
+        );
+        assert_eq!(
+            build_windows_keyboard_input(0x90, true, 0, false, 0),
+            WindowsKeyboardInput {
+                vk: 0x90,
+                scan: 0x45,
+                flags: KEYEVENTF_EXTENDEDKEY
+            }
+        );
+    }
+
+    #[test]
+    fn committed_text_becomes_unicode_and_control_events() {
+        assert_eq!(
+            windows_text_input_keys("A\r\n\n\t"),
+            Some(vec![
+                WindowsTextInputKey::Unicode(b'A' as u16),
+                WindowsTextInputKey::Virtual(0x0D),
+                WindowsTextInputKey::Virtual(0x0D),
+                WindowsTextInputKey::Virtual(0x09),
+            ])
+        );
+        // A surrogate pair stays two UTF-16 units.
+        assert_eq!(
+            windows_text_input_keys("😀"),
+            Some(vec![
+                WindowsTextInputKey::Unicode(0xD83D),
+                WindowsTextInputKey::Unicode(0xDE00),
+            ])
+        );
+        assert_eq!(windows_text_input_keys(""), None);
+        assert_eq!(windows_text_input_keys("a\0b"), None);
+        assert_eq!(windows_text_input_keys(&"a".repeat(16 * 1024 + 1)), None);
     }
 }

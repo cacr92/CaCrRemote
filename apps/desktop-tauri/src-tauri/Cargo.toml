@@ -20,5 +20,5 @@ cacrremote-client = { path = "../../../rust/cacrremote-client" }
 cacrremote-minirtc = { path = "../../../rust/cacrremote-minirtc" }
 cacrremote-wire = { path = "../../../rust/cacrremote-wire" }
 ureq = { version = "3", features = ["platform-verifier"] }
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 cacrremote-platform = { path = "../../../rust/cacrremote-platform" }

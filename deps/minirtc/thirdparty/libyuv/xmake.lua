@@ -10,6 +10,11 @@ package("libyuv")
 
     on_install("windows", "linux", "macosx", "iphoneos", "android", "harmony", "cross", "bsd", "mingw", function (package)
         local configs = {"-DUNIT_TEST=OFF"}
+        -- CMake's JPEG module searches host prefixes even when cross-compiling,
+        -- which links the host's libjpeg into an Android/iOS library.
+        if package:is_plat("android", "iphoneos", "harmony") then
+            table.insert(configs, "-DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON")
+        end
         if package:is_plat("harmony") then
             table.insert(configs, "-DCMAKE_SYSTEM_NAME=Linux")
             table.insert(configs, "-DCMAKE_SYSTEM_PROCESSOR=aarch64")

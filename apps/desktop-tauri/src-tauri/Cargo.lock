@@ -504,6 +504,7 @@ dependencies = [
  "objc2-screen-capture-kit",
  "plist",
  "sha2 0.10.9",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
