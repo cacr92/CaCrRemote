@@ -348,6 +348,28 @@ fn broadcast_privacy_status(
     }
 }
 
+/// Controllers that asked for system audio; shared capture runs while any do.
+#[derive(Default)]
+struct AudioRequesters(HashSet<String>);
+
+impl AudioRequesters {
+    /// Applies one controller's toggle and reports whether capture should run.
+    fn update(&mut self, controller: &str, enabled: bool) -> bool {
+        if enabled {
+            self.0.insert(controller.to_string());
+        } else {
+            self.0.remove(controller);
+        }
+        !self.0.is_empty()
+    }
+
+    /// Forgets a departed controller and reports whether capture should run.
+    fn remove(&mut self, controller: &str) -> bool {
+        self.0.remove(controller);
+        !self.0.is_empty()
+    }
+}
+
 /// The desktop hosts at most one controlled session.
 #[derive(Default)]
 pub struct Host {
@@ -1510,7 +1532,7 @@ fn spawn(
             })
         };
         let mut audio = SpeakerCaptureController::new(Arc::new(platform_speaker), audio_sink);
-        let mut audio_requesters: HashSet<String> = HashSet::new();
+        let mut audio_requesters = AudioRequesters::default();
         let mut manager = None;
         let lan_error = Arc::new(Mutex::new(String::new()));
         if let Some(runtime) = lan.as_ref() {
@@ -1704,8 +1726,7 @@ fn spawn(
                                 &controller,
                                 lock_on_disconnect.load(Ordering::Relaxed),
                             );
-                            audio_requesters.remove(&controller);
-                            audio.set_enabled(!audio_requesters.is_empty());
+                            audio.set_enabled(audio_requesters.remove(&controller));
                             privacy_policy.disconnected(&controller);
                             apply_privacy_admission(
                                 &privacy_policy,
@@ -1755,12 +1776,9 @@ fn spawn(
                                         automatic_privacy.load(Ordering::Relaxed),
                                     ),
                                     DataOutcome::AudioCapture(enabled) => {
-                                        if enabled {
-                                            audio_requesters.insert(controller.clone());
-                                        } else {
-                                            audio_requesters.remove(&controller);
-                                        }
-                                        audio.set_enabled(!audio_requesters.is_empty());
+                                        audio.set_enabled(
+                                            audio_requesters.update(&controller, enabled),
+                                        );
                                     }
                                     DataOutcome::PrivacyCommand(command) => {
                                         // Only a controller that advertised
@@ -1831,8 +1849,7 @@ fn spawn(
                         host.controller_disconnected(&controller, now);
                         lock_request
                             .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
-                        audio_requesters.remove(&controller);
-                        audio.set_enabled(!audio_requesters.is_empty());
+                        audio.set_enabled(audio_requesters.remove(&controller));
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
                             send_reliable(&peers, &controller, CONTROL_STREAM, message.as_bytes());
@@ -3305,6 +3322,19 @@ mod tests {
             "cloud".to_string(),
             format!("{AUDIO_STREAM}:960")
         )));
+    }
+
+    #[test]
+    fn shared_audio_runs_until_the_last_requester_leaves() {
+        let mut requesters = AudioRequesters::default();
+        assert!(!requesters.update("browser", false));
+        assert!(requesters.update("browser", true));
+        assert!(requesters.update("desktop", true));
+        assert!(requesters.update("browser", false));
+        assert!(!requesters.remove("desktop"));
+        assert!(requesters.update("desktop", true));
+        assert!(requesters.remove("unknown"));
+        assert!(!requesters.remove("desktop"));
     }
 
     #[test]
