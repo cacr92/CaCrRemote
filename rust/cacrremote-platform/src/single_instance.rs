@@ -153,84 +153,86 @@ impl SingleInstanceGuard {
     }
 }
 
+/// The current user's SID as text; the login task name carries it so one task
+/// exists per user. Shared with the Windows autostart backend.
+#[cfg(windows)]
+pub(crate) fn current_user_sid() -> Result<String, String> {
+    use std::ffi::c_void;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, LocalFree, HANDLE, HLOCAL};
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the process pseudo-handle needs no release and `token` is writable.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(format!(
+            "Cannot read current user token: {}",
+            // SAFETY: no preconditions.
+            unsafe { GetLastError() }
+        ));
+    }
+    let mut size = 0u32;
+    // SAFETY: a null buffer asks for the required size only.
+    unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut size) };
+    if size == 0 {
+        // SAFETY: `token` was returned by OpenProcessToken.
+        unsafe { CloseHandle(token) };
+        return Err("Cannot size the current user SID".to_string());
+    }
+    // Over-allocate to an 8-byte boundary so TOKEN_USER is aligned.
+    let mut buffer = vec![0usize; (size as usize).div_ceil(std::mem::size_of::<usize>())];
+    // SAFETY: the buffer is aligned and `size` bytes long.
+    let ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            buffer.as_mut_ptr() as *mut c_void,
+            size,
+            &mut size,
+        )
+    };
+    // SAFETY: `token` was returned by OpenProcessToken.
+    unsafe { CloseHandle(token) };
+    if ok == 0 {
+        return Err("Cannot read the current user SID".to_string());
+    }
+    // SAFETY: GetTokenInformation filled the buffer with a TOKEN_USER.
+    let user = unsafe { &*(buffer.as_ptr() as *const TOKEN_USER) };
+    let mut string: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: `user.User.Sid` is a live SID inside the buffer.
+    if unsafe { ConvertSidToStringSidW(user.User.Sid, &mut string) } == 0 {
+        return Err("Cannot format the current user SID".to_string());
+    }
+    let mut len = 0usize;
+    // SAFETY: ConvertSidToStringSidW returns a NUL-terminated string.
+    unsafe {
+        while *string.add(len) != 0 {
+            len += 1;
+        }
+    }
+    // SAFETY: the scan above found the terminator.
+    let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(string, len) });
+    // SAFETY: the string was allocated by ConvertSidToStringSidW.
+    unsafe { LocalFree(string as HLOCAL) };
+    Ok(sid)
+}
+
 #[cfg(windows)]
 fn acquire_windows(
     application: &str,
     role: InstanceRole,
     handle: &mut Option<Handle>,
 ) -> InstanceResult {
-    use std::ffi::c_void;
-
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_ALREADY_EXISTS, HANDLE, HLOCAL,
-    };
-    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
-    use windows_sys::Win32::System::Threading::{
-        CreateMutexExW, GetCurrentProcess, OpenProcessToken,
-    };
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexExW;
 
     // Requesting only SYNCHRONIZE lets an unelevated launch recognise the same
     // user's elevated instance, as the native build does.
     const SYNCHRONIZE: u32 = 0x0010_0000;
 
-    fn user_sid() -> Result<String, String> {
-        let mut token: HANDLE = std::ptr::null_mut();
-        // SAFETY: the process pseudo-handle needs no release and `token` is writable.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-            return Err(format!(
-                "Cannot read current user token: {}",
-                // SAFETY: no preconditions.
-                unsafe { GetLastError() }
-            ));
-        }
-        let mut size = 0u32;
-        // SAFETY: a null buffer asks for the required size only.
-        unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut size) };
-        if size == 0 {
-            // SAFETY: `token` was returned by OpenProcessToken.
-            unsafe { CloseHandle(token) };
-            return Err("Cannot size the current user SID".to_string());
-        }
-        // Over-allocate to an 8-byte boundary so TOKEN_USER is aligned.
-        let mut buffer = vec![0usize; (size as usize).div_ceil(std::mem::size_of::<usize>())];
-        // SAFETY: the buffer is aligned and `size` bytes long.
-        let ok = unsafe {
-            GetTokenInformation(
-                token,
-                TokenUser,
-                buffer.as_mut_ptr() as *mut c_void,
-                size,
-                &mut size,
-            )
-        };
-        // SAFETY: `token` was returned by OpenProcessToken.
-        unsafe { CloseHandle(token) };
-        if ok == 0 {
-            return Err("Cannot read the current user SID".to_string());
-        }
-        // SAFETY: GetTokenInformation filled the buffer with a TOKEN_USER.
-        let user = unsafe { &*(buffer.as_ptr() as *const TOKEN_USER) };
-        let mut string: windows_sys::core::PWSTR = std::ptr::null_mut();
-        // SAFETY: `user.User.Sid` is a live SID inside the buffer.
-        if unsafe { ConvertSidToStringSidW(user.User.Sid, &mut string) } == 0 {
-            return Err("Cannot format the current user SID".to_string());
-        }
-        let mut len = 0usize;
-        // SAFETY: ConvertSidToStringSidW returns a NUL-terminated string.
-        unsafe {
-            while *string.add(len) != 0 {
-                len += 1;
-            }
-        }
-        // SAFETY: the scan above found the terminator.
-        let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(string, len) });
-        // SAFETY: the string was allocated by ConvertSidToStringSidW.
-        unsafe { LocalFree(string as HLOCAL) };
-        Ok(sid)
-    }
-
-    let sid = match user_sid() {
+    let sid = match current_user_sid() {
         Ok(sid) => sid,
         Err(error) => return InstanceResult::Error(error),
     };

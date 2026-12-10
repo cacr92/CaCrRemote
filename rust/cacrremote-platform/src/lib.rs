@@ -3,6 +3,7 @@
 //! Portable ownership and buffer plumbing lands first; the per-OS capture and
 //! input backends follow (unit 8).
 
+pub mod autostart_task;
 pub mod captured_nv12_frame;
 pub mod file_offer;
 pub mod hdr_tone_map;

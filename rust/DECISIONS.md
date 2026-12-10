@@ -399,8 +399,8 @@ Tauri 窗口内运行。
 登录自启动；Windows 目标 `cargo check` 不需 Windows SDK，但实际链接/运行
 仍需 Windows 实机验证。GDI 在独占全屏、HDR、受保护内容等场景弱于
 DXGI/WGC，因此 Auto 顺序依次为 DXGI、WGC、GDI。
-自启动使用每用户 `Run` 项而不是原实现
-的任务计划，因此不会以“最高可用”令牌启动；Windows 服务会话、
+自启动由提升权限的登录任务提供（ADR-027，调试构建仍用 `Run` 项）；
+Windows 服务会话、
 共享配置、虚拟显示器创建与原生文件剪贴板仍缺失。隐私屏由 ADR-020 提供，
 `HostInfo` 如实广告 `supports_privacy_screen`；`supports_file_clipboard`
 仍为 false。
@@ -721,3 +721,37 @@ DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不
 创建、画面、光标合成与访问丢失后的恢复仍需 Windows 实机验证。原 DXGI
 实现的 HDR 色调映射接线、安全桌面光标快照与 `DxgiCursorState` 全局光标
 抑制尚未接到本后端（策略函数已移植并有单测，见 8c-1）。
+
+## ADR-027 Windows 登录自启动：提升权限的登录任务，并静默启动
+
+**状态**：已接受（2026-12-10）
+
+**背景**：`windows_autostart` 一直只写每用户 `Run` 项，注释里也承认这不如
+原实现的“最高可用”令牌。原 C++ 用 Task Scheduler COM 注册 `LogonTrigger`
+任务（InteractiveToken + HighestAvailable），这样登录后远程输入能进入
+提权窗口；`Run` 项只在 portable/debug 构建里保留。同时登录任务会传
+`--autostart`，原客户端据此只驻留托盘、不弹主窗口。
+
+**决策**：
+- 新增可移植的 `autostart_task`：`autostart_task_name`、`escape_task_xml`、
+  `build_task_xml` 逐字移植 `autostart_task.h`（1.3 版 XML、`PT0S` 执行上限、
+  电池/硬终止设置、`HighestAvailable`、无存储口令），因此 XML 形状在任何
+  主机上都可单测（5 项）。
+- `windows_autostart` 用 `ITaskService` 注册/删除
+  `"<app> Autostart <SID>"` 任务：`CoInitializeEx(MTA)`（已有 apartment
+  时不反初始化）、`CoCreateInstance`、`Connect`、`RegisterTask`
+  （`TASK_CREATE_OR_UPDATE` + `TASK_LOGON_INTERACTIVE_TOKEN`），失败不动
+  既有登录项；SID 复用 `single_instance::current_user_sid`。
+- 构建策略沿用原实现：release 用登录任务，`cfg!(debug_assertions)` 用
+  `Run` 项（便携/开发构建被手动提权时不应产生提权任务）。
+- 读取时任务或旧 `Run` 项任一存在即视为启用，从旧版本升级的用户不会丢失
+  登录项；注册成功后才删除旧 `Run` 项，停用时两者一起清除。
+- Tauri 在 `setup` 中看到 `--autostart` 就隐藏主窗口（托盘仍可用），
+  与 macOS LaunchAgent 的同一参数共用一条路径。
+
+**后果**：Windows 登录后客户端以最高可用令牌常驻托盘，远程输入不再受
+UAC 提权窗口阻挡；macOS 登录启动也不再弹出主窗口。未移植安装包驱动的
+`--autostart-migrate` / `--autostart-uninstall` 辅助入口与跨用户任务清理
+（本仓库的 NSIS 脚本不调用它们）。任务注册、静默启动与提权后的输入仍需
+Windows 实机验证；XML 与策略由 `cargo test` 覆盖，接口由
+`x86_64-pc-windows-msvc` 交叉 clippy 校验。

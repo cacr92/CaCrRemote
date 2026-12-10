@@ -1149,6 +1149,13 @@ pub fn run() {
         .manage(state)
         .setup(|app| {
             install_tray(app)?;
+            // A login launch (`--autostart` from the LaunchAgent or the logon
+            // task) stays in the tray; the window only appears when asked for.
+            if std::env::args_os().any(|argument| argument == "--autostart") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             // The C++ client hosts from launch; a failure here (no screen
             // recording permission yet) leaves the window free to start it.
             let state = app.state::<AppState>();
