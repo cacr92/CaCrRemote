@@ -54,6 +54,8 @@ pub mod windows_dxgi_capture;
 pub mod windows_file_offer;
 #[cfg(target_os = "windows")]
 pub mod windows_gdi_capture;
+#[cfg(target_os = "windows")]
+pub mod windows_hdr_capture;
 pub mod windows_input;
 pub mod windows_privacy;
 #[cfg(target_os = "windows")]

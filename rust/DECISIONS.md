@@ -701,10 +701,9 @@ DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不
   `IDXGIFactory1` 的适配器/输出中定位显示器，`IDXGIOutput1::DuplicateOutput`
   建复制，帧经 staging texture `Map` 读回，行距补齐后 `pack_rows` 收成紧凑
   BGRA 再转 NV12。
-- 只接受 `DXGI_FORMAT_B8G8R8A8_UNORM` 且未旋转的输出；HDR/旋转输出让
-  `start` 返回错误，宿主按顺序落到 WGC（WGC 的 `bgra_to_nv12_strided`
-  已覆盖行距）。
-- 复制不含指针，`GetCursorInfo` 在指针靠近该显示器时（64px 余量）把桌面
+- 只接受 `DXGI_FORMAT_B8G8R8A8_UNORM`（HDR 输出改为 FP16，见 ADR-029）
+  且未旋转的输出；旋转输出让 `start` 返回错误，宿主按顺序落到 WGC/GDI。
+  复制不含指针，`GetCursorInfo` 在指针靠近该显示器时（64px 余量）把桌面
   拷进共享的 `Dib` 并用 `draw_cursor` 合成，与 GDI 后端同一套代码。
 - 帧节奏沿用已有可移植策略的语义：`AcquireNextFrame(16ms)` 轮询，缓慢
   刷新时按单调时钟截止时间丢帧；桌面静止（`DXGI_ERROR_WAIT_TIMEOUT`）时
@@ -717,11 +716,11 @@ DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不
   `Dxgi → Wgc → Gdi` 逐个尝试，第一个启动成功的后端服务该显示器。
 
 **后果**：Windows 被控端默认走 DXGI，独占全屏与高帧率桌面延迟更低；旋转
-与 HDR 输出自动落到 WGC，旧系统或 DRM/安全桌面落到 GDI。接口与模块仅由
+输出自动落到 WGC，旧系统或 DRM/安全桌面落到 GDI。接口与模块仅由
 `x86_64-pc-windows-msvc` 交叉 clippy 校验（含 3 项 Windows 单测），复制
 创建、画面、光标合成与访问丢失后的恢复仍需 Windows 实机验证。原 DXGI
-实现的 HDR 色调映射接线、安全桌面光标快照与 `DxgiCursorState` 全局光标
-抑制尚未接到本后端（策略函数已移植并有单测，见 8c-1）。
+实现的安全桌面光标快照与 `DxgiCursorState` 全局光标抑制尚未接到本后端
+（策略函数已移植并有单测，见 8c-1）；HDR 见 ADR-029。
 
 ## ADR-027 Windows 登录自启动：提升权限的登录任务，并静默启动
 
@@ -789,3 +788,34 @@ Windows 实机验证；XML 与策略由 `cargo test` 覆盖，接口由
 一次数据报/消息后立即退出。macOS 有 3 项单测覆盖收发、权限与清理；Windows
 有 3 项单测，但只有 `x86_64-pc-windows-msvc` 交叉 check，UIPI 与前台权限
 仍需 Windows 实机验证。
+
+## ADR-029 Windows HDR 采集：FP16 请求 + 逐行 SDR 色调映射
+
+**状态**：已接受（2026-12-10）
+
+**背景**：原实现在 HDR 输出上请求 FP16 复制/帧池，再用 GPU 着色器
+（失败时 CPU 行映射）把 scRGB 映射到 SDR，避免高光在转 NV12 前被裁剪。
+Rust 的 DXGI/WGC 后端此前一律请求 BGRA8 并拒绝 HDR 输出，HDR 桌面要么
+落到 GDI，要么颜色失真。
+
+**决策**：
+- 新增 `windows_hdr_capture::read_hdr_white_scale(HMONITOR)`，移植
+  `ReadHdrWhiteScale`：`IDXGIOutput6::GetDesc1` 的
+  `RGB_FULL_G2084_NONE_P2020` 判定 HDR，再按 `DeviceName` 匹配
+  `QueryDisplayConfig` 路径取 `DISPLAYCONFIG_SDR_WHITE_LEVEL`（默认
+  200/80）。
+- DXGI：HDR 输出改用 `IDXGIOutput5::DuplicateOutput1` 请求
+  `R16G16B16A16_FLOAT`；DXGI 若仍协商成 BGRA8 则返回错误让 WGC 接手，
+  与原生注释一致。
+- WGC：帧池像素格式按 HDR 选择 `R16G16B16A16Float`。
+- 两个后端读回后把 FP16 行交给可移植的
+  `hdr_tone_map::tone_map_rows`（同一份 `ToneMapScRgbRow` 数学，含行距与
+  短缓冲单测），产出 BGRA8 再走原有的指针合成与 NV12 转换。原实现的 GPU
+  着色器是同一公式的加速路径，CPU 行映射是其回退；这里只移植回退路径。
+- HDR 状态在启动时判定一次：会话中切换 HDR 需要重启采集（代码中以
+  `shortcut:` 注明升级方式），原实现每秒轮询并重建。
+
+**后果**：HDR 桌面的颜色与高光与原实现一致（CPU 换算，1080p@60 足够）；
+未移植 GPU 着色器，极高分辨率/帧率下 CPU 占用高于原生路径。`DISPLAYCONFIG`
+与 `DuplicateOutput1` 只有 `x86_64-pc-windows-msvc` 交叉 clippy 校验，需在
+HDR 实机上验证白点、色彩与切换行为。

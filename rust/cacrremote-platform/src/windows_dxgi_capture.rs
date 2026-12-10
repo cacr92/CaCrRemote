@@ -1,11 +1,12 @@
 //! Windows DXGI Desktop Duplication capture, the first backend of
 //! `WindowsCaptureBackendOrder` (`DXGI, WGC, GDI`).
 //!
-//! One duplication per monitor delivers BGRA8 frames; each frame is copied
-//! into a staging texture, read back and converted to tightly packed NV12.
-//! Duplication never contains the pointer, so a visible cursor is composited
-//! with GDI onto the read-back image, as the GDI backend does. Rotated and HDR
-//! outputs are rejected so the host falls through to WGC, which carries them.
+//! One duplication per monitor delivers BGRA8 frames, or FP16 on an HDR
+//! output (tone-mapped to BGRA8); each frame is copied into a staging texture,
+//! read back and converted to tightly packed NV12. Duplication never contains
+//! the pointer, so a visible cursor is composited with GDI onto the read-back
+//! image, as the GDI backend does. Rotated outputs are rejected so the host
+//! falls through to WGC/GDI.
 //!
 //! A lost duplication (UAC prompt, lock screen, fullscreen toggle) is rebuilt
 //! in place, as the native capturer does; a replaced backend still needs a
@@ -28,18 +29,20 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED,
-    DXGI_SAMPLE_DESC,
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION_IDENTITY,
+    DXGI_MODE_ROTATION_UNSPECIFIED, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIOutput, IDXGIOutput1,
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5,
     IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
 };
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorInfo, CURSORINFO, CURSOR_SHOWING};
 
+use crate::hdr_tone_map::tone_map_rows;
 use crate::windows_capture::{bgra_to_nv12, DisplayInfo, DXGI_MAX_ACQUIRE_TIMEOUT_MS};
 use crate::windows_gdi_capture::{draw_cursor, Dib};
+use crate::windows_hdr_capture::read_hdr_white_scale;
 
 /// Short polls keep stop and idle refresh prompt.
 const ACQUIRE_TIMEOUT_MS: u32 = DXGI_MAX_ACQUIRE_TIMEOUT_MS;
@@ -80,11 +83,30 @@ impl DxgiCapturer {
         }
         let (adapter, _) = output_for_monitor(display.handle)?;
         let (device, context) = create_device(&adapter)?;
-        let duplication = duplicate_output(&device, display.handle)?;
+        // A zero white scale means SDR; a positive one means the output is
+        // HDR and the duplication must keep FP16.
+        // shortcut: HDR is only detected at start, so toggling HDR mid-session
+        // keeps the old mapping until capture restarts; upgrade by polling the
+        // white scale once per second and rebuilding the duplication.
+        let hdr = read_hdr_white_scale(display.handle);
+        let duplication = if hdr > 0.0 {
+            duplicate_hdr_output(&device, display.handle)?
+        } else {
+            duplicate_output(&device, display.handle)?
+        };
         // SAFETY: the duplication is live; `GetDesc` returns an owned struct.
         let desc = unsafe { duplication.GetDesc() };
-        if desc.ModeDesc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
-            return Err("DXGI output is HDR or not BGRA8".to_string());
+        let expected = if hdr > 0.0 {
+            DXGI_FORMAT_R16G16B16A16_FLOAT
+        } else {
+            DXGI_FORMAT_B8G8R8A8_UNORM
+        };
+        if desc.ModeDesc.Format != expected {
+            return Err(if hdr > 0.0 {
+                "DXGI HDR output is not FP16".to_string()
+            } else {
+                "DXGI output is not BGRA8".to_string()
+            });
         }
         if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY
             && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED
@@ -99,6 +121,7 @@ impl DxgiCapturer {
             staging_size: (0, 0),
             display,
             show_cursor,
+            hdr,
             callback: Box::new(callback),
             interval: Duration::from_nanos(1_000_000_000 / u64::from(fps)),
             next_delivery: None,
@@ -169,6 +192,27 @@ fn duplicate_output(
         .map_err(|error| format!("DXGI DuplicateOutput failed: {error}"))
 }
 
+/// An HDR duplication that keeps FP16; DXGI may still negotiate BGRA8, whose
+/// highlights are already clipped, so that output is left to WGC.
+fn duplicate_hdr_output(
+    device: &ID3D11Device,
+    monitor: usize,
+) -> Result<IDXGIOutputDuplication, String> {
+    let (_, output) = output_for_monitor(monitor)?;
+    let output: IDXGIOutput5 = output.cast().map_err(|error| error.to_string())?;
+    let formats = [DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM];
+    // SAFETY: the output and device are live and the format slice outlives
+    // the call.
+    let duplication = unsafe { output.DuplicateOutput1(device, 0, &formats) }
+        .map_err(|error| format!("DXGI DuplicateOutput1 failed: {error}"))?;
+    // SAFETY: the duplication is live and the descriptor is writable.
+    let desc = unsafe { duplication.GetDesc() };
+    if desc.ModeDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT {
+        return Err("DXGI negotiated an SDR duplication for an HDR output".to_string());
+    }
+    Ok(duplication)
+}
+
 fn create_device(adapter: &IDXGIAdapter) -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
     let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
     let mut device: Option<ID3D11Device> = None;
@@ -203,6 +247,8 @@ struct Session {
     staging_size: (u32, u32),
     display: DisplayInfo,
     show_cursor: bool,
+    /// SDR white scale of an HDR output; 0 means the frames are already BGRA8.
+    hdr: f32,
     callback: Box<dyn Fn(DxgiFrame) + Send>,
     interval: Duration,
     next_delivery: Option<Instant>,
@@ -299,6 +345,7 @@ impl Session {
         };
         let row_bytes = width as usize * 4;
         let size = row_bytes * height as usize;
+        let mut valid = self.clean.len() >= size;
         {
             let Some(staging) = self.staging.as_ref() else {
                 return;
@@ -322,12 +369,25 @@ impl Session {
                         pitch.saturating_mul(height as usize),
                     )
                 };
-                pack_rows(bytes, pitch, row_bytes, height as usize, &mut self.clean);
+                if self.hdr > 0.0 {
+                    valid = tone_map_rows(
+                        bytes,
+                        pitch,
+                        width as usize,
+                        height as usize,
+                        1.0 / self.hdr,
+                        &mut self.clean,
+                    );
+                } else {
+                    pack_rows(bytes, pitch, row_bytes, height as usize, &mut self.clean);
+                }
+            } else {
+                valid = false;
             }
             // SAFETY: the resource was mapped just above and is unmapped once.
             unsafe { self.context.Unmap(staging, 0) };
         }
-        let nv12 = if self.clean.len() >= size {
+        let nv12 = if valid {
             self.composite(width as usize, height as usize)
         } else {
             None
@@ -368,7 +428,12 @@ impl Session {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: `texture` is live and `desc` is writable.
         unsafe { texture.GetDesc(&mut desc) };
-        if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM
+        let expected = if self.hdr > 0.0 {
+            DXGI_FORMAT_R16G16B16A16_FLOAT
+        } else {
+            DXGI_FORMAT_B8G8R8A8_UNORM
+        };
+        if desc.Format != expected
             || desc.Width < 2
             || desc.Height < 2
             || desc.Width % 2 != 0

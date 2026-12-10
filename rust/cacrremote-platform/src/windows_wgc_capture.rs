@@ -1,11 +1,11 @@
 //! Windows Graphics Capture (WGC) screen capture, the middle backend of
 //! `WindowsCaptureBackendOrder` (`DXGI, WGC, GDI`).
 //!
-//! One `Direct3D11CaptureFramePool` per monitor delivers BGRA8 frames; each
-//! accepted frame is copied into a staging texture, read back and converted
-//! to tightly packed NV12. The frame-pool event runs on WGC's own thread, so
-//! the D3D context, staging texture and pacing live behind a mutex and the
-//! host's callback runs there.
+//! One `Direct3D11CaptureFramePool` per monitor delivers BGRA8 frames, or
+//! FP16 on an HDR output (tone-mapped to BGRA8); each accepted frame is copied
+//! into a staging texture, read back and converted to tightly packed NV12. The
+//! frame-pool event runs on WGC's own thread, so the D3D context, staging
+//! texture and pacing live behind a mutex and the host's callback runs there.
 
 use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +28,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION,
     D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::WinRT::Direct3D11::{
@@ -36,7 +38,9 @@ use windows::Win32::System::WinRT::Direct3D11::{
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 
-use crate::windows_capture::{bgra_to_nv12_strided, DisplayInfo};
+use crate::hdr_tone_map::tone_map_rows;
+use crate::windows_capture::{bgra_to_nv12, bgra_to_nv12_strided, DisplayInfo};
+use crate::windows_hdr_capture::read_hdr_white_scale;
 
 /// Two buffers: a third would only add latency for a converting consumer.
 const FRAME_POOL_BUFFERS: i32 = 2;
@@ -83,9 +87,20 @@ impl WgcCapturer {
         if size.Width < 2 || size.Height < 2 {
             return Err(format!("Display {} has no capturable size", display.name));
         }
+        // A zero white scale means SDR; a positive one means the monitor is
+        // HDR and only FP16 keeps its highlights.
+        // shortcut: HDR is only detected at start, so toggling HDR mid-session
+        // keeps the old mapping until capture restarts; upgrade by polling the
+        // white scale once per second and recreating the frame pool.
+        let hdr = read_hdr_white_scale(display.handle);
+        let pixel_format = if hdr > 0.0 {
+            DirectXPixelFormat::R16G16B16A16Float
+        } else {
+            DirectXPixelFormat::B8G8R8A8UIntNormalized
+        };
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
-            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            pixel_format,
             FRAME_POOL_BUFFERS,
             size,
         )
@@ -105,6 +120,8 @@ impl WgcCapturer {
             context,
             staging: None,
             staging_size: (0, 0),
+            hdr,
+            clean: Vec::new(),
             callback: Box::new(callback),
             interval,
             next_delivery: None,
@@ -224,6 +241,10 @@ struct CaptureState {
     context: ID3D11DeviceContext,
     staging: Option<ID3D11Texture2D>,
     staging_size: (u32, u32),
+    /// SDR white scale of an HDR output; 0 means frames are already BGRA8.
+    hdr: f32,
+    /// Tone-mapped BGRA8 rows of an FP16 frame.
+    clean: Vec<u8>,
     callback: Box<dyn Fn(WgcFrame) + Send>,
     interval: Duration,
     next_delivery: Option<Instant>,
@@ -237,7 +258,7 @@ impl CaptureState {
         if self.next_delivery.is_some_and(|deadline| now < deadline) {
             return;
         }
-        let Some((texture, width, height)) = texture_of(frame) else {
+        let Some((texture, width, height)) = texture_of(frame, self.hdr > 0.0) else {
             return;
         };
         if !self.ensure_staging(&texture, width, height) {
@@ -269,7 +290,24 @@ impl CaptureState {
                     pitch.saturating_mul(height as usize),
                 )
             };
-            bgra_to_nv12_strided(bytes, width as usize, height as usize, pitch)
+            if self.hdr > 0.0 {
+                // FP16 rows go through the same tone mapping as the DXGI
+                // backend; a short readback yields no frame.
+                if tone_map_rows(
+                    bytes,
+                    pitch,
+                    width as usize,
+                    height as usize,
+                    1.0 / self.hdr,
+                    &mut self.clean,
+                ) {
+                    bgra_to_nv12(&self.clean, width as usize, height as usize)
+                } else {
+                    None
+                }
+            } else {
+                bgra_to_nv12_strided(bytes, width as usize, height as usize, pitch)
+            }
         };
         // SAFETY: the resource was mapped just above and is unmapped once.
         unsafe { self.context.Unmap(staging, 0) };
@@ -316,9 +354,9 @@ impl CaptureState {
     }
 }
 
-/// The BGRA8 texture behind a frame, rejecting HDR/rotated surfaces the NV12
-/// path cannot carry (the host then stays on GDI for that display).
-fn texture_of(frame: &Direct3D11CaptureFrame) -> Option<(ID3D11Texture2D, u32, u32)> {
+/// The texture behind a frame, requiring the pool's pixel format (FP16 on an
+/// HDR output, BGRA8 otherwise) so a mismatched surface is never misread.
+fn texture_of(frame: &Direct3D11CaptureFrame, hdr: bool) -> Option<(ID3D11Texture2D, u32, u32)> {
     let surface: IDirect3DSurface = frame.Surface().ok()?;
     let access: IDirect3DDxgiInterfaceAccess = surface.cast().ok()?;
     // SAFETY: WGC surface objects expose their DXGI texture this way.
@@ -326,7 +364,12 @@ fn texture_of(frame: &Direct3D11CaptureFrame) -> Option<(ID3D11Texture2D, u32, u
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     // SAFETY: `texture` is live and `desc` is writable.
     unsafe { texture.GetDesc(&mut desc) };
-    if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || desc.Width < 2 || desc.Height < 2 {
+    let expected = if hdr {
+        DXGI_FORMAT_R16G16B16A16_FLOAT
+    } else {
+        DXGI_FORMAT_B8G8R8A8_UNORM
+    };
+    if desc.Format != expected || desc.Width < 2 || desc.Height < 2 {
         return None;
     }
     Some((texture, desc.Width, desc.Height))

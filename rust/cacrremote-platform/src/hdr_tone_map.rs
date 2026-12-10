@@ -76,12 +76,71 @@ pub fn tone_map_sc_rgb_row(rgba16f: &[u16], bgra8: &mut [u8], width: usize, inve
     }
 }
 
+/// Maps a mapped FP16 surface whose rows are `pitch` bytes apart into a
+/// tightly packed BGRA8 buffer, like `HdrToneMapper::MapOnCpu`. Returns false
+/// when the source cannot hold `height` rows of `width` pixels.
+pub fn tone_map_rows(
+    source: &[u8],
+    pitch: usize,
+    width: usize,
+    height: usize,
+    inverse_white: f32,
+    out: &mut Vec<u8>,
+) -> bool {
+    let row_bytes = width.saturating_mul(8);
+    let span = pitch
+        .saturating_mul(height.saturating_sub(1))
+        .saturating_add(row_bytes);
+    if width == 0 || height == 0 || pitch < row_bytes || source.len() < span {
+        return false;
+    }
+    out.clear();
+    out.resize(width * height * 4, 0);
+    let row_len = width * 4;
+    for row in 0..height {
+        let start = row * pitch;
+        // SAFETY: mapped FP16 rows are 8-byte aligned and `pitch` is a whole
+        // number of pixels, so this row holds exactly `row_len` half-floats;
+        // the span check above keeps them inside `source`.
+        let rgba =
+            unsafe { std::slice::from_raw_parts(source[start..].as_ptr().cast::<u16>(), row_len) };
+        let destination = &mut out[row * row_len..(row + 1) * row_len];
+        tone_map_sc_rgb_row(rgba, destination, width, inverse_white);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const HALF_ONE: u16 = 0x3c00;
     const HALF_HALF: u16 = 0x3800;
+
+    #[test]
+    fn rows_are_mapped_across_pitch_padding() {
+        // Two 1-pixel rows, 8 bytes of pixels and 8 bytes of padding each.
+        let mut source = Vec::new();
+        for _ in 0..2 {
+            for channel in [HALF_ONE, HALF_ONE, HALF_ONE, 0] {
+                source.extend_from_slice(&channel.to_le_bytes());
+            }
+            source.extend_from_slice(&[0xaa; 8]);
+        }
+        let mut out = Vec::new();
+        assert!(tone_map_rows(&source, 16, 1, 2, 1.0, &mut out));
+        assert_eq!(out, vec![243, 243, 243, 255, 243, 243, 243, 255]);
+    }
+
+    #[test]
+    fn short_surfaces_are_refused() {
+        let source = vec![0u8; 16];
+        let mut out = Vec::new();
+        assert!(!tone_map_rows(&source, 8, 2, 2, 1.0, &mut out));
+        assert!(!tone_map_rows(&source, 0, 1, 1, 1.0, &mut out));
+        assert!(!tone_map_rows(&source, 8, 0, 1, 1.0, &mut out));
+        assert!(!tone_map_rows(&source, 8, 1, 0, 1.0, &mut out));
+    }
 
     #[test]
     fn half_decode_matches_ieee_754_binary16() {
