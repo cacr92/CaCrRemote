@@ -583,6 +583,286 @@ pub fn compute_dxgi_acquire_timeout_ms(input: &DxgiAcquireTimeoutInput) -> u32 {
     timeout_ms.max(1)
 }
 
+/// `capture_frame_pacer.h`: fractional frame periods without bursting old
+/// frames after a slow one. Only the wait itself is platform-specific.
+#[derive(Debug, Default)]
+pub struct CaptureFramePacer {
+    deadline: Option<Instant>,
+}
+
+impl CaptureFramePacer {
+    pub fn reset(&mut self) {
+        self.deadline = None;
+    }
+
+    /// The deadline for one frame that started at `frame_started`; callers
+    /// sleep until it.
+    pub fn deadline_for(&mut self, frame_started: Instant, fps: i32, now: Instant) -> Instant {
+        let fps = if fps > 0 { fps } else { 30 }.clamp(1, 1000) as u64;
+        let interval = Duration::from_nanos(1_000_000_000 / fps);
+        if self
+            .deadline
+            .map_or(true, |deadline| frame_started >= deadline + interval)
+        {
+            self.deadline = Some(frame_started);
+        }
+        let deadline = (self.deadline.unwrap_or(frame_started) + interval).max(now);
+        self.deadline = Some(deadline);
+        deadline
+    }
+
+    pub fn wait_for(&mut self, frame_started: Instant, fps: i32) {
+        let deadline = self.deadline_for(frame_started, fps, Instant::now());
+        let now = Instant::now();
+        if deadline > now {
+            std::thread::sleep(deadline - now);
+        }
+    }
+}
+
+/// `stable_display_slots.h`: a logical DisplayN slot lives for one capture
+/// session, so a missing monitor cannot hand its slot to a new output.
+#[derive(Debug, Default)]
+pub struct StableDisplaySlots {
+    identities: Vec<String>,
+}
+
+impl StableDisplaySlots {
+    pub fn reset(&mut self) {
+        self.identities.clear();
+    }
+
+    /// Rebinds a session that negotiated only one output to its replacement.
+    pub fn bind_sole_output(&mut self, identity: &str) -> bool {
+        if self.identities.len() == 1 && self.identities[0] == identity {
+            return false;
+        }
+        self.identities = vec![identity.to_string()];
+        true
+    }
+
+    /// Returns each slot's index in `current`, or -1 while it is absent.
+    pub fn update(&mut self, current: &[String]) -> Vec<i32> {
+        for identity in current {
+            if !self.identities.contains(identity) {
+                self.identities.push(identity.clone());
+            }
+        }
+        self.identities
+            .iter()
+            .map(|identity| {
+                current
+                    .iter()
+                    .position(|entry| entry == identity)
+                    .map(|index| index as i32)
+                    .unwrap_or(-1)
+            })
+            .collect()
+    }
+}
+
+pub const SECURE_FRAME_STALL_MS: u64 = 1000;
+pub const SECURE_START_RETRY_MS: u64 = 1000;
+
+/// A written command whose response was lost is still pending, not failed.
+pub fn is_pending_secure_capture_start(error: &str) -> bool {
+    error.starts_with("pipe_read_failed:") || error.starts_with("pipe_write_failed:")
+}
+
+pub fn is_pending_secure_desktop_frame(error: &str) -> bool {
+    matches!(
+        error,
+        "frame_wait_timeout"
+            | "shared_frame_write_in_progress"
+            | "shared_frame_changed_during_read"
+    )
+}
+
+/// `secure_desktop_frame_schedule.h`: do not screenshot again while the shared
+/// producer is healthy, and retry a failed start no sooner than one second.
+#[derive(Debug, Default)]
+pub struct SecureDesktopFrameSchedule {
+    last_shared_frame: u64,
+    next_start_attempt: u64,
+}
+
+impl SecureDesktopFrameSchedule {
+    pub fn reset(&mut self, now: u64) {
+        self.last_shared_frame = now;
+        self.next_start_attempt = 0;
+    }
+
+    pub fn on_shared_frame(&mut self, now: u64) {
+        self.last_shared_frame = now;
+    }
+
+    pub fn shared_capture_stalled(&self, now: u64) -> bool {
+        now.saturating_sub(self.last_shared_frame) >= SECURE_FRAME_STALL_MS
+    }
+
+    pub fn can_start(&self, now: u64) -> bool {
+        now >= self.next_start_attempt
+    }
+
+    pub fn on_start_failure(&mut self, now: u64) {
+        self.next_start_attempt = now + SECURE_START_RETRY_MS;
+    }
+
+    pub fn remaining_frame_delay(interval_ms: i32, elapsed_ms: u64) -> i32 {
+        if elapsed_ms >= interval_ms as u64 {
+            0
+        } else {
+            interval_ms - elapsed_ms as i32
+        }
+    }
+}
+
+/// `captured_cursor_state.h`: cursor metadata belongs to the frame callback,
+/// not to the requested capture mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CapturedFrameMetadata {
+    pub cursor_embedded: bool,
+    pub repeated: bool,
+}
+
+thread_local! {
+    static CURRENT_CAPTURE_FRAME: std::cell::Cell<CapturedFrameMetadata> =
+        const { std::cell::Cell::new(CapturedFrameMetadata {
+            cursor_embedded: false,
+            repeated: false,
+        }) };
+}
+
+pub fn current_capture_frame() -> CapturedFrameMetadata {
+    CURRENT_CAPTURE_FRAME.with(std::cell::Cell::get)
+}
+
+/// Restores the previous metadata when the frame callback returns.
+pub struct CapturedFrameScope(CapturedFrameMetadata);
+
+impl CapturedFrameScope {
+    pub fn enter(metadata: CapturedFrameMetadata) -> Self {
+        let previous = CURRENT_CAPTURE_FRAME.replace(metadata);
+        Self(previous)
+    }
+}
+
+impl Drop for CapturedFrameScope {
+    fn drop(&mut self) {
+        CURRENT_CAPTURE_FRAME.set(self.0);
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct CapturedCursorState {
+    embedded_monitor: std::sync::atomic::AtomicUsize,
+    independent: Mutex<std::collections::BTreeSet<usize>>,
+}
+
+impl CapturedCursorState {
+    pub fn update(&self, embedded: bool, monitor: usize) {
+        self.embedded_monitor.store(
+            if embedded { monitor } else { 0 },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    pub fn reset(&self) {
+        self.update(false, 0);
+    }
+
+    pub fn update_independent(&self, embedded: bool, monitor: usize) {
+        if let Ok(mut independent) = self.independent.lock() {
+            if embedded {
+                independent.insert(monitor);
+            } else {
+                independent.remove(&monitor);
+            }
+        }
+    }
+
+    pub fn is_embedded(&self, monitor: usize) -> bool {
+        if monitor == 0 {
+            return false;
+        }
+        if self
+            .embedded_monitor
+            .load(std::sync::atomic::Ordering::Relaxed)
+            == monitor
+        {
+            return true;
+        }
+        self.independent
+            .lock()
+            .map(|independent| independent.contains(&monitor))
+            .unwrap_or(false)
+    }
+}
+
+pub fn shared_captured_cursor_state() -> &'static CapturedCursorState {
+    static SHARED: std::sync::OnceLock<CapturedCursorState> = std::sync::OnceLock::new();
+    SHARED.get_or_init(CapturedCursorState::default)
+}
+
+/// The fields of `CURSORINFO` that decide whether the cursor image changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CursorInfo {
+    pub flags: u32,
+    pub handle: usize,
+    pub x: i32,
+    pub y: i32,
+}
+
+pub const CURSOR_SHOWING: u32 = 0x0000_0001;
+
+/// `CursorImageChanged`.
+pub fn cursor_image_changed(previous: &CursorInfo, current: &CursorInfo) -> bool {
+    previous.flags != current.flags
+        || previous.handle != current.handle
+        || previous.x != current.x
+        || previous.y != current.y
+}
+
+/// Where the cursor bitmap lands when `ptScreenPos` is its input hotspot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorPlacement {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// `CursorIntersectsCapture` without the Win32 icon lookup: `size` and
+/// `hotspot` come from the cursor icon.
+pub fn cursor_in_capture(
+    cursor: &CursorInfo,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    hotspot: (i32, i32),
+    size: (i32, i32),
+) -> Option<CursorPlacement> {
+    if cursor.flags & CURSOR_SHOWING == 0 || cursor.handle == 0 {
+        return None;
+    }
+    let x = i64::from(cursor.x) - i64::from(left) - i64::from(hotspot.0);
+    let y = i64::from(cursor.y) - i64::from(top) - i64::from(hotspot.1);
+    if x >= i64::from(width)
+        || y >= i64::from(height)
+        || x + i64::from(size.0) <= 0
+        || y + i64::from(size.1) <= 0
+    {
+        return None;
+    }
+    Some(CursorPlacement {
+        x: x as i32,
+        y: y as i32,
+        width: size.0,
+        height: size.1,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -965,5 +1245,185 @@ mod tests {
         input.cached_frame_valid = false;
         input.last_delivery = None;
         assert_eq!(compute_dxgi_acquire_timeout_ms(&input), 16);
+    }
+
+    #[test]
+    fn frame_pacer_keeps_fractional_periods_and_drops_a_burst() {
+        let start = Instant::now();
+        let interval = Duration::from_nanos(1_000_000_000 / 60);
+        let mut pacer = CaptureFramePacer::default();
+        assert_eq!(pacer.deadline_for(start, 60, start), start + interval);
+
+        // The next frame starts on the previous deadline: no drift.
+        let second = pacer.deadline_for(start + interval, 60, start + interval);
+        assert_eq!(second, start + interval * 2);
+
+        // A late frame resumes now instead of replaying missed slots.
+        let late = start + interval * 4;
+        let resumed = pacer.deadline_for(late, 60, late);
+        assert_eq!(resumed, late + interval);
+
+        // A non-positive rate means 30 fps.
+        let mut pacer = CaptureFramePacer::default();
+        assert_eq!(
+            pacer.deadline_for(start, 0, start),
+            start + Duration::from_nanos(1_000_000_000 / 30)
+        );
+    }
+
+    #[test]
+    fn a_missing_output_keeps_its_slot() {
+        let mut slots = StableDisplaySlots::default();
+        let first = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(slots.update(&first), vec![0, 1]);
+        // A detaches; b keeps slot 1 and c appends.
+        let next = vec!["b".to_string(), "c".to_string()];
+        assert_eq!(slots.update(&next), vec![-1, 0, 1]);
+        // b returns and reclaims its slot.
+        assert_eq!(slots.update(&first), vec![0, 1, -1]);
+        assert!(slots.bind_sole_output("z"));
+        assert!(!slots.bind_sole_output("z"));
+        assert_eq!(slots.update(&["z".to_string()]), vec![0]);
+        slots.reset();
+        assert_eq!(slots.update(&["z".to_string()]), vec![0]);
+    }
+
+    #[test]
+    fn a_secure_capture_start_waits_out_its_retry_window() {
+        let mut schedule = SecureDesktopFrameSchedule::default();
+        schedule.reset(10_000);
+        assert!(!schedule.shared_capture_stalled(10_999));
+        assert!(schedule.shared_capture_stalled(11_000));
+        schedule.on_shared_frame(11_000);
+        assert!(!schedule.shared_capture_stalled(11_500));
+
+        assert!(schedule.can_start(11_000));
+        schedule.on_start_failure(11_000);
+        assert!(!schedule.can_start(11_999));
+        assert!(schedule.can_start(12_000));
+
+        assert_eq!(SecureDesktopFrameSchedule::remaining_frame_delay(16, 10), 6);
+        assert_eq!(SecureDesktopFrameSchedule::remaining_frame_delay(16, 16), 0);
+        assert_eq!(SecureDesktopFrameSchedule::remaining_frame_delay(16, 40), 0);
+
+        assert!(is_pending_secure_capture_start("pipe_write_failed:none"));
+        assert!(!is_pending_secure_capture_start("frame_wait_timeout"));
+        assert!(is_pending_secure_desktop_frame("frame_wait_timeout"));
+        assert!(is_pending_secure_desktop_frame(
+            "shared_frame_changed_during_read"
+        ));
+        assert!(!is_pending_secure_desktop_frame("other"));
+    }
+
+    #[test]
+    fn captured_cursor_metadata_is_scoped_to_the_frame() {
+        assert_eq!(current_capture_frame(), CapturedFrameMetadata::default());
+        {
+            let _scope = CapturedFrameScope::enter(CapturedFrameMetadata {
+                cursor_embedded: true,
+                repeated: false,
+            });
+            assert!(current_capture_frame().cursor_embedded);
+            {
+                let _inner = CapturedFrameScope::enter(CapturedFrameMetadata {
+                    cursor_embedded: false,
+                    repeated: true,
+                });
+                assert!(current_capture_frame().repeated);
+            }
+            assert!(current_capture_frame().cursor_embedded);
+        }
+        assert_eq!(current_capture_frame(), CapturedFrameMetadata::default());
+    }
+
+    #[test]
+    fn captured_cursor_tracks_one_monitor_and_independent_monitors() {
+        let state = CapturedCursorState::default();
+        assert!(!state.is_embedded(0));
+        assert!(!state.is_embedded(7));
+        state.update(true, 7);
+        assert!(state.is_embedded(7));
+        state.update_independent(true, 9);
+        assert!(state.is_embedded(9));
+        state.update_independent(false, 9);
+        assert!(!state.is_embedded(9));
+        state.reset();
+        assert!(!state.is_embedded(7));
+        // The process-wide instance is stable.
+        assert!(std::ptr::eq(
+            shared_captured_cursor_state(),
+            shared_captured_cursor_state()
+        ));
+    }
+
+    #[test]
+    fn cursor_changes_and_placement_follow_the_capture_rectangle() {
+        let base = CursorInfo {
+            flags: CURSOR_SHOWING,
+            handle: 3,
+            x: 20,
+            y: 30,
+        };
+        assert!(!cursor_image_changed(&base, &base));
+        assert!(cursor_image_changed(&base, &CursorInfo { x: 21, ..base }));
+        assert!(cursor_image_changed(
+            &base,
+            &CursorInfo { flags: 0, ..base }
+        ));
+
+        let placement =
+            cursor_in_capture(&base, 0, 0, 100, 100, (2, 3), (12, 16)).expect("visible cursor");
+        assert_eq!(
+            placement,
+            CursorPlacement {
+                x: 18,
+                y: 27,
+                width: 12,
+                height: 16
+            }
+        );
+        // Fully outside to the right or left.
+        assert!(cursor_in_capture(&base, 0, 0, 19, 100, (0, 0), (12, 16)).is_none());
+        assert!(cursor_in_capture(
+            &CursorInfo { x: -5, ..base },
+            0,
+            0,
+            100,
+            100,
+            (0, 0),
+            (12, 16)
+        )
+        .is_some());
+        assert!(cursor_in_capture(
+            &CursorInfo { x: -13, ..base },
+            0,
+            0,
+            100,
+            100,
+            (0, 0),
+            (12, 16)
+        )
+        .is_none());
+        // Hidden cursors and missing handles never draw.
+        assert!(cursor_in_capture(
+            &CursorInfo { flags: 0, ..base },
+            0,
+            0,
+            100,
+            100,
+            (0, 0),
+            (12, 16)
+        )
+        .is_none());
+        assert!(cursor_in_capture(
+            &CursorInfo { handle: 0, ..base },
+            0,
+            0,
+            100,
+            100,
+            (0, 0),
+            (12, 16)
+        )
+        .is_none());
     }
 }
