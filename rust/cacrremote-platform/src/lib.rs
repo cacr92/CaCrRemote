@@ -46,6 +46,8 @@ pub mod windows_autostart;
 pub mod windows_capture;
 pub mod windows_clipboard;
 #[cfg(target_os = "windows")]
+pub mod windows_dxgi_capture;
+#[cfg(target_os = "windows")]
 pub mod windows_file_offer;
 #[cfg(target_os = "windows")]
 pub mod windows_gdi_capture;

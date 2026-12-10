@@ -2958,6 +2958,7 @@ struct Bounds {
 type CaptureHandle = cacrremote_platform::macos_sck::SckCapturer;
 #[cfg(target_os = "windows")]
 enum CaptureHandle {
+    Dxgi(cacrremote_platform::windows_dxgi_capture::DxgiCapturer),
     Wgc(cacrremote_platform::windows_wgc_capture::WgcCapturer),
     Gdi(cacrremote_platform::windows_gdi_capture::GdiCapturer),
 }
@@ -3033,7 +3034,10 @@ fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Ve
 
 #[cfg(target_os = "windows")]
 fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Vec<CaptureHandle> {
-    use cacrremote_platform::windows_capture::DisplayInfo;
+    use cacrremote_platform::windows_capture::{
+        windows_capture_backend_order, DisplayInfo, ScreenCaptureMethod,
+    };
+    use cacrremote_platform::windows_dxgi_capture::DxgiCapturer;
     use cacrremote_platform::windows_gdi_capture::GdiCapturer;
     use cacrremote_platform::windows_wgc_capture::WgcCapturer;
 
@@ -3049,21 +3053,37 @@ fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Ve
             (display.bounds.x + display.bounds.width) as i32,
             (display.bounds.y + display.bounds.height) as i32,
         );
-        // Auto order: WGC first, GDI when the OS or the desktop refuses it.
-        let wgc_queues = Arc::clone(queues);
-        let started = WgcCapturer::start(info.clone(), fps, true, move |frame| {
-            wgc_queues.push(index, frame.width, frame.height, frame.nv12)
-        });
-        if let Ok(capturer) = started {
-            capturers.push(CaptureHandle::Wgc(capturer));
-            continue;
-        }
-        let gdi_queues = Arc::clone(queues);
-        let started = GdiCapturer::start(info, fps, true, move |frame| {
-            gdi_queues.push(index, frame.width, frame.height, frame.nv12)
-        });
-        if let Ok(capturer) = started {
-            capturers.push(CaptureHandle::Gdi(capturer));
+        // Auto order from the native build: DXGI first, then WGC, then GDI.
+        // A backend that cannot start this display falls through to the next.
+        for method in windows_capture_backend_order(false) {
+            let started = match method {
+                ScreenCaptureMethod::Dxgi => {
+                    let display_queues = Arc::clone(queues);
+                    DxgiCapturer::start(info.clone(), fps, true, move |frame| {
+                        display_queues.push(index, frame.width, frame.height, frame.nv12)
+                    })
+                    .map(CaptureHandle::Dxgi)
+                }
+                ScreenCaptureMethod::Wgc => {
+                    let display_queues = Arc::clone(queues);
+                    WgcCapturer::start(info.clone(), fps, true, move |frame| {
+                        display_queues.push(index, frame.width, frame.height, frame.nv12)
+                    })
+                    .map(CaptureHandle::Wgc)
+                }
+                ScreenCaptureMethod::Gdi => {
+                    let display_queues = Arc::clone(queues);
+                    GdiCapturer::start(info.clone(), fps, true, move |frame| {
+                        display_queues.push(index, frame.width, frame.height, frame.nv12)
+                    })
+                    .map(CaptureHandle::Gdi)
+                }
+                ScreenCaptureMethod::Auto => continue,
+            };
+            if let Ok(capturer) = started {
+                capturers.push(capturer);
+                break;
+            }
         }
     }
     capturers

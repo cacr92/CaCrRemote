@@ -389,9 +389,8 @@ Tauri 窗口内运行。
   收口，逐处带 `// SAFETY:`。
 - BGRA→NV12 不引入 libyuv：在 `windows_capture` 实现可移植的 BT.601
   有限范围 2x2 色度平均转换，macOS 上单测。
-- 采集后端顺序：GDI 是最终回退，Auto 先试 WGC（ADR-021），DXGI 尚未移植；
-  如何时启用哪种后端的策略（`capture_backend_policy`）已可移植并通过单测，
-  补 DXGI 不改调用方接口。
+- 采集后端顺序：GDI 是最终回退，Auto 依次试 DXGI、WGC、GDI（ADR-026）；
+  何时启用哪种后端的策略（`capture_backend_policy`）是纯 Rust 并已通过单测。
 - `cacrremote-minirtc-sys/build.rs` 改用运行时读取 `CARGO_CFG_TARGET_OS`
   判断目标平台，避免交叉 `cargo check --target x86_64-pc-windows-msvc` 时
   在 macOS 主机上输出 Apple framework 链接指令。
@@ -399,7 +398,7 @@ Tauri 窗口内运行。
 **后果**：Windows 被控端具备可用的屏幕采集、输入注入、文本剪贴板与
 登录自启动；Windows 目标 `cargo check` 不需 Windows SDK，但实际链接/运行
 仍需 Windows 实机验证。GDI 在独占全屏、HDR、受保护内容等场景弱于
-DXGI/WGC，因此 Auto 顺序先试 WGC、再落到 GDI；DXGI 仍属已登记的剩余能力。
+DXGI/WGC，因此 Auto 顺序依次为 DXGI、WGC、GDI。
 自启动使用每用户 `Run` 项而不是原实现
 的任务计划，因此不会以“最高可用”令牌启动；Windows 服务会话、
 共享配置、虚拟显示器创建与原生文件剪贴板仍缺失。隐私屏由 ADR-020 提供，
@@ -535,7 +534,7 @@ Windows 10 2004 或更新。
 
 ## ADR-021 Windows 采集：WGC 优先、GDI 回退
 
-**状态**：已接受（2026-12-10）
+**状态**：已被 ADR-026 取代（DXGI 补上后 Auto 顺序恢复为 `DXGI, WGC, GDI`）
 
 **背景**：Windows 被控端此前只有 GDI 采集；原实现的 Auto 顺序是
 `DXGI, WGC, GDI`，而 DXGI Desktop Duplication 尚未移植。只用 GDI 会失去
@@ -686,3 +685,38 @@ Windows 实机验证。
 签名由 `x86_64-pc-windows-msvc` 交叉 clippy 校验，纯策略与适配器判定有
 6 项 Windows 单测；插入/拔出、模式切换与 Explorer 画面仍需 Windows 实机
 验证。
+
+## ADR-026 Windows 采集：DXGI Desktop Duplication 作为 Auto 首选（取代 ADR-021）
+
+**状态**：已接受（2026-12-10），取代 ADR-021 中“不实现 DXGI”的决定
+
+**背景**：ADR-021 让 Auto 顺序从 WGC 起步，DXGI Desktop Duplication 一直
+未移植。原 C++ 的 `WindowsCaptureBackendOrder` 是 `DXGI, WGC, GDI`：DXGI
+在独占全屏、全屏游戏与受保护桌面切换前的路径上延迟最低，WGC 则负责
+DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不到画面。
+
+**决策**：
+- 新增 `cacrremote-platform::windows_dxgi_capture`：按 `HMONITOR` 在
+  `IDXGIFactory1` 的适配器/输出中定位显示器，`IDXGIOutput1::DuplicateOutput`
+  建复制，帧经 staging texture `Map` 读回，行距补齐后 `pack_rows` 收成紧凑
+  BGRA 再转 NV12。
+- 只接受 `DXGI_FORMAT_B8G8R8A8_UNORM` 且未旋转的输出；HDR/旋转输出让
+  `start` 返回错误，宿主按顺序落到 WGC（WGC 的 `bgra_to_nv12_strided`
+  已覆盖行距）。
+- 复制不含指针，`GetCursorInfo` 在指针靠近该显示器时（64px 余量）把桌面
+  拷进共享的 `Dib` 并用 `draw_cursor` 合成，与 GDI 后端同一套代码。
+- 帧节奏沿用已有可移植策略的语义：`AcquireNextFrame(16ms)` 轮询，缓慢
+  刷新时按单调时钟截止时间丢帧；桌面静止（`DXGI_ERROR_WAIT_TIMEOUT`）时
+  每 1s 重发上一帧，让后加入的控制端有画面。
+- `AcquireNextFrame` 返回访问丢失（UAC/锁屏/桌面切换）时线程退出，由宿主
+  既有拓扑复核与 `capture_down` 重试（ADR-024）重建；不在线程内自建重连
+  循环，与 WGC 后端的行为一致。
+- 采集顺序由 `windows_capture_backend_order(false)` 给出，宿主按
+  `Dxgi → Wgc → Gdi` 逐个尝试，第一个启动成功的后端服务该显示器。
+
+**后果**：Windows 被控端默认走 DXGI，独占全屏与高帧率桌面延迟更低；旋转
+与 HDR 输出自动落到 WGC，旧系统或 DRM/安全桌面落到 GDI。接口与模块仅由
+`x86_64-pc-windows-msvc` 交叉 clippy 校验（含 3 项 Windows 单测），复制
+创建、画面、光标合成与访问丢失后的恢复仍需 Windows 实机验证。原 DXGI
+实现的 HDR 色调映射接线、安全桌面光标快照与 `DxgiCursorState` 全局光标
+抑制尚未接到本后端（策略函数已移植并有单测，见 8c-1）。

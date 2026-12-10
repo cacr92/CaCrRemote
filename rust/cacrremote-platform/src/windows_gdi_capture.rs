@@ -3,8 +3,8 @@
 //!
 //! One worker thread per display copies the monitor rectangle from the desktop
 //! DC into a top-down 32-bit DIB, draws the hardware cursor, converts to NV12
-//! and forwards the frame. DXGI and WGC are not ported yet; the host falls
-//! back to this GDI backend while the capture-method policy stays portable.
+//! and forwards the frame. This is the last backend of the capture order; the
+//! DIB helpers are shared with the DXGI backend's cursor compositing.
 
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
@@ -234,7 +234,7 @@ fn copy_desktop(
 
 /// `DrawCursorInCapture`: the cursor bitmap's top-left is its hotspot offset
 /// from the screen position, and only icons intersecting the frame are drawn.
-fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: usize) {
+pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: usize) {
     let mut cursor: CURSORINFO = unsafe { zeroed() };
     cursor.cbSize = size_of::<CURSORINFO>() as u32;
     // SAFETY: the structure is initialized and writable.
@@ -332,7 +332,7 @@ impl Drop for IconBitmaps {
 }
 
 /// A top-down 32-bit DIB selected into its own memory DC.
-struct Dib {
+pub(crate) struct Dib {
     dc: HDC,
     bitmap: HBITMAP,
     previous: HGDIOBJ,
@@ -341,8 +341,12 @@ struct Dib {
     height: usize,
 }
 
+// SAFETY: GDI object handles are process-wide and not thread-affine, and the
+// DIB is only ever moved to, not shared with, the capture thread that uses it.
+unsafe impl Send for Dib {}
+
 impl Dib {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             dc: null_mut(),
             bitmap: null_mut(),
@@ -353,7 +357,7 @@ impl Dib {
         }
     }
 
-    fn ensure(&mut self, width: usize, height: usize, screen: HDC) -> bool {
+    pub(crate) fn ensure(&mut self, width: usize, height: usize, screen: HDC) -> bool {
         if !self.bits.is_null() && self.width == width && self.height == height {
             return true;
         }
@@ -398,6 +402,40 @@ impl Dib {
             self.height = height;
         }
         true
+    }
+
+    pub(crate) fn dc(&self) -> HDC {
+        self.dc
+    }
+
+    /// Copies `source` (rows `source_pitch` apart) into this top-down DIB.
+    pub(crate) fn copy_rows(&mut self, source: &[u8], source_pitch: usize) {
+        if self.bits.is_null() || source_pitch == 0 {
+            return;
+        }
+        let stride = self.width * 4;
+        let needed = stride.saturating_mul(self.height);
+        let span = source_pitch
+            .saturating_mul(self.height.saturating_sub(1))
+            .saturating_add(stride);
+        if needed == 0 || source.len() < span {
+            return;
+        }
+        // SAFETY: the DIB owns `stride * height` writable bytes; the source
+        // length was checked above and both live for the call.
+        let target = unsafe { slice::from_raw_parts_mut(self.bits, needed) };
+        for (row, destination) in target.chunks_exact_mut(stride).enumerate() {
+            let start = row * source_pitch;
+            destination.copy_from_slice(&source[start..start + stride]);
+        }
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        if self.bits.is_null() {
+            return &[];
+        }
+        // SAFETY: the DIB owns `stride * height` readable bytes.
+        unsafe { slice::from_raw_parts(self.bits, self.width * self.height * 4) }
     }
 
     fn reset(&mut self) {
