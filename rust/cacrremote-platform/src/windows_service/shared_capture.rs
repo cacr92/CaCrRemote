@@ -11,6 +11,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use crate::windows_capture::bgra_to_nv12_strided;
 
+use super::{
+    SecureDesktopSharedFrameHeader, SECURE_DESKTOP_FRAME_MAGIC, SECURE_DESKTOP_FRAME_VERSION,
+};
+
 /// One cache per capture desktop/resource lifetime. DXGI can report a pointer
 /// update or timeout without changing any pixels; keep publishing those
 /// frames (and fresh cursor metadata) without converting the desktop again.
@@ -268,6 +272,93 @@ impl Drop for SharedCaptureLifecycle {
     }
 }
 
+/// `PrepareSecureDesktopSharedCapture` sizing: the header the mapping starts
+/// with and the mapping size, or the error name the helper replies with.
+pub fn prepare_shared_frame(
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+) -> Result<(SecureDesktopSharedFrameHeader, usize), &'static str> {
+    let payload = i64::from(width)
+        .checked_mul(i64::from(height))
+        .and_then(|pixels| pixels.checked_mul(3))
+        .map(|bytes| bytes / 2)
+        .filter(|&bytes| bytes > 0)
+        .ok_or("invalid_capture_size")?;
+    let payload = payload as usize;
+    let mapping_size = std::mem::size_of::<SecureDesktopSharedFrameHeader>() + payload;
+    if mapping_size > u32::MAX as usize {
+        return Err("invalid_capture_size");
+    }
+    Ok((
+        SecureDesktopSharedFrameHeader {
+            magic: SECURE_DESKTOP_FRAME_MAGIC,
+            version: SECURE_DESKTOP_FRAME_VERSION,
+            writing: 0,
+            sequence: 0,
+            left,
+            top,
+            width: width as u32,
+            height: height as u32,
+            payload_size: 0,
+            buffer_size: payload as u32,
+            cursor: Default::default(),
+        },
+        mapping_size,
+    ))
+}
+
+fn header_bytes(header: &SecureDesktopSharedFrameHeader) -> &[u8] {
+    // SAFETY: the header is `repr(C)`, `Copy` and fully initialized; every
+    // field is a plain integer, so every byte pattern is a valid value.
+    unsafe {
+        std::slice::from_raw_parts(
+            (header as *const SecureDesktopSharedFrameHeader).cast(),
+            std::mem::size_of::<SecureDesktopSharedFrameHeader>(),
+        )
+    }
+}
+
+/// Publishes frames into the shared mapping. The Win32 owner maps the view
+/// and supplies it as bytes; the `writing` flag brackets each publication.
+#[derive(Default)]
+pub struct SecureDesktopSharedFrameWriter {
+    sequence: u32,
+}
+
+impl SecureDesktopSharedFrameWriter {
+    /// Returns the published sequence, or `None` when the view is too small.
+    ///
+    // shortcut: plain byte writes; the mapping wrapper must use volatile or
+    // atomic access and fences across processes.
+    pub fn publish(
+        &mut self,
+        view: &mut [u8],
+        header: &SecureDesktopSharedFrameHeader,
+        payload: &[u8],
+    ) -> Option<u32> {
+        let header_size = std::mem::size_of::<SecureDesktopSharedFrameHeader>();
+        let total = header_size.checked_add(payload.len())?;
+        if view.len() < total {
+            return None;
+        }
+        let mut published = *header;
+        published.magic = SECURE_DESKTOP_FRAME_MAGIC;
+        published.version = SECURE_DESKTOP_FRAME_VERSION;
+        published.writing = 1;
+        published.payload_size = payload.len() as u32;
+        view[..header_size].copy_from_slice(header_bytes(&published));
+        view[header_size..total].copy_from_slice(payload);
+        let sequence = self.sequence.wrapping_add(1);
+        self.sequence = sequence;
+        published.sequence = sequence;
+        published.writing = 0;
+        view[..header_size].copy_from_slice(header_bytes(&published));
+        Some(sequence)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,5 +521,57 @@ mod tests {
             StartResult::ShuttingDown
         );
         lifecycle.stop();
+    }
+
+    #[test]
+    fn shared_frame_sizing_matches_the_packed_header() {
+        let (header, size) = prepare_shared_frame(10, 20, 2, 2).unwrap();
+        assert_eq!(size, 68 + 6);
+        assert_eq!(header.magic, SECURE_DESKTOP_FRAME_MAGIC);
+        assert_eq!(header.version, SECURE_DESKTOP_FRAME_VERSION);
+        assert_eq!(header.writing, 0);
+        assert_eq!(header.sequence, 0);
+        assert_eq!(header.buffer_size, 6);
+        assert_eq!(header.payload_size, 0);
+        assert_eq!(
+            (header.left, header.top, header.width, header.height),
+            (10, 20, 2, 2)
+        );
+        assert_eq!(
+            prepare_shared_frame(0, 0, 0, 100),
+            Err("invalid_capture_size")
+        );
+        assert_eq!(
+            prepare_shared_frame(0, 0, -2, 100),
+            Err("invalid_capture_size")
+        );
+        assert_eq!(
+            prepare_shared_frame(0, 0, i32::MAX, i32::MAX),
+            Err("invalid_capture_size")
+        );
+    }
+
+    #[test]
+    fn shared_frame_writer_publishes_under_the_writing_flag() {
+        let (header, size) = prepare_shared_frame(0, 0, 2, 2).unwrap();
+        let mut view = vec![0u8; size];
+        let mut writer = SecureDesktopSharedFrameWriter::default();
+        let payload = [0x11u8; 6];
+        assert_eq!(writer.publish(&mut view, &header, &payload), Some(1));
+        fn word(view: &[u8], offset: usize) -> u32 {
+            u32::from_ne_bytes(view[offset..offset + 4].try_into().unwrap())
+        }
+        assert_eq!(word(&view, 0), SECURE_DESKTOP_FRAME_MAGIC);
+        assert_eq!(word(&view, 4), SECURE_DESKTOP_FRAME_VERSION);
+        assert_eq!(word(&view, 8), 0);
+        assert_eq!(word(&view, 12), 1);
+        assert_eq!(word(&view, 32), 6);
+        assert_eq!(word(&view, 36), 6);
+        assert_eq!(&view[68..74], &payload);
+        assert_eq!(writer.publish(&mut view, &header, &payload), Some(2));
+        assert_eq!(word(&view, 12), 2);
+        // A view that cannot hold the payload is rejected.
+        let mut short = vec![0u8; 70];
+        assert_eq!(writer.publish(&mut short, &header, &payload), None);
     }
 }

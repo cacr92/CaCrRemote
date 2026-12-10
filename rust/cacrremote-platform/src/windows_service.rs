@@ -12,7 +12,8 @@ pub mod secure_input;
 mod shared_capture;
 
 pub use shared_capture::{
-    SecureDesktopNv12Cache, SharedCaptureConfiguration, SharedCaptureLifecycle, StartResult,
+    prepare_shared_frame, SecureDesktopNv12Cache, SecureDesktopSharedFrameWriter,
+    SharedCaptureConfiguration, SharedCaptureLifecycle, StartResult,
 };
 
 pub use secure_input::{
