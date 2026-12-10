@@ -6,6 +6,19 @@
 //! input path, keep the unattended host alive and order shutdown. They are
 //! pure so the rules stay testable without a Windows desktop.
 
+mod registration;
+
+#[cfg(windows)]
+pub use registration::{
+    install, query_registration, repair, set_start_type, start, stop, uninstall,
+};
+pub use registration::{
+    is_current_service_command, registration_state, service_command, session_helper_path,
+    start_type_for_unattended, ServiceRegistration, ServiceRegistrationState, SERVICE_AUTO_START,
+    SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_DISPLAY_NAME, SERVICE_NAME,
+    SESSION_HELPER_FILE,
+};
+
 /// No logged-in-user condition: a console at the sign-in screen is a valid
 /// target. Lock/unlock and GUI presence must not interrupt an existing host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
