@@ -13,6 +13,8 @@ pub mod host;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
+mod sas;
+#[cfg(windows)]
 pub use pipe::{query_named_pipe, PipeError};
 
 #[cfg(windows)]

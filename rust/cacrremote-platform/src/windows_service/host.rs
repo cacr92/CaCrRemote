@@ -20,8 +20,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
-    PIPE_TYPE_MESSAGE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientSessionId,
+    PIPE_READMODE_MESSAGE, PIPE_TYPE_MESSAGE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::RemoteDesktop::{
     WTSGetActiveConsoleSessionId, WTSSESSION_NOTIFICATION,
@@ -39,7 +39,7 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
 
-use super::{pipe, SERVICE_NAME};
+use super::{pipe, sas, SERVICE_NAME};
 
 pub const SERVICE_PIPE_NAME: &str = r"\\.\pipe\CaCrRemoteService";
 const PIPE_BUFFER_BYTES: usize = 6 * 16 * 1024 + 1024;
@@ -135,12 +135,26 @@ fn fixed_response(command: &str) -> Option<&'static str> {
     }
 }
 
-fn handle_command(host: &ServiceHost, command: &str) -> String {
-    if let Some(response) = fixed_response(command) {
+fn handle_command(host: &ServiceHost, command: &str, client_session: u32) -> String {
+    let normalized = command.trim().to_ascii_lowercase();
+    if let Some(response) = fixed_response(&normalized) {
         return response.to_string();
     }
-    if command == "status" {
+    if normalized == "status" {
         return status_json(host);
+    }
+    if normalized == "sas" {
+        // Only a client in the active console session may lock or unlock it.
+        if client_session != unsafe { WTSGetActiveConsoleSessionId() } {
+            return "{\"ok\":false,\"error\":\"service_session_mismatch\"}".to_string();
+        }
+        return match sas::send_sas() {
+            Ok(()) => "{\"ok\":true,\"sent\":\"sas\"}".to_string(),
+            Err(error) => format!(
+                "{{\"ok\":false,\"error\":\"{}\",\"error_code\":{}}}",
+                error.error, error.code
+            ),
+        };
     }
     "{\"ok\":false,\"error\":\"unknown_command\"}".to_string()
 }
@@ -394,7 +408,19 @@ fn ipc_loop(host: &'static ServiceHost) {
         if let Ok(done) = read {
             if done.complete && done.transferred > 0 {
                 let command = String::from_utf8_lossy(&buffer[..done.transferred as usize]);
-                let response = handle_command(host, &command);
+                let mut client_session = 0xFFFF_FFFF;
+                // SAFETY: the pipe is connected; the client identity comes
+                // from the kernel, never from the command payload.
+                let response = if unsafe { GetNamedPipeClientSessionId(pipe, &mut client_session) }
+                    == 0
+                {
+                    let code = unsafe { GetLastError() };
+                    format!(
+                        "{{\"ok\":false,\"error\":\"client_session_query_failed\",\"error_code\":{code}}}"
+                    )
+                } else {
+                    handle_command(host, &command, client_session)
+                };
                 let write_deadline = unsafe { GetTickCount64() } + 1000;
                 let _ = pipe::transfer(
                     pipe,
