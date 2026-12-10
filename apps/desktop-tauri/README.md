@@ -101,6 +101,6 @@ updates). Saving settings applies the login item on both platforms, and an
 opt-in daemon (the same binary started with `--mac-daemon` or
 `--windows-daemon`) restarts the client after an abnormal exit while a normal
 quit, sign-out or power-off disarms it. The Windows service with
-lock-screen/secure-desktop access and the display-off privacy mode are still
-being migrated; Linux is not supported. Microphone capture and conversation
+lock-screen/secure-desktop access is still being migrated; Linux is not
+supported. Microphone capture and conversation
 unlock still follow the platform units.

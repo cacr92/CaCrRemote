@@ -64,6 +64,8 @@ pub mod windows_hdr_capture;
 pub mod windows_input;
 pub mod windows_privacy;
 #[cfg(target_os = "windows")]
+pub mod windows_privacy_display;
+#[cfg(target_os = "windows")]
 pub mod windows_privacy_screen;
 #[cfg(target_os = "windows")]
 pub mod windows_resolution;

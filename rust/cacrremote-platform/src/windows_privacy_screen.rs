@@ -321,6 +321,9 @@ struct Session {
     block_input: bool,
     next_topmost: Instant,
     next_scan: Instant,
+    display_off: Option<crate::windows_privacy_display::DisplayOffGuard>,
+    display_off_ready: bool,
+    next_health: Instant,
 }
 
 impl Session {
@@ -331,6 +334,9 @@ impl Session {
             block_input: false,
             next_topmost: Instant::now(),
             next_scan: Instant::now(),
+            display_off: None,
+            display_off_ready: false,
+            next_health: Instant::now(),
         }
     }
 
@@ -354,6 +360,23 @@ impl Session {
 
     fn enable(&mut self, block_input: bool, text: &PrivacyScreenText) -> Result<(), String> {
         self.disable();
+        if text.display_off {
+            // The guard isolates a virtual output and restores the desktop when
+            // it stops or when this process disappears.
+            let mut guard = crate::windows_privacy_display::DisplayOffGuard::new();
+            guard.start()?;
+            if block_input {
+                if let Err(error) = install_hooks() {
+                    guard.stop();
+                    return Err(error);
+                }
+            }
+            self.display_off = Some(guard);
+            self.block_input = block_input;
+            self.display_off_ready = false;
+            self.next_health = Instant::now();
+            return Ok(());
+        }
         {
             let mut cover = cover_text()
                 .lock()
@@ -459,9 +482,17 @@ impl Session {
     }
 
     fn disable(&mut self) {
+        if let Some(mut guard) = self.display_off.take() {
+            guard.stop();
+        }
+        self.display_off_ready = false;
         unhook_all();
         self.destroy_covers();
         self.block_input = false;
+    }
+
+    fn ready(&self) -> bool {
+        self.display_off.is_none() || self.display_off_ready
     }
 
     fn pump(&mut self) {
@@ -481,8 +512,25 @@ impl Session {
         }
     }
 
-    fn maintain(&mut self) {
+    fn maintain(&mut self) -> Option<String> {
         let now = Instant::now();
+        if self.display_off.is_some() {
+            let mut failure = None;
+            if now >= self.next_health {
+                self.next_health = now + Duration::from_millis(100);
+                if let Some(health) = self.display_off.as_ref().map(|guard| guard.poll()) {
+                    self.display_off_ready = health.ready;
+                    if !health.failure.is_empty() {
+                        failure = Some(health.failure);
+                    }
+                }
+            }
+            if let Some(failure) = failure {
+                self.disable();
+                return Some(failure);
+            }
+            return None;
+        }
         if !self.covers.is_empty() && now >= self.next_topmost {
             self.next_topmost = now + Duration::from_secs(1);
             for &hwnd in &self.covers {
@@ -512,6 +560,7 @@ impl Session {
                 }
             }
         }
+        None
     }
 }
 
@@ -524,6 +573,7 @@ impl Drop for Session {
 struct Shared {
     emergency: AtomicBool,
     enabled: AtomicBool,
+    ready: AtomicBool,
     failure: Mutex<String>,
 }
 
@@ -586,14 +636,11 @@ fn run(commands: Receiver<Command>, shared: Arc<Shared>, wake: Arc<Wake>) {
                 text,
                 reply,
             }) => {
-                let result = if text.display_off {
-                    Err("Display-off privacy needs the Windows virtual display driver".into())
-                } else {
-                    session.enable(block_input, &text)
-                };
+                let result = session.enable(block_input, &text);
                 match &result {
                     Ok(()) => {
                         shared.enabled.store(true, Ordering::Relaxed);
+                        shared.ready.store(session.ready(), Ordering::Relaxed);
                         shared
                             .failure
                             .lock()
@@ -614,6 +661,7 @@ fn run(commands: Receiver<Command>, shared: Arc<Shared>, wake: Arc<Wake>) {
             Ok(Command::Disable { reply }) => {
                 session.disable();
                 shared.enabled.store(false, Ordering::Relaxed);
+                shared.ready.store(true, Ordering::Relaxed);
                 if let Some(reply) = reply {
                     let _ = reply.send(());
                 }
@@ -625,10 +673,19 @@ fn run(commands: Receiver<Command>, shared: Arc<Shared>, wake: Arc<Wake>) {
         if EMERGENCY_EXIT.swap(false, Ordering::Relaxed) {
             session.disable();
             shared.enabled.store(false, Ordering::Relaxed);
+            shared.ready.store(true, Ordering::Relaxed);
             shared.emergency.store(true, Ordering::Relaxed);
             wake.wake();
         }
-        session.maintain();
+        if let Some(failure) = session.maintain() {
+            shared.enabled.store(false, Ordering::Relaxed);
+            *shared
+                .failure
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = failure;
+            wake.wake();
+        }
+        shared.ready.store(session.ready(), Ordering::Relaxed);
     }
     session.disable();
     shared.enabled.store(false, Ordering::Relaxed);
@@ -651,6 +708,7 @@ impl WindowsPrivacyBackend {
         let shared = Arc::new(Shared {
             emergency: AtomicBool::new(false),
             enabled: AtomicBool::new(false),
+            ready: AtomicBool::new(true),
             failure: Mutex::new(String::new()),
         });
         let wake = Arc::new(Wake::new());
@@ -684,14 +742,7 @@ impl Drop for WindowsPrivacyBackend {
 }
 
 impl PrivacyBackend for WindowsPrivacyBackend {
-    fn query_for_mode(&self, display_off: bool) -> PrivacyCapabilities {
-        if display_off {
-            return PrivacyCapabilities {
-                overlay: false,
-                block_input: false,
-                reason: "Display-off privacy needs the Windows virtual display driver".into(),
-            };
-        }
+    fn query_for_mode(&self, _display_off: bool) -> PrivacyCapabilities {
         PrivacyCapabilities {
             overlay: true,
             block_input: true,
@@ -750,7 +801,7 @@ impl PrivacyBackend for WindowsPrivacyBackend {
         PrivacyHealth {
             failure,
             emergency_exit: false,
-            ready: true,
+            ready: self.shared.ready.load(Ordering::Relaxed),
         }
     }
 
@@ -783,11 +834,10 @@ mod tests {
     }
 
     #[test]
-    fn display_off_is_reported_unsupported() {
+    fn display_off_is_reported_as_an_isolated_desktop() {
         let backend = WindowsPrivacyBackend::new();
         let caps = backend.query_for_mode(true);
-        assert!(!caps.overlay && !caps.block_input);
-        assert!(caps.reason.contains("virtual display"));
+        assert!(caps.overlay && caps.block_input && caps.reason.is_empty());
         let caps = backend.query_for_mode(false);
         assert!(caps.overlay && caps.block_input);
     }

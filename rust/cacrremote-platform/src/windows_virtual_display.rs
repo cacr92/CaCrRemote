@@ -17,14 +17,16 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Devices::Display::{
     DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
+    DISPLAYCONFIG_ADAPTER_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME,
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
     DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO,
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
-    DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY, QDC_ONLY_ACTIVE_PATHS,
+    DISPLAYCONFIG_PATH_TARGET_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_TARGET_DEVICE_NAME, DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY, QDC_ALL_PATHS,
+    QDC_ONLY_ACTIVE_PATHS, QUERY_DISPLAY_CONFIG_FLAGS,
 };
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LUID};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -602,6 +604,247 @@ fn active_physical_displays() -> (Vec<String>, bool) {
         return (devices, queried);
     }
     (Vec::new(), queried)
+}
+
+/// `ReadWindowsDisplayConfig`: one consistent CCD snapshot, including targets
+/// Windows has connected but left off the desktop.
+pub fn read_display_config(
+    flags: QUERY_DISPLAY_CONFIG_FLAGS,
+) -> Option<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>)> {
+    for _attempt in 0..4 {
+        let mut path_count = 0u32;
+        let mut mode_count = 0u32;
+        // SAFETY: both counts are writable and the query only reads them.
+        if unsafe { GetDisplayConfigBufferSizes(flags, &mut path_count, &mut mode_count) }
+            != ERROR_SUCCESS
+        {
+            return None;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count.max(1) as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count.max(1) as usize];
+        // SAFETY: the buffers have the sizes the previous call asked for.
+        let result = unsafe {
+            QueryDisplayConfig(
+                flags,
+                &mut path_count,
+                paths.as_mut_ptr(),
+                &mut mode_count,
+                modes.as_mut_ptr(),
+                None,
+            )
+        };
+        if result == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if result != ERROR_SUCCESS {
+            return None;
+        }
+        paths.truncate(path_count as usize);
+        modes.truncate(mode_count as usize);
+        return Some((paths, modes));
+    }
+    None
+}
+
+/// `IsUsbmmiddDisplayTarget`: identify the target adapter, so a mirrored
+/// physical target sharing the GDI source is not mistaken for the IDD.
+pub fn is_usbmmidd_target(target: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
+    let mut adapter = DISPLAYCONFIG_ADAPTER_NAME {
+        header: display_header(
+            DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME,
+            size_of::<DISPLAYCONFIG_ADAPTER_NAME>(),
+            target.adapterId,
+            0,
+        ),
+        ..Default::default()
+    };
+    // SAFETY: the header describes this writable structure.
+    if unsafe { DisplayConfigGetDeviceInfo(&mut adapter.header) } != 0 {
+        return false;
+    }
+    if contains_case_insensitive(&from_units(&adapter.adapterDevicePath), HARDWARE_ID) {
+        return true;
+    }
+    // Older packages report the IDD through the monitor's friendly name.
+    let mut name = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+        header: display_header(
+            DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+            size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>(),
+            target.adapterId,
+            target.id,
+        ),
+        ..Default::default()
+    };
+    // SAFETY: the header describes this writable structure.
+    (unsafe { DisplayConfigGetDeviceInfo(&mut name.header) }) == 0
+        && (contains_case_insensitive(&from_units(&name.monitorFriendlyDeviceName), HARDWARE_ID)
+            || contains_case_insensitive(
+                &from_units(&name.monitorFriendlyDeviceName),
+                ADAPTER_DESCRIPTION,
+            )
+            || contains_case_insensitive(&from_units(&name.monitorDevicePath), HARDWARE_ID))
+}
+
+/// `FindUsbmmiddDisplayDeviceName`: GDI name of the attached virtual output.
+pub fn find_usbmmidd_display_device_name() -> Option<[u16; 32]> {
+    adapters()
+        .into_iter()
+        .find(|adapter| adapter.attached)
+        .map(|adapter| adapter.device_name)
+}
+
+/// `ChooseUsbmmiddDisplayMode`: the driver's modes for a GDI device name.
+pub fn choose_usbmmidd_display_mode(
+    device: &[u16],
+    requested: VirtualDisplayMode,
+) -> Option<VirtualDisplayMode> {
+    choose_mode(&supported_modes(device), requested)
+}
+
+/// A connected usbmmidd target: adapter LUID and target id.
+pub type UsbmmiddTarget = (i32, u32, u32);
+
+/// Connected IDD targets, including ones Windows left off the desktop.
+pub fn connected_usbmmidd_targets() -> Option<std::collections::BTreeSet<UsbmmiddTarget>> {
+    let (paths, _) = read_display_config(QDC_ALL_PATHS)?;
+    Some(
+        paths
+            .iter()
+            .filter(|path| {
+                path.targetInfo.targetAvailable.as_bool() && is_usbmmidd_target(&path.targetInfo)
+            })
+            .map(|path| {
+                (
+                    path.targetInfo.adapterId.HighPart,
+                    path.targetInfo.adapterId.LowPart,
+                    path.targetInfo.id,
+                )
+            })
+            .collect(),
+    )
+}
+
+/// `UsbmmiddPrivacyPlug`: what the guard borrowed and what it plugged itself.
+/// usbmmidd unplugs the newest connector first, so the sets prove the next
+/// `enableidd 0` removes our connector and not someone else's.
+#[derive(Clone, Debug, Default)]
+pub struct PrivacyPlug {
+    enabled: bool,
+    previous: std::collections::BTreeSet<UsbmmiddTarget>,
+    added: Option<UsbmmiddTarget>,
+}
+
+impl PrivacyPlug {
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+/// `ProvisionUsbmmiddDisplay` for the privacy guard. The installer is expected
+/// to have prepared the driver (as for the headless host); plugging needs the
+/// elevated token the guard inherits.
+pub fn provision_privacy(
+    _requested: VirtualDisplayMode,
+    plug: &mut PrivacyPlug,
+) -> Result<usize, String> {
+    let package = locate().ok_or_else(|| "usbmmidd_package_missing".to_string())?;
+    let previous =
+        connected_usbmmidd_targets().ok_or_else(|| "usbmmidd_display_query_failed".to_string())?;
+    let before = previous.len();
+    let mut plugged = 0;
+    // Reuse a connector already attached by the host or the user; only a
+    // headless desktop needs a new one. The guard sizes it after isolation.
+    if before == 0 {
+        run_installer(&package, &["enableidd", "1"])?;
+        plugged = 1;
+    }
+    let deadline = Instant::now() + PLUG_TIMEOUT;
+    loop {
+        if let Some(connected) = connected_usbmmidd_targets() {
+            if plugged == 0 || connected.len() == before + 1 {
+                if let Some(added) = connected.difference(&previous).next() {
+                    *plug = PrivacyPlug {
+                        enabled: true,
+                        previous: previous.clone(),
+                        added: Some(*added),
+                    };
+                    return Ok(plugged);
+                }
+                *plug = PrivacyPlug {
+                    enabled: true,
+                    previous: previous.clone(),
+                    added: None,
+                };
+                return Ok(plugged);
+            }
+        }
+        if Instant::now() >= deadline {
+            // The plug command may still have reached the driver; undo our
+            // newest connector before reporting failure.
+            if plugged > 0 {
+                let _ = run_installer(&package, &["enableidd", "0"]);
+            }
+            return Err("usbmmidd_monitor_not_attached".into());
+        }
+        sleep(POLL_INTERVAL);
+    }
+}
+
+/// `ReleaseUsbmmiddDisplays` for a privacy plug: unplug only our connector and
+/// only while the driver's order still matches what was recorded.
+pub fn release_privacy(plug: &mut PrivacyPlug) -> Result<(), String> {
+    if !plug.enabled {
+        return Ok(());
+    }
+    let mut connected = match connected_usbmmidd_targets() {
+        Some(connected) => connected,
+        None => return Err("usbmmidd_display_query_failed".into()),
+    };
+    let Some(added) = plug.added else {
+        // Only a borrowed connector was reused; there is nothing to unplug.
+        *plug = PrivacyPlug::default();
+        return Ok(());
+    };
+    if !connected.contains(&added) || connected == plug.previous {
+        *plug = PrivacyPlug::default();
+        return Ok(());
+    }
+    connected.remove(&added);
+    if connected != plug.previous {
+        return Err("usbmmidd_privacy_target_order_changed".into());
+    }
+    let package = locate().ok_or_else(|| "usbmmidd_package_missing".to_string())?;
+    run_installer(&package, &["enableidd", "0"])?;
+    if !wait_until(UNPLUG_TIMEOUT, || {
+        connected_usbmmidd_targets().is_some_and(|now| now.len() < plug.previous.len() + 1)
+    }) {
+        return Err("usbmmidd_monitor_still_attached".into());
+    }
+    *plug = PrivacyPlug::default();
+    Ok(())
+}
+
+/// The privacy guard's virtual display ownership.
+#[derive(Default)]
+pub struct PrivacyProvisioner {
+    plug: PrivacyPlug,
+}
+
+impl PrivacyProvisioner {
+    /// `Acquire` without the session helper: a same-token local plug, tracked so
+    /// a borrowed connector is never unplugged.
+    pub fn acquire(&mut self, requested: VirtualDisplayMode) -> Result<(), String> {
+        provision_privacy(requested, &mut self.plug).map(|_| ())
+    }
+
+    pub fn release(&mut self) {
+        let _ = release_privacy(&mut self.plug);
+    }
+
+    pub fn needs_release(&self) -> bool {
+        // A borrowed connector is not ours to unplug.
+        self.plug.added.is_some()
+    }
 }
 
 /// `QueryAttachedPhysicalDisplayMode`: the primary real monitor's current
