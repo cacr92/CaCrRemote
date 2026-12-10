@@ -115,6 +115,12 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
         &self.input
     }
 
+    /// Follows a display hot-plug: later ticks address the new count.
+    pub fn set_display_count(&mut self, displays: usize) {
+        self.options.displays = displays;
+        self.last_sent.resize(displays, None);
+    }
+
     pub fn input_mut(&mut self) -> &mut RemoteInputDispatcher<B> {
         &mut self.input
     }
@@ -392,6 +398,24 @@ mod tests {
             ),
             frames,
         )
+    }
+
+    #[test]
+    fn display_count_changes_restart_the_send_window() {
+        let start = Instant::now();
+        let (mut host, frames) = session(2, 60);
+        host.controller_connected("peer");
+
+        host.set_display_count(1);
+        assert_eq!(host.last_sent.len(), 1);
+        host.tick(start);
+        assert_eq!(frames.lock().expect("frames").len(), 1);
+
+        host.set_display_count(3);
+        assert_eq!(host.last_sent.len(), 3);
+        host.tick(start + Duration::from_millis(20));
+        // Display 1 grew a slot; display 2 has no frame yet.
+        assert_eq!(frames.lock().expect("frames").len(), 2);
     }
 
     #[test]

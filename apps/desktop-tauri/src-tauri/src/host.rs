@@ -757,6 +757,12 @@ impl Queues {
         }
     }
 
+    fn resize(&self, displays: usize) {
+        if let Ok(mut frames) = self.frames.lock() {
+            frames.resize_with(displays, || None);
+        }
+    }
+
     fn push(&self, display: usize, width: usize, height: usize, nv12: Vec<u8>) {
         if !self.enabled.load(Ordering::Relaxed) {
             return;
@@ -1199,6 +1205,10 @@ impl HostInput {
             display: 0,
         }
     }
+
+    fn set_displays(&mut self, displays: &[DisplaySpec]) {
+        self.injector.set_displays(display_bounds(displays));
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1244,6 +1254,10 @@ impl HostInput {
             display: 0,
         }
     }
+
+    fn set_displays(&mut self, displays: &[DisplaySpec]) {
+        self.injector.set_displays(display_bounds(displays));
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -1288,6 +1302,11 @@ impl InputBackend for HostInput {
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 struct HostInput;
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+impl HostInput {
+    fn set_displays(&mut self, _displays: &[DisplaySpec]) {}
+}
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl InputBackend for HostInput {
@@ -1439,7 +1458,7 @@ fn spawn(
     mine: u64,
     peer_config: PeerConfig,
     announcement_cache: String,
-    displays: Vec<DisplaySpec>,
+    mut displays: Vec<DisplaySpec>,
     fps: u32,
     peers: Arc<Mutex<PeerSet>>,
     lan: Option<LanRuntime>,
@@ -1612,10 +1631,9 @@ fn spawn(
         let mut last_privacy_tick: Option<Instant> = None;
         #[cfg(target_os = "macos")]
         let mut capture_target: Option<u32> = None;
-        #[cfg(target_os = "macos")]
         let mut capture_down = false;
-        #[cfg(target_os = "macos")]
         let mut capture_retry: Option<Instant> = None;
+        let mut last_topology = Instant::now();
         #[cfg(target_os = "macos")]
         let mut last_privacy_filter: Option<Instant> = None;
         let started = Instant::now();
@@ -1933,6 +1951,56 @@ fn spawn(
             clipboard.tick(now);
             transfers.pump(now);
             sends.tick(now);
+
+            // A monitor hot-plug changes the display list; restart capture and
+            // announce the new geometry rather than stream stale slots.
+            #[cfg(target_os = "macos")]
+            let display_off_active = capture_target.is_some();
+            #[cfg(not(target_os = "macos"))]
+            let display_off_active = false;
+            if !display_off_active && now.duration_since(last_topology) >= Duration::from_secs(2) {
+                last_topology = now;
+                if let Ok(current) = capture_displays() {
+                    if topology_changed(&displays, &current) {
+                        log_warn!("Display topology changed; restarting capture");
+                        drop(capturers);
+                        displays = current;
+                        queues.resize(displays.len());
+                        host.set_display_count(displays.len());
+                        host.input_mut().backend_mut().set_displays(&displays);
+                        capturers = start_capture(&queues, &displays, fps);
+                        if capturers.is_empty() {
+                            capture_down = true;
+                            capture_retry = Some(now + Duration::from_secs(2));
+                        } else {
+                            capture_down = false;
+                            capture_retry = None;
+                            privacy.controller.capture_changed(true);
+                        }
+                        resolution = HostResolution::new(
+                            displays
+                                .iter()
+                                .map(|display| NativeDisplay::new(display.id, display.handle))
+                                .collect(),
+                            crate::display_modes::PlatformResolution,
+                        );
+                        host.set_host_information(host_information(&displays, fps));
+                        host.set_display_resolutions(resolution.announced().to_vec());
+                        host.announce_host_information();
+                    }
+                }
+            }
+            #[cfg(target_os = "windows")]
+            if capture_down && capture_retry.is_none_or(|at| now >= at) {
+                capture_retry = None;
+                capturers = start_capture(&queues, &displays, fps);
+                capture_down = capturers.is_empty();
+                if capture_down {
+                    capture_retry = Some(now + Duration::from_secs(2));
+                } else {
+                    privacy.controller.capture_changed(true);
+                }
+            }
 
             // Display-off privacy captures the isolated desktop alone; a mode
             // switch restarts the streams instead of pausing them.
@@ -3002,40 +3070,64 @@ fn start_capture(
 }
 
 #[cfg(target_os = "macos")]
+fn display_bounds(
+    displays: &[DisplaySpec],
+) -> Vec<cacrremote_platform::macos_input::DisplayBounds> {
+    displays
+        .iter()
+        .map(|display| cacrremote_platform::macos_input::DisplayBounds {
+            x: display.bounds.x,
+            y: display.bounds.y,
+            width: display.bounds.width,
+            height: display.bounds.height,
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
 fn input_backend(displays: &[DisplaySpec]) -> HostInput {
-    HostInput::new(
-        displays
-            .iter()
-            .map(|display| cacrremote_platform::macos_input::DisplayBounds {
-                x: display.bounds.x,
-                y: display.bounds.y,
-                width: display.bounds.width,
-                height: display.bounds.height,
-            })
-            .collect(),
-    )
+    HostInput::new(display_bounds(displays))
+}
+
+#[cfg(target_os = "windows")]
+fn display_bounds(
+    displays: &[DisplaySpec],
+) -> Vec<cacrremote_platform::windows_send_input::DisplayBounds> {
+    displays
+        .iter()
+        .map(
+            |display| cacrremote_platform::windows_send_input::DisplayBounds {
+                x: display.bounds.x as i32,
+                y: display.bounds.y as i32,
+                width: display.bounds.width as i32,
+                height: display.bounds.height as i32,
+            },
+        )
+        .collect()
 }
 
 #[cfg(target_os = "windows")]
 fn input_backend(displays: &[DisplaySpec]) -> HostInput {
-    HostInput::new(
-        displays
-            .iter()
-            .map(
-                |display| cacrremote_platform::windows_send_input::DisplayBounds {
-                    x: display.bounds.x as i32,
-                    y: display.bounds.y as i32,
-                    width: display.bounds.width as i32,
-                    height: display.bounds.height as i32,
-                },
-            )
-            .collect(),
-    )
+    HostInput::new(display_bounds(displays))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn input_backend(_displays: &[DisplaySpec]) -> HostInput {
     HostInput
+}
+
+/// Whether capture must restart to follow the current monitors.
+fn topology_changed(current: &[DisplaySpec], next: &[DisplaySpec]) -> bool {
+    current.len() != next.len()
+        || current.iter().zip(next).any(|(a, b)| {
+            a.index != b.index
+                || a.id != b.id
+                || a.handle != b.handle
+                || a.bounds.x != b.bounds.x
+                || a.bounds.y != b.bounds.y
+                || a.bounds.width != b.bounds.width
+                || a.bounds.height != b.bounds.height
+        })
 }
 
 #[cfg(test)]
@@ -3058,6 +3150,36 @@ mod tests {
         queues.set_capture_enabled(true);
         queues.0.push(0, 2, 2, vec![6; 6]);
         assert_eq!(queues.take_frame(0).expect("frame").nv12, vec![6; 6]);
+        // A topology change keeps existing slots and adds empty ones.
+        queues.0.resize(2);
+        queues.0.push(1, 2, 2, vec![7; 6]);
+        assert_eq!(queues.take_frame(1).expect("frame").nv12, vec![7; 6]);
+        queues.0.resize(1);
+        assert!(queues.take_frame(1).is_none());
+    }
+
+    #[test]
+    fn topology_changes_follow_monitor_add_remove_and_move() {
+        fn display(index: usize, id: u32, handle: usize, x: f64) -> DisplaySpec {
+            DisplaySpec {
+                index,
+                id,
+                handle,
+                bounds: Bounds {
+                    x,
+                    y: 0.0,
+                    width: 100.0,
+                    height: 80.0,
+                },
+            }
+        }
+        let one = [display(0, 1, 10, 0.0)];
+        assert!(!topology_changed(&one, &one.clone()));
+        assert!(topology_changed(&one, &[display(0, 1, 10, 5.0)]));
+        assert!(topology_changed(
+            &one,
+            &[display(0, 1, 10, 0.0), display(1, 2, 11, 100.0)]
+        ));
     }
 
     #[test]

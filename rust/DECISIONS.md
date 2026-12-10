@@ -625,3 +625,30 @@ Rust 侧需维护两个 COM 对象与一段 STA 消息循环，unsafe 集中在�
 `x86_64-pc-windows-msvc` 交叉 check/clippy 校验，`descriptor_bytes` 与
 `descriptor_name` 有 2 项 Windows 单测；Explorer 复制、取消与占用切换仍需
 Windows 实机验证。
+
+## ADR-024 显示器拓扑变化：重启采集并重新公告，而不是冻结旧槽位
+
+**状态**：已接受（2026-12-10）
+
+**背景**：被控端在 `start_host` 时枚举一次显示器并创建等长的采集队列与输入
+几何。Windows GDI 采集在 BitBlt 持续失败时只会空转，原 C++ 端则监听显示
+拓扑变化并重建采集与 `DisplayN` 槽位。显示器热插拔、分辨率切换或主屏变更
+后，Rust 被控端此前会永久冻结在旧画面，输入也会落在旧坐标。
+
+**决策**：
+- 主循环每 2s 调用 `capture_displays()`，与当前 `DisplaySpec` 列表比较
+  `index/id/handle/bounds`；仅在变化时动作，避免无谓重启。
+- 变化时依次：停止旧采集线程、替换显示器列表、`Queues::resize` 调整槽位、
+  `HostSession::set_display_count` 调整发送窗口、注入后端 `set_displays`
+  更新显示器矩形、按新列表重启采集，然后重建 `HostResolution` 并重新公告
+  `HostInformation` 与分辨率列表。
+- 采集重启为空（例如显示器尚未就绪）时按 2s 退避重试；macOS 复用已有的
+  `capture_down`/`capture_retry` 状态，Windows 新增同形重试块。
+- macOS 关闭显示器隐私模式接管采集目标时跳过拓扑复核，避免与原有的
+  display-off 切换逻辑互相覆盖。
+
+**后果**：热插拔后画面与输入跟随新拓扑恢复，控制器会收到新的显示器列表；
+未连接控制器时公告为空操作。槽位按新列表重排，正在预览旧显示器的控制端
+需要按新列表重新选择（原实现同样重建 `DisplayN`）。拓扑比较与队列伸缩各有
+1 项单测；输入几何复用各平台已有 `set_displays`，仍需 Windows 实机验证
+热插拔与分辨率切换。
