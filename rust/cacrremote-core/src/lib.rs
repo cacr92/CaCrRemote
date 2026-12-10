@@ -12,6 +12,7 @@ pub mod clipboard_text_channels;
 pub mod config_center;
 pub mod connection_auth;
 pub mod controller_trust;
+pub mod credential_store;
 pub mod cursor_image;
 pub mod cursor_image_decode;
 pub mod desktop_automation;

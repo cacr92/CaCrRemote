@@ -76,6 +76,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   }, []);
   const [idPassword, setIdPassword] = useState("");
   const idPasswordRef = useSyncedRefInternal(idPassword);
+  const [idRemember, setIdRemember] = useState(false);
+  const idRememberRef = useSyncedRefInternal(idRemember);
 
   const [session, setSession] = useState<SessionSnapshot | null>(null);
   const [connectBusy, setConnectBusy] = useState(false);
@@ -98,6 +100,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const [lanAddress, setLanAddress] = useState("");
   const [lanPort, setLanPort] = useState("");
   const [lanPassword, setLanPassword] = useState("");
+  const [lanRemember, setLanRemember] = useState(false);
   const [lan, setLan] = useState<LanStatus | null>(null);
   const [lanError, setLanError] = useState<string | null>(null);
 
@@ -323,6 +326,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
       applySessionSnapshot(
         await api.invoke<SessionSnapshot>("start_session", {
           remoteId: credential ? `${id}@${credential}` : id,
+          remember: idRememberRef.current,
         }),
       );
       await api.invoke("session_set_control", { enabled: controlRef.current });
@@ -522,7 +526,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
       return;
     }
     const password = normalizeLanPassword(lanPassword);
-    if (!isValidLanPassword(password)) {
+    // An empty field reuses the password the backend saved for this endpoint.
+    if (password && !isValidLanPassword(password)) {
       showToast(i18n.t("密码必须为 6 位英文字母或数字。"), true);
       return;
     }
@@ -535,7 +540,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
           address,
           port,
           password,
-          remember: false,
+          remember: lanRemember,
         }),
       );
       await api.invoke("session_set_control", { enabled: controlRef.current });
@@ -554,6 +559,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     lanAddress,
     lanPassword,
     lanPort,
+    lanRemember,
     showToast,
     subscribeAudio,
     subscribeFrames,
@@ -1387,6 +1393,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     setRemoteId,
     idPassword,
     setIdPassword,
+    idRemember,
+    setIdRemember,
     session,
     connectBusy,
     controlEnabled,
@@ -1415,6 +1423,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     setLanPort,
     lanPassword,
     setLanPassword,
+    lanRemember,
+    setLanRemember,
     selectLanRecent,
     connectLan,
     lan,

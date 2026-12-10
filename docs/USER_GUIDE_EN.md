@@ -31,13 +31,9 @@ The same dialog shows whether the built-in virtual microphone is installed on th
 
 The eye button shows or hides the local password, the refresh button generates a new random password, and the pencil button lets you edit it. Passwords use **6 ASCII letters or digits**. Stay connected to the server when editing or refreshing a password. Wait for the change to succeed and the client to reconnect, then copy the current password. Controllers using the old password must enter it again.
 
-The current Rust desktop build does not write connection passwords to disk; a password is used only for the session. After disconnecting or restarting, enter it again.
+Tick **Remember password** when connecting to store the password in the system credential store: the macOS Keychain or Windows Credential Manager. On the same computer, the password field may be left empty the next time you connect to that device, and CaCrRemote fills it from the store. Clearing the checkbox and connecting successfully once deletes the saved password. Entries are kept per device and per profile directory; they are never written to the connection record or other plain files.
 
-On macOS, CaCrRemote prepares a shared Keychain item named `CaCrRemote Saved Passwords` the first time you open the main window. If macOS requests access, choose **Always Allow** to reuse that approval when saving connection passwords and adding devices. When CaCrRemote starts in the menu bar, it waits until you open the main window. A change in the app’s signing identity can prompt macOS to request access again.
-
-Connection passwords cached by older releases migrate directly into the shared item. If you used a development build with per-device Keychain items, CaCrRemote also migrates readable connection passwords for the current server on first opening the window. It keeps individually protected items until you manually connect to that device, when macOS can request access.
-
-To update a password remembered on the controller, open **…** on the device’s outgoing recent connection card and choose **Edit connection password**. Enter the new password and save it for the next connection to that device.
+Connection records themselves hold no password, and passwords left by older releases are not imported automatically: connect once with **Remember password** ticked to store one again. To replace a saved password, connect with the new one and complete authentication while the box is ticked. The store is available on macOS and Windows only; other platforms ask for the password every time. If the app’s signing identity changes, macOS may ask for Keychain access again; allow it.
 
 <a id="lan-direct"></a>
 

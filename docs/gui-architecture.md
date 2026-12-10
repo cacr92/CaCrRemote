@@ -75,7 +75,11 @@ apps/desktop-tauri/
 | 桌面墙 | `gallery_*`（快照、增删、分组、排序、分页、带宽与端点） |
 | 维护 | `build_info`、`export_diagnostics`、`update_*`、`open_url` |
 
-命令只做参数校验和状态转发，业务规则仍在 `rust/` crate 内，便于单元测试。
+命令只做参数校验和状态转发，业务规则仍在 `rust/` crate 内，便于单元测试。连接密码只经 `cacrremote-core::credential_store` 进入 macOS 钥匙串或 Windows 凭据管理器，不写入设置、日志或历史记录。
+
+### 凭据存储
+
+`credential_store.rs` 以配置目录与记录 ID 的 SHA-256 作为钥匙串账号名，读取时限制 1 KiB；局域网记录把端点 ID 和 DNS 证书 pin 作为账号值前缀，pin 变化后旧密码不会自动取回。其他平台报告“不可用”，连接表单每次要求输入。
 
 ### 事件与通道
 
@@ -108,7 +112,8 @@ apps/desktop-tauri/
 
 ```text
 SessionView 用户输入 / ConnectView 连接
-  → invoke("start_session")
+  → invoke("start_session")（含 remember 标志）
+  → 密码为空时从系统凭据库取回；首次连接成功后按 remember 写入或删除
   → session.rs 创建 ControllerSession（cacrremote-client 的 MiniRTC 传输）
   → cacrremote-controller 完成登录、加入、能力协商
   → 帧回调写入 LatestFrame，经 subscribe_frames 通道送到 canvas
@@ -130,6 +135,7 @@ invoke("start_host")
 
 ```text
 控制端：ConnectLan 表单 / 最近连接 → invoke("connect_lan")
+  → 密码为空时用记录中的端点与 DNS pin 校验并取回系统凭据库里的密码
   → session.rs 用 cacrremote_core::lan_manager::SessionManager 连接 IP:端口
   → 管理器校验地址与 6 位密码，建立 TLS 1.3 直连并派生 MiniRTC 直连会话
   → 成功后复用普通会话页（帧、音频、输入、剪贴板、文件）

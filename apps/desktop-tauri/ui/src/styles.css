@@ -180,6 +180,18 @@ main {
   flex: 1;
 }
 
+.remember-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.remember-row input {
+  margin: 0;
+}
+
 #device-id {
   font-size: 26px;
   letter-spacing: 2px;

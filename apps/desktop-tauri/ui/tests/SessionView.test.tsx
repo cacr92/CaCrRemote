@@ -106,4 +106,24 @@ describe("SessionView", () => {
       ).toBe(true);
     });
   });
+
+  it("asks the backend to remember the device password", async () => {
+    const mock = createMockApi({ start_session: connectedSession() });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    const id = await waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>("#remote-id");
+      if (!found) throw new Error("id input missing");
+      return found;
+    });
+    await user.type(id, "987654321");
+    await user.click(document.querySelector<HTMLInputElement>("#id-remember")!);
+    await user.click(document.querySelector<HTMLButtonElement>("#session-connect")!);
+
+    await waitFor(() => {
+      const call = mock.calls.find((entry) => entry.command === "start_session");
+      expect(call?.args).toEqual({ remoteId: "987654321", remember: true });
+    });
+  });
 });

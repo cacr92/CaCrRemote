@@ -26,8 +26,13 @@ cacrremote-minirtc-sys = { path = "../cacrremote-minirtc-sys" }
 openssl = "0.10"
 tungstenite = "0.24"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "2.11"
+security-framework-sys = "2.14"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
+    "Win32_Security_Credentials",
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",

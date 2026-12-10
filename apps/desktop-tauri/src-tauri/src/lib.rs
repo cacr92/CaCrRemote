@@ -419,6 +419,7 @@ fn start_session(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     remote_id: String,
+    remember: bool,
 ) -> Result<session::SessionSnapshot, String> {
     let remote_id = remote_id.trim();
     if remote_id.is_empty() {
@@ -461,6 +462,7 @@ fn start_session(
         &state.paths.log_dir.to_string_lossy(),
         &history_directory,
         remote_id,
+        remember,
         trust,
     )
 }

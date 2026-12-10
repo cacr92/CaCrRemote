@@ -21,7 +21,9 @@ use cacrremote_controller::frame_image::nv12_to_rgba;
 use cacrremote_controller::macos_modifier_swap;
 use cacrremote_core::clipboard_controller::ClipboardController;
 use cacrremote_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
+use cacrremote_core::credential_store::{self, Secret};
 use cacrremote_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
+use cacrremote_core::lan_identity::{is_dns_name, valid_password};
 use cacrremote_core::lan_manager::{
     DirectCallbacks, DirectError as LanDirectError, DirectPeerOptions, Hooks, LanPeer,
     PeerConnectionStatus, SessionId, SessionManager,
@@ -205,6 +207,8 @@ struct HistoryTarget {
     lan: Option<LanTarget>,
     /// Host certificate fingerprint learned from the LAN manager, if any.
     fingerprint: Arc<Mutex<String>>,
+    /// The password to store with this record; `None` forgets a saved one.
+    credential: Option<String>,
 }
 
 impl Default for Session {
@@ -245,6 +249,10 @@ impl Session {
     }
 
     /// Logs in as a controller and joins `remote` (`device` or `device@credential`).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the command surface mirrors the window's connect form"
+    )]
     pub fn start(
         &self,
         app: &tauri::AppHandle,
@@ -252,11 +260,22 @@ impl Session {
         log_directory: &str,
         history_directory: &Path,
         remote: &str,
+        remember: bool,
         trust: Option<DeviceTrust>,
     ) -> Result<SessionSnapshot, String> {
-        let (device, credential) = match remote.split_once('@') {
+        let (device, typed) = match remote.split_once('@') {
             Some((device, credential)) => (device.trim(), credential),
             None => (remote.trim(), ""),
+        };
+        let mut remember = remember;
+        // A connection without a typed password reuses the one saved for
+        // this device, and keeps saving it.
+        let credential = if typed.is_empty() {
+            let saved = saved_credential(history_directory, device);
+            remember |= saved.is_some();
+            saved.unwrap_or_default()
+        } else {
+            typed.to_string()
         };
         if device.is_empty() {
             return Err("Enter a remote device ID".into());
@@ -302,7 +321,7 @@ impl Session {
         session.set_saved_video_settings(saved_video);
         session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
         let peer_config = cacrremote_client::controller_peer_config(&options);
-        cacrremote_client::connect(&mut session, options, device, credential, &peer_config)?;
+        cacrremote_client::connect(&mut session, options, device, &credential, &peer_config)?;
         let snapshot = snapshot_with_remote_id(&session, &self.remote_id);
         drop(session);
 
@@ -315,6 +334,7 @@ impl Session {
                 save_previews: config.is_save_remote_previews(),
                 lan: None,
                 fingerprint: Arc::new(Mutex::new(String::new())),
+                credential: remember.then(|| credential.clone()),
             },
             None,
         );
@@ -372,6 +392,22 @@ impl Session {
         // DNS endpoints are pinned to the host key learned on the first
         // connection; IP endpoints have no stored pin.
         let saved_fingerprint = saved_lan_fingerprint(history_directory, &record_id);
+        let mut remember = remember;
+        let mut password = password.trim().to_string();
+        // An empty field reuses the password saved for this endpoint, and
+        // keeps saving it.
+        if password.is_empty() {
+            if let Some(saved) =
+                saved_lan_credential(history_directory, &record_id, address, &saved_fingerprint)
+            {
+                password = saved;
+                remember = true;
+            }
+        }
+        if !valid_password(&password) {
+            return Err("密码必须为 6 位英文字母或数字。".into());
+        }
+        let stored_password = remember.then(|| password.clone());
         let fingerprint = Arc::new(Mutex::new(String::new()));
         let last_error = Arc::new(Mutex::new(String::new()));
         let hooks = direct_hooks(Arc::clone(&fingerprint), Arc::clone(&last_error));
@@ -440,6 +476,7 @@ impl Session {
                     fingerprint: String::new(),
                 }),
                 fingerprint: Arc::clone(&fingerprint),
+                credential: stored_password,
             },
             Some(DirectRuntime {
                 manager,
@@ -554,9 +591,7 @@ impl Session {
         let Some(record) = history_record(&target, &remote_id, &host_name, platform) else {
             return;
         };
-        if recent_connections_store::save(&target.directory, &record).is_err() {
-            return;
-        }
+        save_connection_record(&target, record.clone());
         let path = recent_connections_store::preview_path(&target.directory, &record.remote_id);
         if target.save_previews {
             let preview = self.preview.lock().ok().and_then(|mut slot| slot.take());
@@ -1012,6 +1047,87 @@ fn saved_lan_fingerprint(directory: &Path, record_id: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The credential-store account for one history record.
+fn credential_name(directory: &Path, record_id: &str) -> String {
+    let scope = directory.parent().unwrap_or_else(|| Path::new("."));
+    credential_store::target(scope, record_id)
+}
+
+/// Cloud device passwords are the six-character signaling credential; the
+/// whole stored value is the password.
+fn saved_credential(directory: &Path, device: &str) -> Option<String> {
+    if !is_remote_id(device) {
+        return None;
+    }
+    let stored = credential_store::load(&credential_name(directory, device))?;
+    let password = stored.expose().to_string();
+    (!password.is_empty() && password.len() <= 6).then_some(password)
+}
+
+/// A LAN credential records the endpoint (and DNS pin) it was saved for, so a
+/// moved hostname or a new certificate never authorizes sending it.
+fn credential_binding(record_id: &str, address: &str, fingerprint: &str) -> String {
+    if address.is_empty() {
+        return String::new();
+    }
+    let pin = if is_dns_name(address) {
+        fingerprint
+    } else {
+        ""
+    };
+    format!("{record_id}/{pin}\n")
+}
+
+fn saved_lan_credential(
+    directory: &Path,
+    record_id: &str,
+    address: &str,
+    fingerprint: &str,
+) -> Option<String> {
+    if is_dns_name(address) && fingerprint.is_empty() {
+        return None;
+    }
+    let stored = credential_store::load(&credential_name(directory, record_id))?;
+    let binding = credential_binding(record_id, address, fingerprint);
+    let password = stored.expose().strip_prefix(&binding)?;
+    valid_password(password).then(|| password.to_string())
+}
+
+/// Saves the credential the connect form asked to keep (or forgets it), marks
+/// the record, then writes the history file.
+fn save_connection_record(target: &HistoryTarget, mut record: HistoryRecord) {
+    let name = credential_name(&target.directory, &record.remote_id);
+    match target.credential.as_deref() {
+        Some(password) if !password.is_empty() => {
+            let value = format!(
+                "{}{}",
+                credential_binding(
+                    &record.remote_id,
+                    &record.lan.address,
+                    &record.lan.fingerprint
+                ),
+                password
+            );
+            if credential_store::save(&name, &Secret::new(value)) {
+                record.credential_store = "system".into();
+            } else {
+                // The visit is still recorded; the user retypes the password.
+                record.credential_store = "forget".into();
+                record.lan.fingerprint.clear();
+            }
+        }
+        _ => {
+            record.credential_store = if credential_store::remove(&name) {
+                String::new()
+            } else {
+                // A locked store keeps the removal pending for the next visit.
+                "forget".into()
+            };
+        }
+    }
+    let _ = recent_connections_store::save(&target.directory, &record);
+}
+
 /// Records the manager's error and the host fingerprint for the history.
 fn direct_hooks(fingerprint: Arc<Mutex<String>>, last_error: Arc<Mutex<String>>) -> Hooks {
     let closed_error = Arc::clone(&last_error);
@@ -1242,7 +1358,7 @@ fn spawn_ticker(
                 if let Some(target) = target {
                     if let Some(record) = history_record(&target, &remote_id, &host_name, platform)
                     {
-                        let _ = recent_connections_store::save(&target.directory, &record);
+                        save_connection_record(&target, record);
                     }
                 }
             }
@@ -1627,6 +1743,7 @@ mod tests {
             save_previews: false,
             lan: Some(lan.clone()),
             fingerprint: Arc::new(Mutex::new(fingerprint.clone())),
+            credential: None,
         };
         let resolved =
             history_record(&target, "lan-host", "Desk", HostPlatform::MacOS).expect("LAN record");
@@ -1639,6 +1756,7 @@ mod tests {
             save_previews: false,
             lan: None,
             fingerprint: Arc::new(Mutex::new(String::new())),
+            credential: None,
         };
         assert_eq!(
             history_record(&cloud, "123456789", "Desk", HostPlatform::MacOS)
@@ -1647,6 +1765,101 @@ mod tests {
             RecordKind::CloudId
         );
         assert!(history_record(&cloud, "lan-host", "Desk", HostPlatform::MacOS).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn saved_passwords_round_trip_the_credential_store() {
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-session-vault-{}-{}",
+            std::process::id(),
+            now_seconds()
+        ));
+        let cloud = make_record("123456789", "Desk", HostPlatform::MacOS).expect("record");
+        let target = HistoryTarget {
+            directory: directory.clone(),
+            save_previews: false,
+            lan: None,
+            fingerprint: Arc::new(Mutex::new(String::new())),
+            credential: Some("Abc123".into()),
+        };
+        save_connection_record(&target, cloud.clone());
+        if credential_store::load(&credential_name(&directory, "123456789")).is_none() {
+            eprintln!("keychain unavailable; skipping round trip");
+            let _ = std::fs::remove_dir_all(directory);
+            return;
+        }
+        assert_eq!(
+            saved_credential(&directory, "123456789"),
+            Some("Abc123".into())
+        );
+        assert_eq!(
+            recent_connections_store::list(&directory)[0]
+                .record
+                .credential_store,
+            "system"
+        );
+
+        let lan = LanTarget {
+            address: "192.168.1.5".into(),
+            port: 52888,
+            fingerprint: String::new(),
+        };
+        let id = lan_record_id(&lan.address, lan.port);
+        let lan_target = HistoryTarget {
+            lan: Some(lan.clone()),
+            credential: Some("ab12CD".into()),
+            ..target.clone()
+        };
+        save_connection_record(
+            &lan_target,
+            make_lan_record(&lan, "Desk", HostPlatform::MacOS),
+        );
+        assert_eq!(
+            saved_lan_credential(&directory, &id, &lan.address, ""),
+            Some("ab12CD".into())
+        );
+        // A credential saved for one host name never unlocks another.
+        assert_eq!(
+            saved_lan_credential(&directory, &id, "host.example", &"a".repeat(64)),
+            None
+        );
+
+        // Opting out removes both entries on the next save.
+        save_connection_record(
+            &HistoryTarget {
+                credential: None,
+                ..target.clone()
+            },
+            cloud,
+        );
+        save_connection_record(
+            &HistoryTarget {
+                credential: None,
+                ..target
+            },
+            make_lan_record(&lan, "Desk", HostPlatform::MacOS),
+        );
+        assert_eq!(saved_credential(&directory, "123456789"), None);
+        assert_eq!(
+            saved_lan_credential(&directory, &id, &lan.address, ""),
+            None
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn credential_bindings_name_the_endpoint_and_dns_pin() {
+        assert_eq!(credential_binding("123456789", "", ""), "");
+        assert_eq!(
+            credential_binding("lan-192.168.1.5-52888", "192.168.1.5", ""),
+            "lan-192.168.1.5-52888/\n"
+        );
+        let pin = "a".repeat(64);
+        assert_eq!(
+            credential_binding("lan-host-52888", "host.example", &pin),
+            format!("lan-host-52888/{pin}\n")
+        );
     }
 
     #[test]

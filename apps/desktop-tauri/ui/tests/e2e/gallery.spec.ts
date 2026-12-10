@@ -27,7 +27,7 @@ test("gallery wall renders, selects a member and connects", async ({ page }) => 
   await card.getByRole("button", { name: "连接" }).click();
   await expect.poll(async () => (await tauri.callsOf("start_session")).length).toBe(1);
   const [started] = await tauri.callsOf("start_session");
-  expect(started.args).toEqual({ remoteId: first.id });
+  expect(started.args).toEqual({ remoteId: first.id, remember: false });
   await expect(page.locator("#view-connect")).toHaveClass(/is-active/);
   await expect(page.locator("#session-status")).toHaveText("已连接");
 });

@@ -17,7 +17,7 @@ test("connect starts a session and the audio toggle sends its command", async ({
 
   await expect.poll(async () => (await tauri.callsOf("start_session")).length).toBe(1);
   const [started] = await tauri.callsOf("start_session");
-  expect(started.args).toEqual({ remoteId });
+  expect(started.args).toEqual({ remoteId, remember: false });
 
   await expect(page.locator("#session-status")).toHaveText("已连接");
   await expect(page.locator("#session-local")).toHaveText(

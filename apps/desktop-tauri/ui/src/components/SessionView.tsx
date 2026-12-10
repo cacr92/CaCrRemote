@@ -20,6 +20,8 @@ export function SessionView() {
     setRemoteId,
     idPassword,
     setIdPassword,
+    idRemember,
+    setIdRemember,
     session,
     connectBusy,
     controlEnabled,
@@ -32,6 +34,8 @@ export function SessionView() {
     setLanPort,
     lanPassword,
     setLanPassword,
+    lanRemember,
+    setLanRemember,
     connectLan,
     wheelSensitivity,
     fileProgress,
@@ -266,6 +270,16 @@ export function SessionView() {
               />
             </label>
           </div>
+          <label className="remember-row">
+            <input
+              id="lan-remember"
+              type="checkbox"
+              checked={lanRemember}
+              disabled={connectBusy}
+              onChange={(event) => setLanRemember(event.target.checked)}
+            />
+            <span data-i18n="记住密码">{t("记住密码")}</span>
+          </label>
           <div className="device-id-row">
             <button
               id="lan-connect"
@@ -293,6 +307,7 @@ export function SessionView() {
           </div>
         </form>
       ) : (
+        <>
         <div className="device-id-row">
           <input
             id="remote-id"
@@ -336,6 +351,16 @@ export function SessionView() {
             {t("断开")}
           </button>
         </div>
+        <label className="remember-row">
+          <input
+            id="id-remember"
+            type="checkbox"
+            checked={idRemember}
+            onChange={(event) => setIdRemember(event.target.checked)}
+          />
+          <span data-i18n="记住密码">{t("记住密码")}</span>
+        </label>
+        </>
       )}
       <dl className="facts">
         <div>

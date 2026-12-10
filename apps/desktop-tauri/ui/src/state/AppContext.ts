@@ -61,6 +61,8 @@ export interface AppContextValue {
   setRemoteId(value: string): void;
   idPassword: string;
   setIdPassword(value: string): void;
+  idRemember: boolean;
+  setIdRemember(value: boolean): void;
   session: SessionSnapshot | null;
   connectBusy: boolean;
   controlEnabled: boolean;
@@ -91,6 +93,8 @@ export interface AppContextValue {
   setLanPort(value: string): void;
   lanPassword: string;
   setLanPassword(value: string): void;
+  lanRemember: boolean;
+  setLanRemember(value: boolean): void;
   selectLanRecent(address: string, port: number): void;
   connectLan(): Promise<void>;
   lan: LanStatus | null;

@@ -50,6 +50,33 @@ describe("LAN connect", () => {
     });
   });
 
+  it("lets a saved password fill an empty field and passes the remember flag", async () => {
+    const mock = createMockApi({
+      settings: { ...sampleSettings, enableIpDirect: true },
+      connect_lan: connectedSession(),
+    });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "IP 连接" }));
+
+    const address = document.querySelector<HTMLInputElement>("#lan-address");
+    if (!address) throw new Error("LAN form inputs missing");
+    await user.type(address, "192.168.1.20");
+    await user.click(document.querySelector<HTMLInputElement>("#lan-remember")!);
+    await user.click(document.querySelector<HTMLButtonElement>("#lan-connect")!);
+
+    await waitFor(() => {
+      expect(mock.calls.some((call) => call.command === "connect_lan")).toBe(true);
+    });
+    const call = mock.calls.find((entry) => entry.command === "connect_lan");
+    expect(call?.args).toEqual({
+      address: "192.168.1.20",
+      port: 52888,
+      password: "",
+      remember: true,
+    });
+  });
+
   it("rejects an empty address and a password that is not six characters", async () => {
     const mock = createMockApi({
       settings: { ...sampleSettings, enableIpDirect: true },
