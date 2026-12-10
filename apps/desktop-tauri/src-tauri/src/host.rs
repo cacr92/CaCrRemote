@@ -41,6 +41,7 @@ use crossdesk_platform::privacy_controller::{
 };
 #[cfg(target_os = "macos")]
 use crossdesk_platform::{
+    macos_capture::CaptureInterruption,
     macos_privacy::{create_mac_privacy_backend, MainThreadDispatcher},
     macos_privacy_capture::MacPrivacyCapture,
 };
@@ -957,6 +958,10 @@ fn spawn(
         #[cfg(target_os = "macos")]
         let mut capture_target: Option<u32> = None;
         #[cfg(target_os = "macos")]
+        let mut capture_down = false;
+        #[cfg(target_os = "macos")]
+        let mut capture_retry: Option<Instant> = None;
+        #[cfg(target_os = "macos")]
         let mut last_privacy_filter: Option<Instant> = None;
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
             let now = Instant::now();
@@ -1169,13 +1174,48 @@ fn spawn(
 
             // Display-off privacy captures the isolated desktop alone; a mode
             // switch restarts the streams instead of pausing them.
+            // shortcut: the announced display list stays the physical one;
+            // C++ defers geometry publication until the virtual display is
+            // ready, upgrade when display-off geometry must match exactly.
             #[cfg(target_os = "macos")]
             {
+                let mut lost = false;
+                for capturer in &capturers {
+                    match capturer.take_interruption() {
+                        None | Some(CaptureInterruption::UserStop) => {}
+                        Some(CaptureInterruption::DisplayLoss) => {
+                            // The replacement stream must prove its own cover
+                            // list before it may stream again.
+                            if privacy.controller.engaged() {
+                                if let Ok(mut capture) = privacy.capture().lock() {
+                                    capture.invalidate(now);
+                                }
+                            }
+                            privacy.controller.capture_display_lost();
+                            log_warn!("ScreenCaptureKit lost a display; restarting capture");
+                            lost = true;
+                        }
+                        Some(CaptureInterruption::Failure) => {
+                            privacy.controller.fail("Screen capture stopped");
+                            privacy.controller.capture_changed(false);
+                            log_warn!("ScreenCaptureKit capture failed; restarting capture");
+                            lost = true;
+                        }
+                    }
+                }
+                if lost {
+                    drop(capturers);
+                    capturers = Vec::new();
+                    capture_down = true;
+                    capture_retry = Some(now + Duration::from_secs(2));
+                }
                 let target = privacy.display_off_target();
                 let wanted = (target != 0).then_some(target);
-                if wanted != capture_target {
+                if (capture_down || wanted != capture_target)
+                    && capture_retry.is_none_or(|at| now >= at)
+                {
+                    capture_retry = None;
                     capture_target = wanted;
-                    drop(capturers);
                     capturers = match wanted {
                         Some(target) => start_display_capture(
                             &queues,
@@ -1185,6 +1225,13 @@ fn spawn(
                         ),
                         None => start_capture(&queues, &displays, fps),
                     };
+                    // A denied permission or a displayless host retries.
+                    capture_down = capturers.is_empty();
+                    if capture_down {
+                        capture_retry = Some(now + Duration::from_secs(2));
+                    } else {
+                        privacy.controller.capture_changed(true);
+                    }
                 }
                 // Native cover exclusions must reach every stream; incomplete
                 // lists retry without acknowledging the revision.

@@ -103,7 +103,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 8a | `screen_capturer/captured_nv12_frame.*` | `crossdesk-platform::captured_nv12_frame` | gated | 单测 4 项（奇数/溢出尺寸拒绝、短缓冲拒绝、描述符字段、retain 跨帧释放与短目标拒绝） |
 | 8b-1 | `display_resolution_mac.h`（模式筛选/排序/截断） | `crossdesk-platform::macos_resolution` | gated | 单测 5 项（密度/刷新率/IO 模式排序、不可用/隔行/拉伸过滤、Retina 像素尺寸、非法当前模式、截断保留活动模式）；需 CoreGraphics 枚举随 8b |
 | 8b-2 | `screen_capturer_sck_impl.mm` 像素缓冲/错误分类 | `crossdesk-platform::macos_capture` | gated | 单测 4 项（SCStream 错误分类、带 stride 的 NV12 紧凑拷贝、全范围归一化、短缓冲/坏 stride 拒绝） |
-| 8b-3 | `screen_capturer_sck.cpp` / `screen_capturer_sck_impl.mm` SCStream 采集 | `crossdesk-platform::macos_sck` | gated | 屏幕枚举、按显示启动/停止、帧回调（NV12）、帧率更新、中断上报；单测 1 项（零帧率拒绝）；本机终端无屏幕录制权限，未实机采集 |
+| 8b-3 | `screen_capturer_sck.cpp` / `screen_capturer_sck_impl.mm` SCStream 采集 | `crossdesk-platform::macos_sck` | gated | 屏幕枚举、按显示启动/停止、帧回调（NV12）、帧率更新、中断上报；单测 1 项（零帧率拒绝）；被控端主循环消费中断并在 2s 后重建采集（显示丢失先使隐私滤镜重新确认）；本机终端无屏幕录制权限，未实机采集 |
 | 8b-4 | `macos/input/{mouse,keyboard}/*`（CGEvent 注入） | `crossdesk-platform::macos_input` | gated | 单测 4 项（绝对坐标裁剪、连击链/距离/超时、104 键映射与修饰键 flags、Win VK→CGKeyCode 唯一性）；需辅助功能权限实机验证 |
 | 8b-5 | `macos/autostart.mm`（LaunchAgent plist、标记迁移、原子写入） | `crossdesk-platform::macos_autostart` | gated | 单测 4 项（新 plist 字段、迁移不创建/不重复、保留 launchd 覆盖键、异 Label/坏 plist 不接管）；`_NSGetExecutablePath` 由 `current_exe` 替代 |
 | 8b-6 | `macos/path_backend.cpp`（配置/缓存/日志/可执行目录） | `crossdesk-platform::macos_paths` | gated | 单测 3 项（绝对 XDG 优先、相对值回退、日志与缓存布局） |
@@ -114,7 +114,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 8b-14 | `privacy/privacy_controller.*`（宿主隐私屏状态机：能力刷新、显式/自动激活、显示关闭帧确认、本机解锁、拒绝命令、恢复） | `crossdesk-platform::privacy_controller` | gated | 单测 9 项（能力发布与无采集失败、启用/禁用恢复、本机解锁组合键、采集丢失失败、自动激活与取消、显示关闭帧、拒绝命令保留覆盖、文本热更新、关闭时恢复后端） |
 | 8b-15 | `macos/privacy/*`（AppKit 覆盖/光标面板、CGEventTap 输入拦截、私有 CGS 光标隐藏、显示关闭守卫子进程） | `crossdesk-platform::{macos_privacy,macos_privacy_display}` | gated | 单测 4+2 项（注入事件放行、本机解锁组合键、未拦截放行、tap 掩码覆盖键盘/鼠标/媒体键；显示关闭守卫参数）；需屏幕录制与辅助功能权限实机验证 |
 | 8b-11 | `macos/screen_lock.cpp`（`CGSessionCopyCurrentDictionary` 控制台/锁屏查询、login.framework `SACLockScreenImmediate` 运行时解析） | `crossdesk-platform::macos_screen_lock` | gated | 单测 1 项（查询返回三态之一）；锁屏调用有副作用，未在测试中执行 |
-| 8b | macOS 隐私 / 托盘 / 解锁 / 权限迁移 | 部分落地（8b-5 自启动、8b-11 断线锁屏、8b-12 单实例、8b-13 更新 helper 平台、8b-14/8b-15 隐私屏） | porting | 单实例（launcher/client `flock`、符号链接/属主拒绝）5 项单测；更新平台 helper（私有临时目录、job 目录、引号、维护 FIFO、锁前缀、提权安装）6 项单测；macOS 隐私屏已接入 Tauri 被控端（控制器命令准入、自动激活、状态广播、覆盖/黑屏/关闭显示器、SCK 排除窗口）；Windows 隐私后端、托盘隐私交互与辅助功能/屏幕录制授权的实机验证仍待 |
+| 8b | macOS 隐私 / 托盘 / 解锁 / 权限迁移 | 部分落地（8b-5 自启动、8b-11 断线锁屏、8b-12 单实例、8b-13 更新 helper 平台、8b-14/8b-15 隐私屏） | porting | 单实例（launcher/client `flock`、符号链接/属主拒绝）5 项单测；更新平台 helper（私有临时目录、job 目录、引号、维护 FIFO、锁前缀、提权安装）6 项单测；macOS 隐私屏已接入 Tauri 被控端（控制器命令准入、自动激活、状态广播、覆盖/黑屏/关闭显示器、SCK 排除窗口、中断恢复：显示丢失使滤镜重新确认，采集失败标记 Failed 并 2s 后重启）；Windows 隐私后端、辅助功能/屏幕录制授权的实机验证仍待；display-off 期间仍公告物理显示器几何（C++ 会延后到虚拟显示器就绪） |
 | 8e | `common/nv12_scaler.cpp`（I420 分离色度后缩放） | `crossdesk-platform::nv12_scaler` | gated | 单测 3 项（同尺寸恒等、双向缩放、非法几何/短缓冲拒绝）；与 C++ 参考实现 25 组随机输入 × 4 种滤波逐字节一致 |
 | 8c-1 | `capture_backend_policy.h`、`screen_capture_method.h`、`display_info.h`、`display_presence.h`、`display_label.h`、`hdr_tone_map_math.h`、`dxgi_capture_schedule.h`、`dxgi_cursor_state.h`、`secure_desktop_cursor_state.h`、`headless_recovery.h` | `crossdesk-platform::{windows_capture,hdr_tone_map}` | gated | 单测 17 项（后端顺序、显示存在性矩阵、合盖 GDI、目标身份、无头去抖/重试、光标修订、安全桌面 28 字节快照与 1.5s 失效、DXGI 节奏与超时、HDR 半精度解码/色调映射/短缓冲）
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |
@@ -132,7 +132,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6f | `config_center/proxy_settings.*`、`ExportSharedHostConfig`/`ApplySharedHostConfig` | `crossdesk-minirtc`（代理/地址规范化、校验） | porting | 代理规范化与 `ValidProxySettings` 已通过 FFI 单测；共享主机配置与凭据存储随单元 8 |
 | 6e | `common/private_file.*`（0600 私有文件、原子替换、目录 0700） | `private_file.rs` | gated | 单测 4 项（往返/0600、拒绝 0644 与符号链接、64KiB 上限、目录 0700）；Windows ACL 随单元 8 |
 | 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
-| 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 已拆分至 6z（会话）、6m（隐私）、6av（缩略图）、8b-5（自动启动） | gated | 无剩余独立逻辑；隐私覆盖窗口与托盘交互随单元 8b |
+| 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 已拆分至 6z（会话）、6m（隐私）、6av（缩略图）、8b-5（自动启动） | gated | 无剩余独立逻辑；隐私覆盖窗口随单元 8b |
 | 6g | `updater/update_core.*`（签名信封、发布文件名、包校验、安装顺序） | `updater.rs` | gated | 单测 8 项（Ed25519 签名/篡改、平台/版本/URL 规则、SHA-256、包与文本、安装顺序） |
 | 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | `update_controller.rs`、`crossdesk-platform::macos_update`、Tauri `update.rs` + `crossdesk_updater` bin | gated | 状态机 9 项单测 + 平台 6 项（私有 0700 临时目录、job 目录属主/权限/符号链接、shell/AppleScript 引号、维护 FIFO 探测、锁前缀）；Tauri 侧 ureq 下载（进度/取消/代理/不跟随重定向）、helper 协调与 osascript 提权安装、关于页检查/下载/安装/取消；发布构建需传 `CROSSDESK_VERSION` 与 `CROSSDESK_UPDATE_PUBLIC_KEY` |
 | 6i | `gui/runtime/` 小型状态机（host_ip_policy、disconnect_lock_policy、connection_latency、device_presence_cache、confirmed_video_frame_rate、cursor_position、display_resolution_state、display_resolution_restoration） | `gui_state.rs` | gated | 单测 16 项（策略/去抖/过期/帧率确认/光标映射/分辨率握手与回滚） |
