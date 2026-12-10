@@ -1,8 +1,9 @@
 //! CaCrRemote desktop client on Tauri 2.
 //!
-//! The web UI talks to the ported business layer in `cacrremote-core`; platform
-//! capture/input and the MiniRTC session land in their own units and are not
-//! wired into this shell yet.
+//! The web UI talks to the ported business layer in `cacrremote-core`; the
+//! host shell in `host.rs`, the controller shell in `session.rs` and the
+//! platform backends in `cacrremote-platform` provide capture, input and the
+//! MiniRTC session.
 
 mod clipboard;
 mod gallery;

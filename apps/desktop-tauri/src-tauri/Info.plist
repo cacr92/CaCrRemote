@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>应用需要录屏权限以捕获屏幕内容</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>应用需要麦克风权限以转发远端音频</string>
+</dict>
+</plist>
