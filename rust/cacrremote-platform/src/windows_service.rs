@@ -9,6 +9,8 @@
 mod registration;
 
 #[cfg(windows)]
+pub mod host;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 pub use pipe::{query_named_pipe, PipeError};

@@ -46,12 +46,12 @@ fn remaining(deadline: u64) -> u32 {
     }
 }
 
-struct Transfer {
-    transferred: u32,
-    complete: bool,
+pub(super) struct Transfer {
+    pub transferred: u32,
+    pub complete: bool,
 }
 
-fn transfer(
+pub(super) fn transfer(
     pipe: HANDLE,
     event: HANDLE,
     write: bool,
