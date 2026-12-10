@@ -7,8 +7,9 @@
 //! with GDI onto the read-back image, as the GDI backend does. Rotated and HDR
 //! outputs are rejected so the host falls through to WGC, which carries them.
 //!
-//! shortcut: access loss (UAC, lock screen) ends this thread; the host's
-//! topology poll rebuilds capture, the native in-thread rebuild is not ported.
+//! A lost duplication (UAC prompt, lock screen, fullscreen toggle) is rebuilt
+//! in place, as the native capturer does; a replaced backend still needs a
+//! host restart, so repeated failures retry at the topology cadence.
 
 use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +43,9 @@ use crate::windows_gdi_capture::{draw_cursor, Dib};
 
 /// Short polls keep stop and idle refresh prompt.
 const ACQUIRE_TIMEOUT_MS: u32 = DXGI_MAX_ACQUIRE_TIMEOUT_MS;
+/// Retry cadence after a lost or broken duplication, matching the native
+/// implementation's topology check interval.
+const REBUILD_INTERVAL: Duration = Duration::from_millis(500);
 /// Re-offer the last frame to viewers that joined after the desktop stopped.
 const IDLE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 /// Cursors are smaller than this; the composite path is used near the display.
@@ -74,13 +78,9 @@ impl DxgiCapturer {
         if fps == 0 {
             return Err("Capture frame rate must be positive".to_string());
         }
-        let (adapter, output) = output_for_monitor(display.handle)?;
+        let (adapter, _) = output_for_monitor(display.handle)?;
         let (device, context) = create_device(&adapter)?;
-        let output: IDXGIOutput1 = output.cast().map_err(|error| error.to_string())?;
-        // SAFETY: the device belongs to the output's adapter, which DXGI
-        // requires for a duplication of that output.
-        let duplication = unsafe { output.DuplicateOutput(&device) }
-            .map_err(|error| format!("DXGI DuplicateOutput failed: {error}"))?;
+        let duplication = duplicate_output(&device, display.handle)?;
         // SAFETY: the duplication is live; `GetDesc` returns an owned struct.
         let desc = unsafe { duplication.GetDesc() };
         if desc.ModeDesc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
@@ -156,6 +156,19 @@ fn output_for_monitor(monitor: usize) -> Result<(IDXGIAdapter, IDXGIOutput), Str
     Err("DXGI output for display not found".to_string())
 }
 
+/// The duplication of the output that drives `monitor`. The device must belong
+/// to that output's adapter; DXGI returns an error otherwise.
+fn duplicate_output(
+    device: &ID3D11Device,
+    monitor: usize,
+) -> Result<IDXGIOutputDuplication, String> {
+    let (_, output) = output_for_monitor(monitor)?;
+    let output: IDXGIOutput1 = output.cast().map_err(|error| error.to_string())?;
+    // SAFETY: the output and device are live and share an adapter.
+    unsafe { output.DuplicateOutput(device) }
+        .map_err(|error| format!("DXGI DuplicateOutput failed: {error}"))
+}
+
 fn create_device(adapter: &IDXGIAdapter) -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
     let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
     let mut device: Option<ID3D11Device> = None;
@@ -215,13 +228,33 @@ impl Session {
                     self.redeliver_when_idle();
                     continue;
                 }
-                // Access lost: another application took the output or the
-                // desktop was torn down. The host retries through WGC/GDI.
-                Err(_) => return,
+                // Access lost (another application, a UAC prompt, a lock) or a
+                // broken output: rebuild the duplication and keep serving.
+                Err(_) => {
+                    self.rebuild(stop);
+                    continue;
+                }
             }
             self.consume(&info, resource);
             // SAFETY: the frame acquired just above is released exactly once.
             let _ = unsafe { self.duplication.ReleaseFrame() };
+        }
+    }
+
+    /// Re-creates the duplication after access loss and waits until it works,
+    /// so the thread survives a secure desktop or a mode switch.
+    fn rebuild(&mut self, stop: &AtomicBool) {
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            thread::sleep(REBUILD_INTERVAL);
+            if let Ok(duplication) = duplicate_output(&self.device, self.display.handle) {
+                // Never replay the pre-rebuild image.
+                self.duplication = duplication;
+                self.clean.clear();
+                return;
+            }
         }
     }
 

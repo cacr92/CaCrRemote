@@ -708,9 +708,10 @@ DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不
 - 帧节奏沿用已有可移植策略的语义：`AcquireNextFrame(16ms)` 轮询，缓慢
   刷新时按单调时钟截止时间丢帧；桌面静止（`DXGI_ERROR_WAIT_TIMEOUT`）时
   每 1s 重发上一帧，让后加入的控制端有画面。
-- `AcquireNextFrame` 返回访问丢失（UAC/锁屏/桌面切换）时线程退出，由宿主
-  既有拓扑复核与 `capture_down` 重试（ADR-024）重建；不在线程内自建重连
-  循环，与 WGC 后端的行为一致。
+- `AcquireNextFrame` 返回访问丢失（UAC/锁屏/全屏切换）时丢弃旧复制并按
+  500ms 节奏在原线程重建（与原实现的 `DXGI_ERROR_ACCESS_LOST` 处理一致），
+  重建后清掉缓存帧，绝不重放丢失前的画面；输出被替换等持续失败就一直按
+  该节奏重试，由宿主拓扑复核（ADR-024）在显示列表变化时整体重启。
 - 采集顺序由 `windows_capture_backend_order(false)` 给出，宿主按
   `Dxgi → Wgc → Gdi` 逐个尝试，第一个启动成功的后端服务该显示器。
 
