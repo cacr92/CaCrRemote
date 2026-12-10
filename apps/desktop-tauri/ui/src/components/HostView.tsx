@@ -41,6 +41,10 @@ export function HostView() {
       </div>
       <dl className="facts">
         <div>
+          <dt data-i18n="设备 ID">{t("设备 ID")}</dt>
+          <dd id="host-peer">{host && host.peerId ? host.peerId : "—"}</dd>
+        </div>
+        <div>
           <dt data-i18n="设备">{t("设备")}</dt>
           <dd id="host-controllers">
             {host && host.controllers && host.controllers.length

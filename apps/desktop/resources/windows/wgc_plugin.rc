@@ -1,5 +1,0 @@
-#define CACRREMOTE_FILE_DESCRIPTION "CaCrRemote Windows Graphics Capture Plugin"
-#define CACRREMOTE_ORIGINAL_FILENAME "wgc_plugin.dll"
-#define CACRREMOTE_FILE_TYPE VFT_DLL
-
-#include "version_info.rcinc"

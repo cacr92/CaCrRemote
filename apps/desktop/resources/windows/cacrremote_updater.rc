@@ -1,5 +1,0 @@
-1 24 "cacrremote_updater.manifest"
-IDI_ICON1 ICON "cacrremote.ico"
-#define CACRREMOTE_FILE_DESCRIPTION "CaCrRemote Updater"
-#define CACRREMOTE_ORIGINAL_FILENAME "cacrremote_updater.exe"
-#include "version_info.rcinc"
