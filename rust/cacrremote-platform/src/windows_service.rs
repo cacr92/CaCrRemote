@@ -9,6 +9,11 @@
 mod registration;
 
 #[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+pub use pipe::{query_named_pipe, PipeError};
+
+#[cfg(windows)]
 pub use registration::{
     install, query_registration, repair, set_start_type, start, stop, uninstall,
 };
