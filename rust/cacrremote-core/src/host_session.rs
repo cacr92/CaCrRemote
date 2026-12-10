@@ -47,6 +47,7 @@ pub enum DataOutcome {
     Input(PushResult),
     PrivacyCommand(PrivacyCommand),
     VideoSettings(VideoSettings),
+    AudioCapture(bool),
     DisplaySelected(i32),
     HostInformation(HostInfo),
     Ignored,
@@ -205,6 +206,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
                 self.pending_video_settings = Some(settings);
                 DataOutcome::VideoSettings(settings)
             }
+            Payload::AudioCapture(enabled) if control => DataOutcome::AudioCapture(enabled),
             Payload::DisplayId(display) if control => {
                 self.selected_display = Some(display);
                 self.input.backend_mut().set_display(display);
@@ -425,6 +427,33 @@ mod tests {
         };
         assert_eq!(info.host_name, "Controller");
         assert!(info.supports_chunked_clipboard_text);
+    }
+
+    #[test]
+    fn audio_capture_requests_are_surfaced_only_on_control() {
+        let start = Instant::now();
+        let (mut host, _frames) = session(1, 60);
+        host.controller_connected("peer");
+        for enabled in [true, false] {
+            let text = RemoteAction {
+                payload: Payload::AudioCapture(enabled),
+                ..RemoteAction::default()
+            }
+            .to_json();
+            assert_eq!(
+                host.data("peer", CONTROL_STREAM, text.as_bytes(), start),
+                DataOutcome::AudioCapture(enabled)
+            );
+        }
+        let text = RemoteAction {
+            payload: Payload::AudioCapture(true),
+            ..RemoteAction::default()
+        }
+        .to_json();
+        assert_eq!(
+            host.data("peer", MOUSE_STREAM, text.as_bytes(), start),
+            DataOutcome::Ignored
+        );
     }
 
     #[test]

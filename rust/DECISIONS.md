@@ -380,7 +380,8 @@ Tauri 窗口内运行。
   （仅 `cfg(target_os = "windows")` 编译），启用 `Win32_Foundation`、
   `Win32_Graphics_Gdi`、`Win32_System_Shutdown`、
   `Win32_System_SystemInformation`、`Win32_UI_Input_KeyboardAndMouse`、
-  `Win32_UI_WindowsAndMessaging`。不引入 `windows` crate 或任何 C 传递依赖。
+  `Win32_UI_WindowsAndMessaging`。这一单元不引入 `windows` crate 或任何 C 传递依赖；
+  系统声音（ADR-017）因 WASAPI 需要 COM 绑定，单独 target 限定引入 `windows` crate。
 - 平台无关的坐标归一化、按键元数据/注入规则（`windows_input`）保持纯 Rust
   并在所有主机测试；Win32 调用集中在 `windows_gdi_capture`、
   `windows_send_input`、`windows_system_info`、`windows_screen_lock` 四个
@@ -405,3 +406,34 @@ DXGI/WGC，属于已登记的剩余能力。自启动使用每用户 `Run` 项�
 `src-tauri` 的 Windows 交叉 check 仍会被 `aws-lc-sys` 的 `windows.h` 需求
 阻断（依赖链 `ureq → rustls-platform-verifier → rustls → aws-lc-rs`），
 与被控端代码无关；Windows 构建与测试由 CI 的 `windows-2022` 作业覆盖。
+
+## ADR-017 系统声音采集：可移植控制器 + 平台后端，经 `control_audio` 广播
+
+**状态**：已接受（2026-12-10）
+
+**背景**：控制端的“播放声音”开关只到 Web Audio 播放为止；被控端从未采集或
+发送音频，远端声音一直是静音。C++ 参考实现由 `speaker_capture_controller`
+统一管理平台采集器，macOS 用 ScreenCaptureKit 音频，Windows 用 WASAPI 进程
+回环，按 10ms 分帧投递给 MiniRTC。
+
+**决策**：
+- `cacrremote-platform::speaker_capture` 提供平台无关控制器：独立 worker 线程，
+  平台回调只入队；队列保留最新 80ms，按 480 样本（10ms）交付；启动失败最多
+  3 次、1s 起指数退避；100ms 健康检查发现采集器停止即重建；代次与回调代数
+  丢弃过期回调；关闭先发停止信号，5s 后允许脱离。
+- macOS 后端 `macos_speaker` 复用 `macos_sck` 的可分享内容与启动等待：请求
+  48kHz 单声道，`capturesAudio=YES`、`excludesCurrentProcessAudio=YES`；
+  逐字段校验 ASBD（与原生一致），支持 float/int16、planar/interleaved 下混。
+- Windows 后端 `windows_speaker` 使用 WASAPI 进程回环并排除本进程树（与原生
+  相同语义），事件驱动 20ms 缓冲，请求 48kHz 单声道 S16；目标限定的
+  `windows = 0.62` 仅用于 COM 绑定。
+- 协议：`HostSession::data` 在控制流上把 `Payload::AudioCapture(bool)` 转为
+  `DataOutcome::AudioCapture(bool)`。被控端维护请求者集合：任一控制端请求即
+  启动共享采集，最后一个关闭或断线才停止；每帧 960 字节由 `Peer::send_audio`
+  广播到 `control_audio`（MiniRTC 强制 10ms 帧长）。
+- 不移植 CoreAudio 静音 tap：它只服务未在 Tauri UI 暴露的 `mute_local_audio`。
+
+**后果**：远端“声音”恢复为真实系统音频；控制端继续用既有 Web Audio 播放。
+广播而非每控制端暂停意味着未请求音频的控制端也会收到帧，但控制端在开关关闭
+时丢弃，不会播放。Windows 后端只做到目标交叉 check+clippy，需 Windows 实机
+播放音频验证；macOS 已在本机完成单测与构建。Linux 相关采集已随 ADR-015 删除。

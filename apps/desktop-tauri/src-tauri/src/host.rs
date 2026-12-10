@@ -5,7 +5,7 @@
 //! onto the registered display streams; control messages inject input through
 //! the platform backend.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -49,6 +49,7 @@ use cacrremote_minirtc::{
 use cacrremote_platform::privacy_controller::{
     Factory as PrivacyFactory, PrivacyController, PrivacyScreenText,
 };
+use cacrremote_platform::speaker_capture::{platform_speaker, SpeakerCaptureController};
 #[cfg(target_os = "macos")]
 use cacrremote_platform::{
     macos_capture::CaptureInterruption,
@@ -755,6 +756,7 @@ impl FrameSource for SharedQueues {
 /// Sends issued by the host loop; the peer set routes each one.
 trait PeerOps: Send + Sync {
     fn send_video(&self, stream: &str, frame: &HostFrame) -> bool;
+    fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool;
     fn send_reliable(&self, stream: &str, data: &[u8]) -> bool;
     fn send_reliable_to(&self, remote: &str, stream: &str, data: &[u8]) -> bool;
     fn send_signal_message(&self, message: &[u8]) -> bool;
@@ -802,6 +804,13 @@ impl PeerHandle {
 }
 
 impl PeerOps for PeerHandle {
+    fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.send_audio(stream, pcm))
+        })
+    }
+
     fn send_video(&self, stream: &str, frame: &HostFrame) -> bool {
         self.peer.lock().ok().is_some_and(|peer| {
             peer.as_ref()
@@ -1486,6 +1495,22 @@ fn spawn(
             drop_directory: None,
             observe: None,
         });
+        let audio_sink = {
+            let peers = Arc::clone(&peers);
+            Box::new(move |frame: &[i16]| {
+                let mut pcm = Vec::with_capacity(frame.len() * 2);
+                for sample in frame {
+                    pcm.extend_from_slice(&sample.to_le_bytes());
+                }
+                // Snapshot under the lock; a native send may re-enter the set.
+                let targets = peers.lock().map(|set| set.targets()).unwrap_or_default();
+                for peer in targets {
+                    let _ = peer.send_audio(AUDIO_STREAM, &pcm);
+                }
+            })
+        };
+        let mut audio = SpeakerCaptureController::new(Arc::new(platform_speaker), audio_sink);
+        let mut audio_requesters: HashSet<String> = HashSet::new();
         let mut manager = None;
         let lan_error = Arc::new(Mutex::new(String::new()));
         if let Some(runtime) = lan.as_ref() {
@@ -1679,6 +1704,8 @@ fn spawn(
                                 &controller,
                                 lock_on_disconnect.load(Ordering::Relaxed),
                             );
+                            audio_requesters.remove(&controller);
+                            audio.set_enabled(!audio_requesters.is_empty());
                             privacy_policy.disconnected(&controller);
                             apply_privacy_admission(
                                 &privacy_policy,
@@ -1727,6 +1754,14 @@ fn spawn(
                                         &privacy.controller,
                                         automatic_privacy.load(Ordering::Relaxed),
                                     ),
+                                    DataOutcome::AudioCapture(enabled) => {
+                                        if enabled {
+                                            audio_requesters.insert(controller.clone());
+                                        } else {
+                                            audio_requesters.remove(&controller);
+                                        }
+                                        audio.set_enabled(!audio_requesters.is_empty());
+                                    }
                                     DataOutcome::PrivacyCommand(command) => {
                                         // Only a controller that advertised
                                         // privacy support may drive the screen.
@@ -1796,6 +1831,8 @@ fn spawn(
                         host.controller_disconnected(&controller, now);
                         lock_request
                             .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
+                        audio_requesters.remove(&controller);
+                        audio.set_enabled(!audio_requesters.is_empty());
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
                             send_reliable(&peers, &controller, CONTROL_STREAM, message.as_bytes());
@@ -1980,6 +2017,7 @@ fn spawn(
             }
             thread::sleep(TICK);
         }
+        audio.shutdown();
         transfers.cancel_all();
         sends.stop();
         browser.stop();
@@ -3171,6 +3209,11 @@ mod tests {
             true
         }
 
+        fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+            self.record("audio", &format!("{stream}:{}", pcm.len()));
+            true
+        }
+
         fn send_reliable(&self, stream: &str, _data: &[u8]) -> bool {
             self.record("reliable", stream);
             true
@@ -3244,6 +3287,24 @@ mod tests {
                 .count(),
             2
         );
+        drop(entries);
+        let targets = peers.lock().expect("peers").targets();
+        for peer in &targets {
+            assert!(peer.send_audio(AUDIO_STREAM, &[0u8; 960]));
+        }
+        let entries = log.lock().expect("log");
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|(kind, _, _)| kind == "audio")
+                .count(),
+            2
+        );
+        assert!(entries.contains(&(
+            "audio".to_string(),
+            "cloud".to_string(),
+            format!("{AUDIO_STREAM}:960")
+        )));
     }
 
     #[test]

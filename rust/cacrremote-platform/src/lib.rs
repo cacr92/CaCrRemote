@@ -28,6 +28,8 @@ pub mod macos_sck;
 #[cfg(target_os = "macos")]
 pub mod macos_screen_lock;
 #[cfg(target_os = "macos")]
+pub mod macos_speaker;
+#[cfg(target_os = "macos")]
 pub mod macos_system_info;
 #[cfg(target_os = "macos")]
 pub mod macos_update;
@@ -36,6 +38,7 @@ pub mod privacy_controller;
 pub mod sdr_color;
 #[cfg(unix)]
 pub mod single_instance;
+pub mod speaker_capture;
 pub mod video_resolution;
 #[cfg(target_os = "windows")]
 pub mod windows_autostart;
@@ -49,6 +52,8 @@ pub mod windows_privacy;
 pub mod windows_screen_lock;
 #[cfg(target_os = "windows")]
 pub mod windows_send_input;
+#[cfg(target_os = "windows")]
+pub mod windows_speaker;
 #[cfg(target_os = "windows")]
 pub mod windows_system_info;
 

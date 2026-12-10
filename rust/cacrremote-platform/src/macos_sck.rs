@@ -72,7 +72,7 @@ fn ns_error_string(error: &NSError) -> String {
     )
 }
 
-fn shareable_content() -> Result<Retained<SCShareableContent>, String> {
+pub(crate) fn shareable_content() -> Result<Retained<SCShareableContent>, String> {
     let (sender, receiver) = mpsc::channel();
     let completion = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -254,7 +254,7 @@ fn copy_frame(pixel_buffer: &CVPixelBuffer) -> Option<SckFrame> {
     result
 }
 
-fn wait_start(start: impl FnOnce(&RcBlock<dyn Fn(*mut NSError)>)) -> Result<(), String> {
+pub(crate) fn wait_start(start: impl FnOnce(&RcBlock<dyn Fn(*mut NSError)>)) -> Result<(), String> {
     let (sender, receiver) = mpsc::channel();
     let completion: RcBlock<dyn Fn(*mut NSError)> = RcBlock::new(move |error: *mut NSError| {
         let result = unsafe {

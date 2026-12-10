@@ -499,6 +499,7 @@ dependencies = [
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit",
+ "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-core-media",
@@ -507,6 +508,8 @@ dependencies = [
  "objc2-screen-capture-kit",
  "plist",
  "sha2 0.10.9",
+ "windows",
+ "windows-core",
  "windows-sys 0.59.0",
 ]
 
