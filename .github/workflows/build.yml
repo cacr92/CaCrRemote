@@ -312,6 +312,22 @@ jobs:
           xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
           xmake b -vy crossdesk
 
+      - name: Check Rust crates
+        shell: bash
+        env:
+          MINIRTC_BUILD_DIR: ${{ github.workspace }}/build/macosx/${{ matrix.binary_arch }}/release
+          CARGO_TARGET_DIR: ${{ github.workspace }}/build/rust-target
+        run: |
+          set -euo pipefail
+          for dir in rust/*/ apps/desktop-tauri/src-tauri/; do
+            [[ -f "${dir}Cargo.toml" ]] || continue
+            echo "::group::${dir}"
+            cargo fmt --manifest-path "${dir}Cargo.toml" -- --check
+            cargo clippy --manifest-path "${dir}Cargo.toml" --all-targets -- -D warnings
+            cargo test --manifest-path "${dir}Cargo.toml"
+            echo "::endgroup::"
+          done
+
       - name: Import Developer ID certificates and notarization credentials
         id: macos_signing
         if: env.MACOS_SIGNING_REQUIRED == 'true'
