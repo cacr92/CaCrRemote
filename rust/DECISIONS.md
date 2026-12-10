@@ -559,3 +559,31 @@ GPU 侧采集与光标/受保护内容的正确路径，也不符合“功能不
 `x86_64-pc-windows-msvc` 下做过 check/clippy，帧读回、光标与分辨率变化时的
 池行为需要 Windows 实机验证；显示器分辨率变化后帧池尺寸保持创建时的大小，
 若 WGC 不再出帧，宿主会在下一次采集重启时重建。
+
+## ADR-022 Windows 单实例：每用户每角色的命名互斥体
+
+**状态**：已接受（2026-12-10）
+
+**背景**：POSIX 端用 `/tmp` 上的 `flock` 保证 launcher/client 各一份；Windows
+没有 flock，此前 Tauri 应用在 Windows 上可重复启动，两个实例会争用同一
+LAN 监听端口和托管状态。原实现
+（`platform/windows/single_instance.cpp`）用令牌 SID 与角色构造
+`Global` 命名互斥体。
+
+**决策**：
+- `single_instance` 模块改为跨平台：角色、结果与名称校验共享，句柄类型按
+  平台选择（Unix `File`、Windows `usize` 保存的 `HANDLE`）。
+- Windows 侧读取当前进程令牌的 `TokenUser`，用
+  `ConvertSidToStringSidW` 得到 SID，再以
+  `Global\<application>.<sid>.<role>` 调用
+  `CreateMutexExW(..., SYNCHRONIZE)`。只请求 `SYNCHRONIZE`，使非提权启动
+  也能识别同用户的提权实例；`ERROR_ALREADY_EXISTS` 返回 `AlreadyRunning`。
+- 互斥体句柄在 guard 析构时 `CloseHandle`，对象生命周期即租约；同一 guard
+  重复获取仍返回 `Acquired`，与 POSIX 分支一致。
+- Tauri `run` 在 macOS 与 Windows 上同样获取 launcher/client 两个角色；
+  更新 helper 的角色锁仍是 macOS 专用（Windows 更新由 Tauri updater 负责）。
+
+**后果**：Windows 上重复启动会直接退出并记录 “already running”，第二个
+实例不再占用 LAN 端口。命名互斥体需要令牌读取权限（普通用户可用）；
+互斥体名、获取/释放只有 `x86_64-pc-windows-msvc` 交叉 check 与 Windows
+单测，需在 Windows 实机上验证提权/非提权组合。

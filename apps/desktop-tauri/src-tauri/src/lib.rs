@@ -1132,9 +1132,9 @@ pub fn run() {
     }
     // One instance per user, matching the desktop launcher; the update helper
     // waits on these same locks after the window closes.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let instance = cacrremote_platform::single_instance::SingleInstanceGuard::new(APP_NAME);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     if instance.try_acquire(cacrremote_platform::single_instance::InstanceRole::Launcher)
         != cacrremote_platform::single_instance::InstanceResult::Acquired
         || instance.try_acquire(cacrremote_platform::single_instance::InstanceRole::Client)

@@ -37,7 +37,6 @@ pub mod macos_update;
 pub mod nv12_scaler;
 pub mod privacy_controller;
 pub mod sdr_color;
-#[cfg(unix)]
 pub mod single_instance;
 pub mod speaker_capture;
 pub mod video_resolution;

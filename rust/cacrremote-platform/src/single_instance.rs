@@ -1,13 +1,24 @@
-//! `platform/common/posix_single_instance.cpp`: per-user role locks.
+//! Per-user role locks: a POSIX `flock` or a Windows named mutex.
 //!
-//! A role is owned by holding an exclusive `flock` on a fixed `/tmp` path, so
+//! A role is owned by holding an exclusive OS object for the guard's life, so
 //! the OS releases it on exit, including crashes, and there is no PID file to
 //! age out.
 
-use std::fs::{File, OpenOptions};
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::sync::Mutex;
+
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::CloseHandle;
+
+#[cfg(unix)]
+type Handle = std::fs::File;
+#[cfg(windows)]
+type Handle = usize;
+#[cfg(not(any(unix, windows)))]
+type Handle = ();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceRole {
@@ -44,7 +55,7 @@ pub fn valid_instance_application(application: &str) -> bool {
 
 pub struct SingleInstanceGuard {
     application: String,
-    handle: Mutex<Option<File>>,
+    handle: Mutex<Option<Handle>>,
 }
 
 impl SingleInstanceGuard {
@@ -66,46 +77,62 @@ impl SingleInstanceGuard {
         if !valid_instance_application(&self.application) {
             return InstanceResult::Error("Invalid single-instance application name".to_string());
         }
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        let uid = unsafe { libc::geteuid() };
-        // A fixed local path also coordinates launches with different TMPDIR
-        // settings; O_CLOEXEC keeps the lock out of unrelated child processes.
-        let path = format!("/tmp/{}-{}-{}.lock", self.application, uid, role.name());
-        let file = match OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
-            .open(&path)
+        #[cfg(unix)]
         {
-            Ok(file) => file,
-            Err(error) => {
-                return InstanceResult::Error(format!("Cannot open single-instance lock: {error}"));
+            // SAFETY: geteuid has no preconditions and cannot fail.
+            let uid = unsafe { libc::geteuid() };
+            // A fixed local path also coordinates launches with different TMPDIR
+            // settings; O_CLOEXEC keeps the lock out of unrelated child processes.
+            let path = format!("/tmp/{}-{}-{}.lock", self.application, uid, role.name());
+            let file = match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .mode(0o600)
+                .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
+                .open(&path)
+            {
+                Ok(file) => file,
+                Err(error) => {
+                    return InstanceResult::Error(format!(
+                        "Cannot open single-instance lock: {error}"
+                    ));
+                }
+            };
+            let owned = file
+                .metadata()
+                .map(|meta| meta.is_file() && meta.uid() == uid)
+                .unwrap_or(false);
+            if !owned {
+                return InstanceResult::Error(
+                    "Single-instance lock is not a regular file owned by this user".to_string(),
+                );
             }
-        };
-        let owned = file
-            .metadata()
-            .map(|meta| meta.is_file() && meta.uid() == uid)
-            .unwrap_or(false);
-        if !owned {
-            return InstanceResult::Error(
-                "Single-instance lock is not a regular file owned by this user".to_string(),
-            );
+            // SAFETY: flock only takes the descriptor; the file stays open in `file`.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                *handle = Some(file);
+                return InstanceResult::Acquired;
+            }
+            let error = std::io::Error::last_os_error();
+            let busy = error
+                .raw_os_error()
+                .is_some_and(|code| code == libc::EWOULDBLOCK || code == libc::EAGAIN);
+            if busy {
+                InstanceResult::AlreadyRunning
+            } else {
+                InstanceResult::Error(format!("Cannot acquire single-instance lock: {error}"))
+            }
         }
-        // SAFETY: flock only takes the descriptor; the file stays open in `file`.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            *handle = Some(file);
-            return InstanceResult::Acquired;
+        #[cfg(windows)]
+        {
+            acquire_windows(&self.application, role, &mut handle)
         }
-        let error = std::io::Error::last_os_error();
-        let busy = error
-            .raw_os_error()
-            .is_some_and(|code| code == libc::EWOULDBLOCK || code == libc::EAGAIN);
-        if busy {
-            InstanceResult::AlreadyRunning
-        } else {
-            InstanceResult::Error(format!("Cannot acquire single-instance lock: {error}"))
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = role;
+            InstanceResult::Error(
+                "Single-instance locks are not supported on this platform".to_string(),
+            )
         }
     }
 
@@ -113,9 +140,125 @@ impl SingleInstanceGuard {
     /// description, and the lock must live exactly as long as this guard.
     pub fn release(&self) {
         if let Ok(mut handle) = self.handle.lock() {
-            *handle = None;
+            if let Some(handle) = handle.take() {
+                #[cfg(windows)]
+                // SAFETY: the handle is the mutex created in `try_acquire`.
+                unsafe {
+                    CloseHandle(handle as *mut core::ffi::c_void);
+                }
+                #[cfg(not(windows))]
+                drop(handle);
+            }
         }
     }
+}
+
+#[cfg(windows)]
+fn acquire_windows(
+    application: &str,
+    role: InstanceRole,
+    handle: &mut Option<Handle>,
+) -> InstanceResult {
+    use std::ffi::c_void;
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, LocalFree, ERROR_ALREADY_EXISTS, HANDLE, HLOCAL,
+    };
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::System::Threading::{
+        CreateMutexExW, GetCurrentProcess, OpenProcessToken,
+    };
+
+    // Requesting only SYNCHRONIZE lets an unelevated launch recognise the same
+    // user's elevated instance, as the native build does.
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    fn user_sid() -> Result<String, String> {
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: the process pseudo-handle needs no release and `token` is writable.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return Err(format!(
+                "Cannot read current user token: {}",
+                // SAFETY: no preconditions.
+                unsafe { GetLastError() }
+            ));
+        }
+        let mut size = 0u32;
+        // SAFETY: a null buffer asks for the required size only.
+        unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut size) };
+        if size == 0 {
+            // SAFETY: `token` was returned by OpenProcessToken.
+            unsafe { CloseHandle(token) };
+            return Err("Cannot size the current user SID".to_string());
+        }
+        // Over-allocate to an 8-byte boundary so TOKEN_USER is aligned.
+        let mut buffer = vec![0usize; (size as usize).div_ceil(std::mem::size_of::<usize>())];
+        // SAFETY: the buffer is aligned and `size` bytes long.
+        let ok = unsafe {
+            GetTokenInformation(
+                token,
+                TokenUser,
+                buffer.as_mut_ptr() as *mut c_void,
+                size,
+                &mut size,
+            )
+        };
+        // SAFETY: `token` was returned by OpenProcessToken.
+        unsafe { CloseHandle(token) };
+        if ok == 0 {
+            return Err("Cannot read the current user SID".to_string());
+        }
+        // SAFETY: GetTokenInformation filled the buffer with a TOKEN_USER.
+        let user = unsafe { &*(buffer.as_ptr() as *const TOKEN_USER) };
+        let mut string: windows_sys::core::PWSTR = std::ptr::null_mut();
+        // SAFETY: `user.User.Sid` is a live SID inside the buffer.
+        if unsafe { ConvertSidToStringSidW(user.User.Sid, &mut string) } == 0 {
+            return Err("Cannot format the current user SID".to_string());
+        }
+        let mut len = 0usize;
+        // SAFETY: ConvertSidToStringSidW returns a NUL-terminated string.
+        unsafe {
+            while *string.add(len) != 0 {
+                len += 1;
+            }
+        }
+        // SAFETY: the scan above found the terminator.
+        let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(string, len) });
+        // SAFETY: the string was allocated by ConvertSidToStringSidW.
+        unsafe { LocalFree(string as HLOCAL) };
+        Ok(sid)
+    }
+
+    let sid = match user_sid() {
+        Ok(sid) => sid,
+        Err(error) => return InstanceResult::Error(error),
+    };
+    let name = mutex_name(application, &sid, role);
+    // SAFETY: `name` is NUL-terminated and no attributes are requested.
+    let mutex = unsafe { CreateMutexExW(std::ptr::null(), name.as_ptr(), 0, SYNCHRONIZE) };
+    // SAFETY: no preconditions.
+    let code = unsafe { GetLastError() };
+    if mutex.is_null() {
+        return InstanceResult::Error(format!("Cannot create single-instance mutex: {code}"));
+    }
+    if code == ERROR_ALREADY_EXISTS {
+        // SAFETY: this process owns the handle it just opened.
+        unsafe { CloseHandle(mutex) };
+        return InstanceResult::AlreadyRunning;
+    }
+    *handle = Some(mutex as usize);
+    InstanceResult::Acquired
+}
+
+/// `Global\<application>.<user SID>.<role>`: one object per user and role,
+/// so an elevated and an unelevated launch see the same instance.
+#[cfg(windows)]
+fn mutex_name(application: &str, sid: &str, role: InstanceRole) -> Vec<u16> {
+    format!("Global\\{application}.{sid}.{}", role.name())
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 impl Drop for SingleInstanceGuard {
@@ -124,7 +267,7 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::{valid_instance_application, InstanceResult, InstanceRole, SingleInstanceGuard};
     use std::os::unix::fs::MetadataExt;
@@ -230,5 +373,64 @@ mod tests {
         // SAFETY: geteuid has no preconditions and cannot fail.
         let uid = unsafe { libc::geteuid() };
         std::path::PathBuf::from(format!("/tmp/{}-{}-{}.lock", application, uid, role.name()))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::{mutex_name, InstanceResult, InstanceRole, SingleInstanceGuard};
+
+    fn application() -> String {
+        format!(
+            "CaCrRemoteTest{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock after the epoch")
+                .as_nanos()
+        )
+    }
+
+    #[test]
+    fn mutex_names_carry_the_user_sid_and_role() {
+        let name = String::from_utf16(&mutex_name(
+            "CaCrRemote",
+            "S-1-5-21-1",
+            InstanceRole::Client,
+        ))
+        .expect("wide name");
+        assert_eq!(
+            name.trim_end_matches('\0'),
+            "Global\\CaCrRemote.S-1-5-21-1.client"
+        );
+    }
+
+    #[test]
+    fn one_role_is_owned_until_released() {
+        let name = application();
+        let first = SingleInstanceGuard::new(name.clone());
+        let second = SingleInstanceGuard::new(name.clone());
+        assert_eq!(
+            first.try_acquire(InstanceRole::Client),
+            InstanceResult::Acquired
+        );
+        assert_eq!(
+            first.try_acquire(InstanceRole::Client),
+            InstanceResult::Acquired
+        );
+        assert_eq!(
+            second.try_acquire(InstanceRole::Client),
+            InstanceResult::AlreadyRunning
+        );
+        // Roles stay independent, like the POSIX locks.
+        assert_eq!(
+            second.try_acquire(InstanceRole::Launcher),
+            InstanceResult::Acquired
+        );
+        first.release();
+        assert_eq!(
+            second.try_acquire(InstanceRole::Client),
+            InstanceResult::Acquired
+        );
     }
 }
