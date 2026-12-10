@@ -15,6 +15,14 @@ pub trait FileOfferTarget: Send + Sync {
     /// Stable identity of the underlying promise, for ownership checks.
     fn fingerprint(&self) -> u64;
     fn valid(&self) -> bool;
+    /// Starts the transfer. Idempotent; false when the offer is gone.
+    fn request(&self) -> bool {
+        true
+    }
+    /// The advertised entries as `(name, size)`, in stream index order.
+    fn entries(&self) -> Vec<(String, u64)> {
+        Vec::new()
+    }
     /// Blocks until the paste batch is ready. Native transfer threads only.
     fn wait_files(&self) -> Option<Box<dyn FileBatch>>;
     fn fail(&self);

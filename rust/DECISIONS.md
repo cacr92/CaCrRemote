@@ -590,7 +590,7 @@ LAN 监听端口和托管状态。原实现
 互斥体名、获取/释放只有 `x86_64-pc-windows-msvc` 交叉 check 与 Windows
 单测，需在 Windows 实机上验证提权/非提权组合。
 
-## ADR-023 Windows 文件剪贴板：`CF_HDROP` 落盘发布，而非 OLE 虚拟文件
+## ADR-023 Windows 文件剪贴板：OLE 虚拟文件数据对象
 
 **状态**：已接受（2026-12-10）
 
@@ -598,25 +598,30 @@ LAN 监听端口和托管状态。原实现
 Windows 实现（`platform/windows/clipboard_file_offer.cpp`）在专用 STA 线程
 上实现 `IDataObject`/`IDataObjectAsyncCapability`，以
 `FileGroupDescriptorW` + `FileContents`（`TYMED_ISTREAM`）提供虚拟文件：
-只有粘贴触发 `GetData` 时才下载，文件从不落盘，占用判定依赖
-`GetClipboardOwner`。macOS 端则用 marker + FSEvents 检测粘贴后落盘。
+只有粘贴触发 `GetData` 时才下载，占用判定依赖 `GetClipboardOwner`。macOS
+端则用 marker + FSEvents 检测粘贴后落盘。
 
 **决策**：
-- 抽出便携 trait `file_offer::{FileBatch, FileOfferTarget}`，macOS 与
-  Windows 后端共用；Tauri `clipboard.rs` 用同一 `PromiseOffer` 适配。
-- Windows 侧以 `CF_HDROP` 发布：后台线程等待 `wait_files()` 的批次，把临时
-  目录中的路径编码为 `DROPFILES`（`fWide=1`、逐路径 NUL、双 NUL 收尾），
-  `GlobalAlloc(GMEM_MOVEABLE)` + `EmptyClipboard` + `SetClipboardData`。
-- 占用判定用 `GetClipboardSequenceNumber`：发布时记录序号，之后序号不变且
-  promise 仍有效才算我方内容；清除时仅当序号仍匹配才 `EmptyClipboard`，
-  未发布时调用 `fail()` 解除等待。
-- 批次（`PromiseFiles`）由发布状态持有，清除或替换时释放并删除临时目录。
+- 抽出便携 trait `file_offer::{FileBatch, FileOfferTarget}`（含 `request`/
+  `entries` 默认方法），macOS 与 Windows 后端共用；Tauri `clipboard.rs` 用
+  同一 `PromiseOffer` 适配，`entries()` 直接映射 promise 的广告条目。
+- Windows 侧在专用线程上 `OleInitialize` 并运行消息循环，创建消息窗口；
+  `#[implement]` 手写 `IDataObject`/`IDataObjectAsyncCapability`：
+  `FileGroupDescriptorW` 同步返回条目（名称按 Explorer 规则清洗、去尾部
+  点/空格、空名回退、截断到 259 个 UTF-16 单元），`FileContents` 的
+  `GetData` 只调用 `request()` 启动下载并立即返回 `CachedStream`，`IStream`
+  首次读/定位/`Stat` 时才 `wait_files()`，再用 `SHCreateStreamOnFileEx`
+  打开批次中的文件，批次由流持有以保住临时目录。
+- 占用判定沿用原实现：发布时记录 `GetClipboardOwner()`，只有所有者仍是该
+  窗口且 promise 有效才算我方内容；清除时仅在 `OleIsCurrentClipboard` 成立
+  时 `OleSetClipboard(nullptr)`，并 `fail()` 解除仍在等待的流。
+- 本机复制检测仍走 `CF_HDROP` 读取，与原 `clipboard.cpp` 一致：最多 128 项，
+  任一条目读取失败即视为无文件。
 
-**后果**：资源管理器拿到真实路径，粘贴可用；但与原实现有三处差异：文件
-会在临时目录落盘、下载在 offer 发布时即开始（不等粘贴）、占用判定基于
-剪贴板序号而非所有者窗口。选择该方案是因为 OLE 虚拟文件的 Rust 实现需要
-手写多个 COM 接口与 STA 消息循环，且只能在 Windows 实机验证；`CF_HDROP`
-路径与 macOS 共用同一套便携 trait，unsafe 面更小。若后续要求严格的惰性
-下载与零落盘，应单独立项恢复 `IDataObject` 数据对象。发布/读取/清除与
-`DROPFILES` 编码只有 `x86_64-pc-windows-msvc` 交叉 check 与 1 项 Windows
-单测，Explorer 粘贴需 Windows 实机验证。
+**后果**：粘贴时才下载、发布时不产生文件、按剪贴板所有者判定占用，与原
+C++ 实现语义一致；资源管理器拿到的是虚拟 `IStream` 而非临时路径。代价是
+Rust 侧需维护两个 COM 对象与一段 STA 消息循环，unsafe 集中在窗口过程、
+`STGMEDIUM` 组装与指针写入，均有 `SAFETY` 说明。接口签名由
+`x86_64-pc-windows-msvc` 交叉 check/clippy 校验，`descriptor_bytes` 与
+`descriptor_name` 有 2 项 Windows 单测；Explorer 复制、取消与占用切换仍需
+Windows 实机验证。

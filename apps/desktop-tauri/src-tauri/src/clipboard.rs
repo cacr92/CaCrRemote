@@ -209,6 +209,18 @@ impl cacrremote_platform::file_offer::FileOfferTarget for PromiseOffer {
         self.0.valid()
     }
 
+    fn request(&self) -> bool {
+        self.0.request()
+    }
+
+    fn entries(&self) -> Vec<(String, u64)> {
+        self.0
+            .entries()
+            .iter()
+            .map(|entry| (entry.name.clone(), entry.size))
+            .collect()
+    }
+
     fn wait_files(&self) -> Option<Box<dyn cacrremote_platform::file_offer::FileBatch>> {
         self.0.wait().map(|files| {
             Box::new(PromiseBatch(files)) as Box<dyn cacrremote_platform::file_offer::FileBatch>
