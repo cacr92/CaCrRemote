@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 use cacrremote_wire::constants::{
     CONTROL_STREAM, KEYBOARD_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
 };
+use cacrremote_wire::display_resolution::{
+    valid_display_resolution, DisplayResolutionChange, DisplayResolutionInfo,
+    DisplayResolutionPreference,
+};
 use cacrremote_wire::display_stream_id::make_display_stream_id;
 use cacrremote_wire::remote_action::{
     valid_video_settings, HostInfo, Payload, PrivacyCommand, RemoteAction, VideoSettings,
@@ -49,7 +53,11 @@ pub enum DataOutcome {
     VideoSettings(VideoSettings),
     AudioCapture(bool),
     DisplaySelected(i32),
-    HostInformation(HostInfo),
+    DisplayResolution(DisplayResolutionChange),
+    HostInformation {
+        info: HostInfo,
+        preferred_display_resolutions: Vec<DisplayResolutionPreference>,
+    },
     Ignored,
     Invalid,
 }
@@ -81,6 +89,7 @@ pub struct HostSession<B: InputBackend, T: HostTransport, F: FrameSource> {
     pending_video_settings: Option<VideoSettings>,
     selected_display: Option<i32>,
     host_info: Option<HostInfo>,
+    display_resolutions: Vec<DisplayResolutionInfo>,
 }
 
 impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
@@ -98,6 +107,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
             pending_video_settings: None,
             selected_display: None,
             host_info: None,
+            display_resolutions: Vec::new(),
         }
     }
 
@@ -136,6 +146,11 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
         self.host_info = Some(info);
     }
 
+    /// The display modes announced with every host-information message.
+    pub fn set_display_resolutions(&mut self, displays: Vec<DisplayResolutionInfo>) {
+        self.display_resolutions = displays;
+    }
+
     /// Announces to the current controllers after a display or capability change.
     pub fn announce_host_information(&mut self) -> bool {
         let Some(info) = self.host_info.as_ref() else {
@@ -143,6 +158,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
         };
         let action = RemoteAction {
             payload: Payload::HostInformation(info.clone()),
+            display_resolutions: self.display_resolutions.clone(),
             ..RemoteAction::default()
         };
         let message = action.to_json();
@@ -212,7 +228,16 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
                 self.input.backend_mut().set_display(display);
                 DataOutcome::DisplaySelected(display)
             }
-            Payload::HostInformation(info) if control => DataOutcome::HostInformation(info),
+            Payload::DisplayResolution(change) if control => {
+                if !valid_display_resolution(&change.resolution) {
+                    return DataOutcome::Ignored;
+                }
+                DataOutcome::DisplayResolution(change)
+            }
+            Payload::HostInformation(info) if control => DataOutcome::HostInformation {
+                preferred_display_resolutions: action.preferred_display_resolutions,
+                info,
+            },
             _ if !control && !input_stream => DataOutcome::Ignored,
             payload => {
                 let action = RemoteAction { payload, ..action };
@@ -422,11 +447,81 @@ mod tests {
         }
         .to_json();
         let outcome = host.data("peer", CONTROL_STREAM, text.as_bytes(), start);
-        let DataOutcome::HostInformation(info) = outcome else {
+        let DataOutcome::HostInformation {
+            info,
+            preferred_display_resolutions,
+        } = outcome
+        else {
             panic!("expected host information, got {outcome:?}");
         };
         assert_eq!(info.host_name, "Controller");
         assert!(info.supports_chunked_clipboard_text);
+        assert!(preferred_display_resolutions.is_empty());
+    }
+
+    #[test]
+    fn display_resolution_requests_and_preferences_are_surfaced() {
+        let start = Instant::now();
+        let (mut host, _frames) = session(1, 60);
+        host.controller_connected("peer");
+        let change = DisplayResolutionChange {
+            display_id: 0,
+            display_key: "d0".into(),
+            resolution: cacrremote_wire::display_resolution::DisplayResolution {
+                width: 1280,
+                height: 720,
+            },
+            request_id: 4,
+            accepted: false,
+        };
+        let text = RemoteAction {
+            payload: Payload::DisplayResolution(change.clone()),
+            ..RemoteAction::default()
+        }
+        .to_json();
+        assert_eq!(
+            host.data("peer", CONTROL_STREAM, text.as_bytes(), start),
+            DataOutcome::DisplayResolution(change.clone())
+        );
+        let preference = DisplayResolutionPreference {
+            display_key: "d0".into(),
+            resolution: cacrremote_wire::display_resolution::DisplayResolution {
+                width: 1280,
+                height: 720,
+            },
+            pixel_size: None,
+        };
+        let text = RemoteAction {
+            payload: Payload::HostInformation(HostInfo::default()),
+            preferred_display_resolutions: vec![preference.clone()],
+            ..RemoteAction::default()
+        }
+        .to_json();
+        let DataOutcome::HostInformation {
+            preferred_display_resolutions,
+            ..
+        } = host.data("peer", CONTROL_STREAM, text.as_bytes(), start)
+        else {
+            panic!("expected host information");
+        };
+        assert_eq!(preferred_display_resolutions, vec![preference]);
+        let invalid = DisplayResolutionChange {
+            resolution: cacrremote_wire::display_resolution::DisplayResolution {
+                width: 0,
+                height: 720,
+            },
+            ..change
+        };
+        let text = RemoteAction {
+            payload: Payload::DisplayResolution(invalid),
+            ..RemoteAction::default()
+        }
+        .to_json();
+        // The wire encoder rejects an invalid resolution before the session sees it.
+        assert_eq!(
+            host.data("peer", CONTROL_STREAM, text.as_bytes(), start),
+            DataOutcome::Invalid
+        );
     }
 
     #[test]
@@ -576,11 +671,26 @@ mod tests {
             }],
             ..HostInfo::default()
         });
+        host.set_display_resolutions(vec![DisplayResolutionInfo {
+            display_id: 0,
+            display_key: "d0".into(),
+            current: cacrremote_wire::display_resolution::DisplayResolution {
+                width: 1920,
+                height: 1080,
+            },
+            modes: vec![cacrremote_wire::display_resolution::DisplayResolution {
+                width: 1920,
+                height: 1080,
+            }],
+            pixel_size: None,
+        }]);
         host.controller_connected("second");
         let sent = messages.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, CONTROL_STREAM);
         let action = RemoteAction::from_json(&sent[0].1).expect("valid action");
+        assert_eq!(action.display_resolutions.len(), 1);
+        assert_eq!(action.display_resolutions[0].display_key, "d0");
         let Payload::HostInformation(info) = action.payload else {
             panic!("expected host information");
         };

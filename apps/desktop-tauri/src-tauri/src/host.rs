@@ -71,6 +71,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager};
 
 use crate::clipboard::{ClipboardState, HostClipboard, PlatformClipboard};
+use crate::display_modes::{HostResolution, NativeDisplay};
 use crate::transfers::{FileTransferDto, Transfers};
 
 const AUDIO_STREAM: &str = "control_audio";
@@ -247,14 +248,25 @@ fn apply_privacy_admission(
 
 /// Consumes a controller's announcement: clipboard support and the privacy
 /// capability that gates automatic activation.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the host loop forwards each session service it owns"
+)]
 fn handle_host_information(
     controller: &str,
     info: &HostInfo,
+    preferred_display_resolutions: Vec<
+        cacrremote_wire::display_resolution::DisplayResolutionPreference,
+    >,
     clipboard_state: &ClipboardState,
     policy: &mut PrivacySessionPolicy,
     privacy: &PrivacyController,
     automatic_privacy: bool,
+    resolution: &mut HostResolution,
 ) {
+    if !preferred_display_resolutions.is_empty() {
+        resolution.receive(controller, preferred_display_resolutions);
+    }
     clipboard_state.set_support(controller, info.supports_chunked_clipboard_text);
     let automatic = policy.set_supported(controller, info.supports_privacy_screen);
     apply_privacy_admission(policy, privacy, automatic, automatic_privacy);
@@ -1458,6 +1470,13 @@ fn spawn(
         }
         privacy.controller.capture_changed(true);
         let info = host_information(&displays, fps);
+        let mut resolution = HostResolution::new(
+            displays
+                .iter()
+                .map(|display| NativeDisplay { id: display.id })
+                .collect(),
+            crate::display_modes::PlatformResolution,
+        );
         let mut host = HostSession::new(
             input_backend(&displays),
             HostPeers(Arc::clone(&peers)),
@@ -1468,6 +1487,7 @@ fn spawn(
             },
         );
         host.set_host_information(info);
+        host.set_display_resolutions(resolution.announced().to_vec());
         let sends = Arc::new(BrowserSends::new(Arc::clone(&peers)));
         let browser_peers = Arc::clone(&peers);
         let browser_send = Arc::new(
@@ -1585,8 +1605,10 @@ fn spawn(
         let mut capture_retry: Option<Instant> = None;
         #[cfg(target_os = "macos")]
         let mut last_privacy_filter: Option<Instant> = None;
+        let started = Instant::now();
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
             let now = Instant::now();
+            let now_ms = now.duration_since(started).as_millis() as u64;
             if let Some(runtime) = lan.as_ref() {
                 let commands: Vec<LanCommand> = runtime.commands.try_iter().collect();
                 for command in commands {
@@ -1702,6 +1724,7 @@ fn spawn(
                             if trust.begin(&controller, now) {
                                 host.controller_connected(&controller);
                                 lock_request.connected(&controller);
+                                resolution.connected(&controller, now_ms);
                             }
                             let automatic = privacy_policy
                                 .connected(&controller, automatic_privacy.load(Ordering::Relaxed));
@@ -1722,6 +1745,7 @@ fn spawn(
                             sends.forget(&controller);
                             browser.disconnect(&controller);
                             host.controller_disconnected(&controller, now);
+                            resolution.forget(&controller);
                             lock_request.disconnected(
                                 &controller,
                                 lock_on_disconnect.load(Ordering::Relaxed),
@@ -1767,14 +1791,22 @@ fn spawn(
                             } else {
                                 let outcome = host.data(&controller, &stream, &data, now);
                                 match outcome {
-                                    DataOutcome::HostInformation(info) => handle_host_information(
+                                    DataOutcome::HostInformation {
+                                        info,
+                                        preferred_display_resolutions,
+                                    } => handle_host_information(
                                         &controller,
                                         &info,
+                                        preferred_display_resolutions,
                                         &clipboard_state,
                                         &mut privacy_policy,
                                         &privacy.controller,
                                         automatic_privacy.load(Ordering::Relaxed),
+                                        &mut resolution,
                                     ),
+                                    DataOutcome::DisplayResolution(change) => {
+                                        resolution.queue(&controller, change);
+                                    }
                                     DataOutcome::AudioCapture(enabled) => {
                                         audio.set_enabled(
                                             audio_requesters.update(&controller, enabled),
@@ -1818,19 +1850,24 @@ fn spawn(
                         record_incoming(&recent_directory, &controller, false);
                         host.controller_connected(&controller);
                         lock_request.connected(&controller);
+                        resolution.connected(&controller, now_ms);
                         // The controller sent host information while the proof
                         // was in flight; process it now that the session exists.
                         if let Some((stream, data)) = early_host_information {
-                            if let DataOutcome::HostInformation(info) =
-                                host.data(&controller, &stream, &data, now)
+                            if let DataOutcome::HostInformation {
+                                info,
+                                preferred_display_resolutions,
+                            } = host.data(&controller, &stream, &data, now)
                             {
                                 handle_host_information(
                                     &controller,
                                     &info,
+                                    preferred_display_resolutions,
                                     &clipboard_state,
                                     &mut privacy_policy,
                                     &privacy.controller,
                                     automatic_privacy.load(Ordering::Relaxed),
+                                    &mut resolution,
                                 );
                             }
                         }
@@ -1847,6 +1884,7 @@ fn spawn(
                         sends.forget(&controller);
                         browser.disconnect(&controller);
                         host.controller_disconnected(&controller, now);
+                        resolution.forget(&controller);
                         lock_request
                             .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
                         audio.set_enabled(audio_requesters.remove(&controller));
@@ -1867,6 +1905,18 @@ fn spawn(
             }
             let _ = host.take_video_settings();
             host.tick(now);
+            let active_controllers: Vec<String> = host.controllers().cloned().collect();
+            let resolution_tick = resolution.tick(&active_controllers, now);
+            if resolution_tick.announce {
+                host.set_display_resolutions(resolution.announced().to_vec());
+                host.announce_host_information();
+            }
+            for (controller, action) in resolution_tick.replies {
+                let message = action.to_json();
+                if !message.is_empty() {
+                    send_reliable(&peers, &controller, CONTROL_STREAM, message.as_bytes());
+                }
+            }
             clipboard.tick(now);
             transfers.pump(now);
             sends.tick(now);
@@ -2034,6 +2084,7 @@ fn spawn(
             }
             thread::sleep(TICK);
         }
+        resolution.restore_all();
         audio.shutdown();
         transfers.cancel_all();
         sends.stop();

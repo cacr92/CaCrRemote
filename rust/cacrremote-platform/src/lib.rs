@@ -22,6 +22,7 @@ pub mod macos_privacy;
 pub mod macos_privacy_capture;
 #[cfg(target_os = "macos")]
 pub mod macos_privacy_display;
+#[cfg(target_os = "macos")]
 pub mod macos_resolution;
 #[cfg(target_os = "macos")]
 pub mod macos_sck;

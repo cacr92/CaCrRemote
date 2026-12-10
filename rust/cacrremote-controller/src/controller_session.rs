@@ -406,6 +406,7 @@ pub struct ControllerSession {
     control: bool,
     preview_supported: bool,
     resolution: bool,
+    preferred_display_resolutions: Vec<DisplayResolutionPreference>,
     high_frame_rate: bool,
     fps15: bool,
     bandwidth: bool,
@@ -523,6 +524,7 @@ impl ControllerSession {
             control: false,
             preview_supported: false,
             resolution: false,
+            preferred_display_resolutions: Vec::new(),
             high_frame_rate: false,
             fps15: false,
             bandwidth: false,
@@ -846,6 +848,7 @@ impl ControllerSession {
                 if let Payload::HostInformation(info) = &mut hello.payload {
                     info.supports_chunked_clipboard_text = true;
                 }
+                hello.preferred_display_resolutions = self.preferred_display_resolutions.clone();
                 let hello = hello.to_json();
                 self.send(CONTROL_STREAM, hello.as_bytes());
                 let mute = RemoteAction {
@@ -1401,6 +1404,14 @@ impl ControllerSession {
     /// first host information advertises video settings support.
     pub fn set_saved_video_settings(&mut self, settings: Option<VideoSettings>) {
         self.saved_video_settings = settings.filter(valid_video_settings);
+    }
+
+    /// Remembered per-display modes the host should restore on connect.
+    pub fn set_preferred_display_resolutions(
+        &mut self,
+        preferences: Vec<DisplayResolutionPreference>,
+    ) {
+        self.preferred_display_resolutions = preferences;
     }
 
     /// Asks the host to switch the streamed display to `width`x`height`.
@@ -3141,6 +3152,30 @@ mod tests {
             panic!("expected host information");
         };
         assert!(info.supports_chunked_clipboard_text);
+    }
+
+    #[test]
+    fn remembered_display_modes_are_sent_in_the_hello() {
+        let mut harness = harness();
+        let preference = DisplayResolutionPreference {
+            display_key: "d0".into(),
+            resolution: DisplayResolution {
+                width: 1280,
+                height: 720,
+            },
+            pixel_size: None,
+        };
+        harness
+            .session
+            .set_preferred_display_resolutions(vec![preference.clone()]);
+        harness.connect();
+        let (_, hello) = harness
+            .sent()
+            .into_iter()
+            .find(|(stream, _)| stream == CONTROL_STREAM)
+            .expect("hello");
+        let action = RemoteAction::from_json(&hello).expect("hello json");
+        assert_eq!(action.preferred_display_resolutions, vec![preference]);
     }
 
     #[test]

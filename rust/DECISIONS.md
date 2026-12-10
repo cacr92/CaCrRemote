@@ -437,3 +437,35 @@ DXGI/WGC，属于已登记的剩余能力。自启动使用每用户 `Run` 项�
 广播而非每控制端暂停意味着未请求音频的控制端也会收到帧，但控制端在开关关闭
 时丢弃，不会播放。Windows 后端只做到目标交叉 check+clippy，需 Windows 实机
 播放音频验证；macOS 已在本机完成单测、构建与真实系统提示音采集验证。Linux 相关采集已随 ADR-015 删除。
+
+## ADR-018 被控端显示分辨率：在已广告的显示键与模式内同步切换，断开后恢复
+
+**状态**：已接受（2026-12-10）
+
+**背景**：控制端早已能展示分辨率下拉并发送 `display_resolution` 请求，但
+Rust 被控端从不广告模式列表，也不处理请求，导致该功能两端都是死路。C++ 参考
+实现由 `display_resolution_runtime` 在主线程串行查询/应用模式，控制器请求
+经准入队列执行，最后一个控制端断开后恢复本轮首次调整前的模式。
+
+**决策**：
+- `macos_resolution` 在原有纯策略 `choose_display_modes` 之外补齐 CoreGraphics
+  查询/应用/恢复：按显示 id 枚举（含 `kCGDisplayShowDuplicateLowResolutionModes`
+  以便显示 Retina 缩放模式），只接受已广告的 `display_key` 与模式；应用后
+  重新读取确认，失败立即回滚；恢复闭包持有原始 `CGDisplayMode`。
+- 原生显示键用 `id|vendor:model:serial`，而不是 C++ 的 `id|UUID`：绑定的
+  `objc2-core-graphics` 未导出 `CGDisplayCreateUUIDFromDisplayID`，而这三项
+  同样标识同一物理输出，且键只在被控端与控制端之间回传，不跨实现兼容。
+- `HostSession` 在 host-information 中附带模式列表；控制流上的
+  `Payload::DisplayResolution` 成为 `DataOutcome::DisplayResolution`，并在
+  `DataOutcome::HostInformation` 中一并透出控制端的记住偏好。
+- Tauri 新增 `display_modes::HostResolution`：2s 轮询并对变化重新广告；
+  请求在主循环内同步应用并回 `DisplayResolutionStatus`（回带最新列表）；
+  启动偏好只应用一次；最后一个控制端断开后每 2s 重试恢复；停机强制恢复。
+  Windows 后端暂返回空列表，因此不广告该能力。
+- 控制端在 hello 中携带按远端设备记住的 `preferred_display_resolutions`；
+  被控端在准入后重新应用仍受支持的模式。
+
+**后果**：macOS 被控端的远程分辨率切换与重连恢复恢复为可用；切换不重启
+ScreenCaptureKit 流（与原实现一致），输入坐标按归一化映射不受分辨率影响。
+Windows 被控端仍需补 `display_resolution_win` 等价后端；在此之前 Windows
+不广告分辨率能力，控制端会隐藏该下拉。

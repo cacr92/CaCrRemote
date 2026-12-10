@@ -6,6 +6,7 @@
 //! MiniRTC session.
 
 mod clipboard;
+mod display_modes;
 mod gallery;
 mod host;
 mod session;

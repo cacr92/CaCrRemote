@@ -296,11 +296,18 @@ impl Session {
             .join("remote_display_resolutions.json");
         let settings_key =
             serde_json::json!(["signal", options.host, options.port, device]).to_string();
-        let saved_video = self.display_settings.lock().ok().and_then(|mut target| {
-            target.store.load(&settings_path);
-            target.key = settings_key;
-            target.store.video_settings(&target.key)
-        });
+        let (saved_video, saved_resolutions) = self
+            .display_settings
+            .lock()
+            .map(|mut target| {
+                target.store.load(&settings_path);
+                target.key = settings_key;
+                (
+                    target.store.video_settings(&target.key),
+                    target.store.resolutions(&target.key),
+                )
+            })
+            .unwrap_or((None, Vec::new()));
         // One fractional wheel remainder per axis, fresh for every connection.
         if let Ok(mut scroll) = self.scroll.lock() {
             *scroll = ScrollAccumulator::default();
@@ -319,6 +326,7 @@ impl Session {
             device_name,
         );
         session.set_saved_video_settings(saved_video);
+        session.set_preferred_display_resolutions(saved_resolutions);
         session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
         let peer_config = cacrremote_client::controller_peer_config(&options);
         cacrremote_client::connect(&mut session, options, device, &credential, &peer_config)?;
@@ -379,11 +387,18 @@ impl Session {
             .unwrap_or_else(|| Path::new("."))
             .join("remote_display_resolutions.json");
         let settings_key = serde_json::json!(["lan", address, port]).to_string();
-        let saved_video = self.display_settings.lock().ok().and_then(|mut target| {
-            target.store.load(&settings_path);
-            target.key = settings_key;
-            target.store.video_settings(&target.key)
-        });
+        let (saved_video, saved_resolutions) = self
+            .display_settings
+            .lock()
+            .map(|mut target| {
+                target.store.load(&settings_path);
+                target.key = settings_key;
+                (
+                    target.store.video_settings(&target.key),
+                    target.store.resolutions(&target.key),
+                )
+            })
+            .unwrap_or((None, Vec::new()));
         if let Ok(mut scroll) = self.scroll.lock() {
             *scroll = ScrollAccumulator::default();
         }
@@ -448,6 +463,7 @@ impl Session {
         }
         adapter.attach(peer);
         session.set_saved_video_settings(saved_video);
+        session.set_preferred_display_resolutions(saved_resolutions);
         session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
         session.set_device_trust(None, "", "");
         session.connect_direct(
