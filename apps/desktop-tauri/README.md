@@ -80,7 +80,8 @@ environment variables.
   the NSIS install (registry `InstallLocation` check, private staging, UAC,
   maintenance mutex, service stop/restore, restart) exactly like the C++
   updater.
-- Saving settings applies the macOS login item; the app starts hosting when an
+- Saving settings applies the login item (macOS LaunchAgent, Windows logon
+  task); the app starts hosting when an
   identity exists and shows a tray icon (show, settings, quit), hiding the
   window instead of exiting. One instance owns the same per-user `flock` roles
   as the C++ client, and the update helper waits on them after the window
@@ -96,6 +97,10 @@ recording and accessibility grants.
 Hosting works on macOS (ScreenCaptureKit + CGEvent) and Windows (WGC → DXGI →
 GDI capture with SendInput injection, text and file clipboard, per-user
 autostart, the usbmmidd virtual display for headless hosts, and elevated NSIS
-updates). The Windows service with lock-screen/secure-desktop access and the
-display-off privacy mode are still being migrated; Linux is not supported.
-Microphone capture and conversation unlock still follow the platform units.
+updates). Saving settings applies the login item on both platforms, and an
+opt-in daemon (the same binary started with `--mac-daemon` or
+`--windows-daemon`) restarts the client after an abnormal exit while a normal
+quit, sign-out or power-off disarms it. The Windows service with
+lock-screen/secure-desktop access and the display-off privacy mode are still
+being migrated; Linux is not supported. Microphone capture and conversation
+unlock still follow the platform units.

@@ -936,3 +936,38 @@ IME、非美式布局与各远端平台的文本注入仍需实机验证。原�
 3 项单测覆盖记录往返、旧版打包迁移与尺寸边界，`x86_64-pc-windows-msvc`
 交叉 clippy 通过；注册表写入与真实多显示器/热插拔场景仍需 Windows
 实机验证。
+
+## ADR-034 桌面异常退出守护进程：同二进制看门狗，保存即启停
+
+**状态**：已接受（2026-12-10）
+
+**背景**：原 C++ 桌面端有可选的“守护进程”：GUI 以 `--mac-daemon`/`--windows-daemon`
+启动同一可执行文件作为看门狗，GUI 异常退出时 1 秒后重新拉起，正常退出、
+注销或关机则解除。Tauri 迁移已有配置项和设置页开关，但没有平台监督进程，
+开关保存后无任何效果。
+
+**决策**：
+- `cacrremote-platform::runtime_daemon` 只识别 argv[1]，转发到
+  `runtime_daemon_macos` / `runtime_daemon_windows`；Tauri `run()` 在隐私
+  守卫之后、单实例锁之前处理它，看门狗不会创建窗口或占用实例角色。
+- macOS：GUI 建 `socketpair`，子进程经 `posix_spawn` 把控制端放到 fd 3，
+  仅继承 stdio 与控制套接字（`POSIX_SPAWN_CLOEXEC_DEFAULT`）；看门狗校验
+  `SOCK_STREAM`、`getpeereid` 与 euid，用 kqueue `EVFILT_PROC`/`NOTE_EXIT`
+  等待原进程，收到 `S` 或对端关闭即退出，`A` 表示已武装。`NSWorkspace`
+  关机/注销通知使看门狗在 GUI 退出后不重启。
+- Windows：GUI 以可继承的停止/就绪事件和
+  `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 启动子进程，子进程只继承这两个事件
+  和原进程句柄；隐藏的普通窗口处理 `WM_QUERYENDSESSION`/`WM_ENDSESSION`，
+  循环用 `MsgWaitForMultipleObjectsEx` 同时等原进程、停止事件与窗口消息。
+  命令行按原 C++ 算法引号化，重启时复用原 GUI 参数。
+- `set_enabled` 在保存设置时立即启停；失败回滚配置并返回
+  “Cannot configure restart after abnormal exit”。`save_settings` 只在开关
+  变化时调用，避免每次保存都重建看门狗。
+- `run()` 在 `RunEvent::Exit` 调用 `shutdown(false)`；启动时若配置已开启则
+  在 `initialize()` 后立即武装。正常退出期间到进程真正结束只有毫秒级窗口，
+  与原实现一致。
+
+**后果**：设置页的守护进程开关恢复原行为。1 项参数单测 + 1 项集成测试
+（启动真实二进制、经 fd 3 完成 `R`/`A`/`A` 握手，`S` 后以 0 退出）通过；
+macOS 与 `x86_64-pc-windows-msvc` clippy 通过。异常退出后的实际重启、
+注销/关机解除与 Windows 会话结束路径仍需在对应平台实机验证。

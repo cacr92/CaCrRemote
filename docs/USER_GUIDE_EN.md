@@ -70,7 +70,7 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 
 **IP direct only** closes active ID sessions and stops public and self-hosted ID signaling. IP sessions keep using the direct password and the configured trusted-device policy. Choose another mode to resume ID access.
 
-- On **Windows**, select **IP direct only** in the installed Release client and save to keep using the host’s LAN address, port and direct IP password after a restart. Without a physical monitor, the virtual display driver prepared by the installer provides a capture surface. Windows service, pre-sign-in access and Auto Start are not available in the current Rust desktop build.
+- On **Windows**, select **IP direct only** in the installed Release client and save to keep using the host’s LAN address, port and direct IP password after a restart. Without a physical monitor, the virtual display driver prepared by the installer provides a capture surface. Windows service, pre-sign-in access and secure-desktop control are not available in the current Rust desktop build.
 - **This is not a network firewall.** ID password changes, device presence, and announcements require signaling and are unavailable in IP-only mode. IP passwords and trusted-device authentication still work locally. Independent app update checks and links can still use the network.
 
 ### Connect from a browser
@@ -251,8 +251,8 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 | Lock screen on disconnect | Off by default. When enabled, CaCrRemote requests a desktop lock after the last controller disconnects, on desktops that support locking. |
 | Network proxy | In Network settings, select the system proxy or enter a manual HTTP or SOCKS5 endpoint. Enter credentials separately if needed. Check tests the draft against the ID signaling service. Save applies it to incoming and outgoing ID sessions on this computer. Select No proxy to restore your previous connection policy. |
 | Self-Hosted Config | Click Edit to set the server address and signaling port, then enable the switch on the right |
-| Auto Start and pre-sign-in access | Not available in the current Rust desktop build. Windows service, pre-sign-in access and Auto Start are not implemented. On macOS you can save the “login item” setting to start the client after the user signs in. |
-| Restart after abnormal exit (daemon) | Not available in the current Rust desktop build. |
+| Auto Start | Enables or disables the login item as soon as you save. Windows registers an elevated logon task (a Run entry in debug builds); macOS installs a LaunchAgent. The client starts in the system tray after the user signs in. The Windows service and pre-sign-in access are not part of this build. |
+| Restart after abnormal exit (daemon) | Enables or disables automatic restart after an abnormal exit as soon as you save, with no program restart needed; a normal quit or sign-out does not restart the client. |
 | File Save Path | Choose where received files are saved |
 
 With a network proxy enabled, the computer connects to both signaling and the TURN/TCP or TURN/TLS relay through that proxy. The proxy must permit both destinations. A successful check confirms ID signaling connectivity. Relay connectivity is verified when a session starts. HTTP 403 means the proxy refused the displayed target. HTTP 407 means it requires authentication. The default public signaling port is TCP 9099. Self-hosted connections use the configured port.
@@ -390,7 +390,7 @@ The Windows desktop client captures with Windows Graphics Capture (falling back 
 
 ### Not available in the current build
 
-The current Rust desktop build does **not** provide a Windows service, pre-sign-in access, secure-desktop control, Auto Start, or automatic restart after an abnormal exit (daemon). Remote control of the Windows sign-in screen, lock screen, or secure desktop, and automatic unlock with the Windows account password, are therefore unavailable. Connect after the host user has signed in and CaCrRemote is running.
+The current Rust desktop build does **not** provide a Windows service, pre-sign-in access, or secure-desktop control. Remote control of the Windows sign-in screen, lock screen, or secure desktop, and automatic unlock with the Windows account password, are therefore unavailable. Auto Start launches the client after that user signs in, and the daemon restarts it one second after an abnormal exit. Connect after the host user has signed in and CaCrRemote is running.
 
 Microphone capture on a Windows host is also not implemented; microphone forwarding currently depends on a macOS host.
 

@@ -310,10 +310,12 @@ fn save_settings(
     let previous_ip_direct = config.is_ip_direct_enabled();
     let previous_ip_only = config.is_ip_direct_only();
     let previous_autostart = config.is_autostart_enabled();
+    let previous_daemon = config.is_daemon_enabled();
     settings.apply(&mut config)?;
     let ip_direct = config.is_ip_direct_enabled();
     let ip_only = config.is_ip_direct_only();
     let autostart = config.is_autostart_enabled();
+    let daemon = config.is_daemon_enabled();
     drop(config);
     if autostart != previous_autostart && !apply_autostart(autostart) {
         // Keep the stored preference in step with the login item that exists.
@@ -321,6 +323,15 @@ fn save_settings(
             let _ = config.set_autostart(previous_autostart);
         }
         return Err("Cannot configure autostart".into());
+    }
+    if daemon != previous_daemon
+        && cacrremote_platform::runtime_daemon::set_enabled(daemon).is_err()
+    {
+        // Keep the stored preference in step with the watcher that exists.
+        if let Ok(mut config) = state.config.lock() {
+            let _ = config.set_daemon(previous_daemon);
+        }
+        return Err("Cannot configure restart after abnormal exit".into());
     }
     // Turning on IP-only mode stops the ID-signaling host and controller,
     // like `StopIdConnections` in the C++ client.
@@ -1144,6 +1155,12 @@ pub fn run() {
             cacrremote_platform::macos_privacy_display::run_mac_privacy_display_guard(),
         );
     }
+    // The crash-recovery watcher is this same binary; keep it away from the
+    // window and the single-instance locks, like the original daemon argument.
+    let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(code) = cacrremote_platform::runtime_daemon::run(&arguments) {
+        std::process::exit(code);
+    }
     // One instance per user, matching the desktop launcher; the update helper
     // waits on these same locks after the window closes.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -1163,6 +1180,19 @@ pub fn run() {
         return;
     }
     let state = initialize();
+    // The watcher reuses the executable and the GUI arguments, so initialize it
+    // before the first setting can start it.
+    let daemon_enabled = state
+        .config
+        .lock()
+        .map(|config| config.is_daemon_enabled())
+        .unwrap_or(false);
+    cacrremote_platform::runtime_daemon::initialize(std::env::args_os().skip(1).collect());
+    if daemon_enabled {
+        if let Err(error) = cacrremote_platform::runtime_daemon::set_enabled(true) {
+            log_warn!("Could not start the crash-recovery watcher: {error}");
+        }
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
@@ -1291,6 +1321,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running the CaCrRemote desktop app");
     app.run(|_app, _event| {
+        if let tauri::RunEvent::Exit = _event {
+            // A normal quit disarms the watcher; only an abnormal exit restarts.
+            cacrremote_platform::runtime_daemon::shutdown(false);
+        }
         // A Dock click on macOS reopens the hidden window, as the C++ tray does.
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = _event {

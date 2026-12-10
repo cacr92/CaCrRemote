@@ -40,6 +40,11 @@ pub mod macos_system_info;
 pub mod macos_update;
 pub mod nv12_scaler;
 pub mod privacy_controller;
+pub mod runtime_daemon;
+#[cfg(target_os = "macos")]
+pub mod runtime_daemon_macos;
+#[cfg(target_os = "windows")]
+pub mod runtime_daemon_windows;
 pub mod sdr_color;
 pub mod single_instance;
 pub mod speaker_capture;

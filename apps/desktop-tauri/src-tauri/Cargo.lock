@@ -464,6 +464,7 @@ dependencies = [
  "cacrremote-minirtc",
  "cacrremote-platform",
  "cacrremote-wire",
+ "libc",
  "serde",
  "serde_json",
  "tauri",
