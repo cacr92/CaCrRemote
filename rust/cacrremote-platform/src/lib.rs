@@ -61,6 +61,8 @@ pub mod windows_send_input;
 pub mod windows_speaker;
 #[cfg(target_os = "windows")]
 pub mod windows_system_info;
+#[cfg(target_os = "windows")]
+pub mod windows_wgc_capture;
 
 pub use captured_nv12_frame::{CapturedFrame, FramePool};
 pub use windows_capture::{DisplayInfo, DisplayPresence, ScreenCaptureMethod};

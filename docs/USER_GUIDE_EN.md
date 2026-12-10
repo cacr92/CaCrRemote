@@ -384,7 +384,7 @@ These are development builds. Follow the [HarmonyOS build guide](../apps/harmony
 
 ## Windows capture and headless hosts
 
-The Windows desktop client captures with GDI automatically; no manual setting is required. Without a physical monitor, the Amyuni `usbmmidd_v2` virtual display driver prepared by the installer provides a capture surface. If the driver is unavailable, resolution or frame rate may be limited.
+The Windows desktop client captures with Windows Graphics Capture (falling back to GDI) automatically; no manual setting is required. Without a physical monitor, the Amyuni `usbmmidd_v2` virtual display driver prepared by the installer provides a capture surface. If the driver is unavailable, resolution or frame rate may be limited.
 
 ### Not available in the current build
 

@@ -125,7 +125,7 @@ SessionView 用户输入 / ConnectView 连接
 ```text
 invoke("start_host")
   → host.rs 创建 MiniRTC Peer 并公告 HostInfo
-  → cacrremote-platform 采集后端按显示器取帧（macOS ScreenCaptureKit / Windows GDI）
+  → cacrremote-platform 采集后端按显示器取帧（macOS ScreenCaptureKit / Windows WGC，GDI 回退）
   → 帧按 DisplayN 流发送；输入回调交给平台注入（CGEvent / SendInput）
   → 剪贴板、文件推送、文件浏览、公告与在线状态在主机循环内处理
   → host 事件与 host_snapshot 返回状态

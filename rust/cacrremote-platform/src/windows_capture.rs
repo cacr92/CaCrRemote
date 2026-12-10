@@ -809,18 +809,30 @@ pub fn shared_captured_cursor_state() -> &'static CapturedCursorState {
 /// into a top-down DIB section. Odd dimensions are rejected like the GDI
 /// backend's `width & ~1` crop.
 pub fn bgra_to_nv12(bgra: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
+    bgra_to_nv12_strided(bgra, width, height, width.checked_mul(4)?)
+}
+
+/// The same conversion for a D3D staging texture, whose rows are
+/// `row_pitch` apart and may carry padding past `width * 4`.
+pub fn bgra_to_nv12_strided(
+    bgra: &[u8],
+    width: usize,
+    height: usize,
+    row_pitch: usize,
+) -> Option<Vec<u8>> {
     if width < 2 || height < 2 || width % 2 != 0 || height % 2 != 0 {
         return None;
     }
-    let pixels = width.checked_mul(height)?;
-    if bgra.len() < pixels.checked_mul(4)? {
+    if row_pitch < width.checked_mul(4)? || bgra.len() < row_pitch.checked_mul(height)? {
         return None;
     }
+    let pixels = width.checked_mul(height)?;
     let luma_size = pixels;
     let chroma_size = pixels / 2;
     let mut nv12 = vec![0u8; luma_size + chroma_size];
     let (luma, chroma) = nv12.split_at_mut(luma_size);
-    let sample = |offset: usize| {
+    let sample = |row: usize, column: usize| {
+        let offset = row * row_pitch + column * 4;
         let pixel = &bgra[offset..offset + 4];
         (
             i32::from(pixel[2]),
@@ -830,18 +842,17 @@ pub fn bgra_to_nv12(bgra: &[u8], width: usize, height: usize) -> Option<Vec<u8>>
     };
     for row in (0..height).step_by(2) {
         for column in (0..width).step_by(2) {
-            let top = row * width + column;
-            let bottom = top + width;
-            let (r0, g0, b0) = sample(top * 4);
-            let (r1, g1, b1) = sample((top + 1) * 4);
-            let (r2, g2, b2) = sample(bottom * 4);
-            let (r3, g3, b3) = sample((bottom + 1) * 4);
+            let (r0, g0, b0) = sample(row, column);
+            let (r1, g1, b1) = sample(row, column + 1);
+            let (r2, g2, b2) = sample(row + 1, column);
+            let (r3, g3, b3) = sample(row + 1, column + 1);
             for (index, (r, g, b)) in [(r0, g0, b0), (r1, g1, b1), (r2, g2, b2), (r3, g3, b3)]
                 .into_iter()
                 .enumerate()
             {
                 let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-                luma[top + index % 2 + (index / 2) * width] = y.clamp(0, 255) as u8;
+                let start = row * width + column;
+                luma[start + index % 2 + (index / 2) * width] = y.clamp(0, 255) as u8;
             }
             let r = (r0 + r1 + r2 + r3 + 2) / 4;
             let g = (g0 + g1 + g2 + g3 + 2) / 4;
@@ -958,6 +969,24 @@ mod tests {
         assert!(bgra_to_nv12(&[0; 16], 2, 4).is_none());
         assert!(bgra_to_nv12(&[0; 15], 2, 2).is_none());
         assert!(bgra_to_nv12(&[], 2, 2).is_none());
+    }
+
+    #[test]
+    fn a_padded_staging_row_converts_like_a_packed_one() {
+        // Two 4x2 frames: BGRA pixels with a 4-byte pad after each row.
+        let packed: Vec<u8> = (0..32).map(|value| value as u8).collect();
+        let mut padded = Vec::new();
+        for row in packed.chunks(16) {
+            padded.extend_from_slice(row);
+            padded.extend_from_slice(&[0xAA; 4]);
+        }
+        assert_eq!(
+            bgra_to_nv12_strided(&padded, 4, 2, 20),
+            bgra_to_nv12(&packed, 4, 2)
+        );
+        // A pitch narrower than the image, or a short buffer, is rejected.
+        assert!(bgra_to_nv12_strided(&padded, 4, 2, 12).is_none());
+        assert!(bgra_to_nv12_strided(&padded[..20], 4, 2, 20).is_none());
     }
 
     #[test]

@@ -389,9 +389,9 @@ Tauri 窗口内运行。
   收口，逐处带 `// SAFETY:`。
 - BGRA→NV12 不引入 libyuv：在 `windows_capture` 实现可移植的 BT.601
   有限范围 2x2 色度平均转换，macOS 上单测。
-- 采集后端顺序：当前仅提供 GDI（DXGI/WGC 未移植），如何时启用哪种后端
-  的策略（`capture_backend_policy`）已可移植并通过单测；未来补 DXGI/WGC
-  不改调用方接口。
+- 采集后端顺序：GDI 是最终回退，Auto 先试 WGC（ADR-021），DXGI 尚未移植；
+  如何时启用哪种后端的策略（`capture_backend_policy`）已可移植并通过单测，
+  补 DXGI 不改调用方接口。
 - `cacrremote-minirtc-sys/build.rs` 改用运行时读取 `CARGO_CFG_TARGET_OS`
   判断目标平台，避免交叉 `cargo check --target x86_64-pc-windows-msvc` 时
   在 macOS 主机上输出 Apple framework 链接指令。
@@ -399,10 +399,12 @@ Tauri 窗口内运行。
 **后果**：Windows 被控端具备可用的屏幕采集、输入注入、文本剪贴板与
 登录自启动；Windows 目标 `cargo check` 不需 Windows SDK，但实际链接/运行
 仍需 Windows 实机验证。GDI 在独占全屏、HDR、受保护内容等场景弱于
-DXGI/WGC，属于已登记的剩余能力。自启动使用每用户 `Run` 项而不是原实现
-的任务计划，因此不会以“最高可用”令牌启动；Windows 隐私屏、服务会话、
-共享配置、虚拟显示器创建与原生文件剪贴板仍缺失，`HostInfo` 如实公告
-`supports_privacy_screen=false`、`supports_file_clipboard=false`。
+DXGI/WGC，因此 Auto 顺序先试 WGC、再落到 GDI；DXGI 仍属已登记的剩余能力。
+自启动使用每用户 `Run` 项而不是原实现
+的任务计划，因此不会以“最高可用”令牌启动；Windows 服务会话、
+共享配置、虚拟显示器创建与原生文件剪贴板仍缺失。隐私屏由 ADR-020 提供，
+`HostInfo` 如实广告 `supports_privacy_screen`；`supports_file_clipboard`
+仍为 false。
 `src-tauri` 的 Windows 交叉 check 仍会被 `aws-lc-sys` 的 `windows.h` 需求
 阻断（依赖链 `ureq → rustls-platform-verifier → rustls → aws-lc-rs`），
 与被控端代码无关；Windows 构建与测试由 CI 的 `windows-2022` 作业覆盖。
@@ -530,3 +532,30 @@ C++ 参考实现用 Win32 触摸注入处理，Windows 10 1803 起还提供合�
 采集排除与钩子行为只有 `x86_64-pc-windows-msvc` 交叉 check/clippy，需 Windows
 实机验证。若 `WDA_EXCLUDEFROMCAPTURE` 在旧系统不可用，启用会失败并报告需要
 Windows 10 2004 或更新。
+
+## ADR-021 Windows 采集：WGC 优先、GDI 回退
+
+**状态**：已接受（2026-12-10）
+
+**背景**：Windows 被控端此前只有 GDI 采集；原实现的 Auto 顺序是
+`DXGI, WGC, GDI`，而 DXGI Desktop Duplication 尚未移植。只用 GDI 会失去
+GPU 侧采集与光标/受保护内容的正确路径，也不符合“功能不变”的要求。
+
+**决策**：
+- 新增 `windows_wgc_capture`：`IGraphicsCaptureItemInterop::CreateForMonitor`
+  取得显示器项，`Direct3D11CaptureFramePool::CreateFreeThreaded` 以 BGRA8
+  建池，`FrameArrived` 在 WGC 线程上把帧复制到 staging texture 并读回，
+  经 `bgra_to_nv12_strided` 转 NV12（D3D 行距可大于 `width * 4`）。
+- 采集按请求的 `fps` 丢帧：帧到达早于单调时钟截止时间就关闭该帧，不排队，
+  避免高刷新率显示器把延迟堆起来。
+- 非 BGRA8（HDR/受保护表面）或过小的帧直接丢弃；`GraphicsCaptureSession::
+  IsSupported` 为假、显示器项/帧池/会话创建失败、DRM 或安全桌面拒绝时
+  `start` 返回错误，由被控端按 Auto 顺序回退 GDI。
+- 不实现 DXGI Desktop Duplication：WGC 已覆盖显示器采集与光标，DXGI 的
+  独占全屏/HDR 细节留待后续平台单元；HDR 帧目前仍回退 GDI 的 SDR 路径。
+
+**后果**：Windows 被控端默认走 WGC，旧系统或不支持的桌面自动落到 GDI，
+`supports_native_touch`/隐私屏等能力不受影响。WGC 路径只在
+`x86_64-pc-windows-msvc` 下做过 check/clippy，帧读回、光标与分辨率变化时的
+池行为需要 Windows 实机验证；显示器分辨率变化后帧池尺寸保持创建时的大小，
+若 WGC 不再出帧，宿主会在下一次采集重启时重建。

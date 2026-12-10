@@ -2858,7 +2858,10 @@ struct Bounds {
 #[cfg(target_os = "macos")]
 type CaptureHandle = cacrremote_platform::macos_sck::SckCapturer;
 #[cfg(target_os = "windows")]
-type CaptureHandle = cacrremote_platform::windows_gdi_capture::GdiCapturer;
+enum CaptureHandle {
+    Wgc(cacrremote_platform::windows_wgc_capture::WgcCapturer),
+    Gdi(cacrremote_platform::windows_gdi_capture::GdiCapturer),
+}
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 type CaptureHandle = ();
 
@@ -2933,10 +2936,10 @@ fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Ve
 fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Vec<CaptureHandle> {
     use cacrremote_platform::windows_capture::DisplayInfo;
     use cacrremote_platform::windows_gdi_capture::GdiCapturer;
+    use cacrremote_platform::windows_wgc_capture::WgcCapturer;
 
     let mut capturers = Vec::new();
     for display in displays {
-        let queues = Arc::clone(queues);
         let index = display.index;
         let info = DisplayInfo::with_primary(
             display.handle,
@@ -2947,11 +2950,21 @@ fn start_capture(queues: &Arc<Queues>, displays: &[DisplaySpec], fps: u32) -> Ve
             (display.bounds.x + display.bounds.width) as i32,
             (display.bounds.y + display.bounds.height) as i32,
         );
-        let started = GdiCapturer::start(info, fps, true, move |frame| {
-            queues.push(index, frame.width, frame.height, frame.nv12)
+        // Auto order: WGC first, GDI when the OS or the desktop refuses it.
+        let wgc_queues = Arc::clone(queues);
+        let started = WgcCapturer::start(info.clone(), fps, true, move |frame| {
+            wgc_queues.push(index, frame.width, frame.height, frame.nv12)
         });
         if let Ok(capturer) = started {
-            capturers.push(capturer);
+            capturers.push(CaptureHandle::Wgc(capturer));
+            continue;
+        }
+        let gdi_queues = Arc::clone(queues);
+        let started = GdiCapturer::start(info, fps, true, move |frame| {
+            gdi_queues.push(index, frame.width, frame.height, frame.nv12)
+        });
+        if let Ok(capturer) = started {
+            capturers.push(CaptureHandle::Gdi(capturer));
         }
     }
     capturers
