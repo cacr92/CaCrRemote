@@ -303,6 +303,76 @@ pub fn build_secure_text_input_command(text: &str, stage: &str, desktop: &str) -
     )
 }
 
+/// `ParseSecureTextInputCommand`: same length bound and required string
+/// fields; the caller never gets to choose the desktop it was not asked for.
+pub fn parse_secure_text_input_command(command: &str) -> Option<SecureTextInputRequest> {
+    if !secure_text_command_fits(command) {
+        return None;
+    }
+    let body = command.strip_prefix(SECURE_TEXT_INPUT_PREFIX)?;
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let object = value.as_object()?;
+    let text = object.get("text")?.as_str()?;
+    let stage = object.get("stage")?.as_str()?;
+    let desktop = object.get("desktop")?.as_str()?;
+    validate_secure_text_input(text, stage, desktop)
+}
+
+/// `BuildSecureInputHelperKeyboardCommand`: the GUI's observed stage and
+/// desktop are appended only when the service has them.
+pub fn build_secure_keyboard_command(
+    key_code: i32,
+    is_down: bool,
+    scan_code: u32,
+    extended: bool,
+    stage: &str,
+    desktop: &str,
+) -> String {
+    let mut command = format!(
+        "{SECURE_INPUT_KEYBOARD_PREFIX}{key_code}:{}:{scan_code}:{}",
+        i32::from(is_down),
+        i32::from(extended)
+    );
+    if !stage.is_empty() {
+        command.push(':');
+        command.push_str(stage);
+        if !desktop.is_empty() {
+            command.push(':');
+            command.push_str(desktop);
+        }
+    }
+    command
+}
+
+/// `BuildSecureInputHelperMouseCommand`.
+pub fn build_secure_mouse_command(
+    x: i32,
+    y: i32,
+    wheel: i32,
+    flag: i32,
+    relative: bool,
+    stage: &str,
+    desktop: &str,
+) -> String {
+    let mut command = format!(
+        "{}{x}:{y}:{wheel}:{flag}",
+        if relative {
+            SECURE_INPUT_RELATIVE_MOUSE_PREFIX
+        } else {
+            SECURE_INPUT_MOUSE_PREFIX
+        }
+    );
+    if !stage.is_empty() {
+        command.push(':');
+        command.push_str(stage);
+        if !desktop.is_empty() {
+            command.push(':');
+            command.push_str(desktop);
+        }
+    }
+    command
+}
+
 /// The helper prefixes secure desktop input with the GUI's observed stage so a
 /// stale transition still reaches the right desktop.
 pub fn desktop_name_for_interactive_stage<'a>(
@@ -672,6 +742,46 @@ mod tests {
         );
         assert!(build_secure_text_input_command("x", "", "")
             .starts_with("text:{\"desktop\":\"\",\"stage\":\"\""));
+    }
+
+    #[test]
+    fn text_command_parses_back_into_the_request() {
+        let command = build_secure_text_input_command("pä\"ss", "credential-ui", "Winlogon");
+        let request = parse_secure_text_input_command(&command).unwrap();
+        assert_eq!(request.text, "pä\"ss");
+        assert_eq!(request.stage, "credential-ui");
+        assert_eq!(request.desktop, "Winlogon");
+        assert!(parse_secure_text_input_command("text:not-json").is_none());
+        assert!(parse_secure_text_input_command("text:{\"text\":\"x\"}").is_none());
+        assert!(parse_secure_text_input_command(
+            "text:{\"desktop\":\"\",\"stage\":\"\",\"text\":\"\"}"
+        )
+        .is_none());
+        assert!(parse_secure_text_input_command("keyboard:65:1").is_none());
+    }
+
+    #[test]
+    fn helper_commands_append_only_the_known_tail() {
+        assert_eq!(
+            build_secure_keyboard_command(65, true, 30, false, "", ""),
+            "keyboard:65:1:30:0"
+        );
+        assert_eq!(
+            build_secure_keyboard_command(65, false, 30, true, "credential-ui", ""),
+            "keyboard:65:0:30:1:credential-ui"
+        );
+        assert_eq!(
+            build_secure_keyboard_command(65, true, 0, false, "secure-desktop", "Winlogon"),
+            "keyboard:65:1:0:0:secure-desktop:Winlogon"
+        );
+        assert_eq!(
+            build_secure_mouse_command(10, 20, 120, 7, false, "lock-screen", "Default"),
+            "mouse:10:20:120:7:lock-screen:Default"
+        );
+        assert_eq!(
+            build_secure_mouse_command(-3, 4, 0, 0, true, "", ""),
+            "relative-mouse:-3:4:0:0"
+        );
     }
 
     #[test]

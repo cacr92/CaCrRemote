@@ -71,7 +71,6 @@ pub use helper::{
     input_desktop_info, query_session_lock_state, query_session_ui_processes, InputDesktopInfo,
 };
 
-#[cfg(windows)]
 pub mod host;
 #[cfg(windows)]
 mod pipe;
