@@ -770,6 +770,20 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Polls the activation endpoint so a later launch brings this window back.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn watch_instance_activation(
+    app: tauri::AppHandle,
+    receiver: cacrremote_platform::instance_activation::InstanceActivationReceiver,
+) {
+    std::thread::spawn(move || loop {
+        if receiver.take_request() {
+            show_main_window(&app);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    });
+}
+
 fn catalog_label(catalog: &Value, key: &str, language: &str) -> String {
     catalog["strings"][key][language]
         .as_str()
@@ -1141,6 +1155,11 @@ pub fn run() {
             != cacrremote_platform::single_instance::InstanceResult::Acquired
     {
         log_warn!("CaCrRemote is already running");
+        // A second launch brings the running window forward, as the desktop
+        // does, instead of only exiting.
+        if let Err(error) = cacrremote_platform::instance_activation::request_activation(APP_NAME) {
+            log_warn!("{error}");
+        }
         return;
     }
     let state = initialize();
@@ -1155,6 +1174,14 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
                 }
+            }
+            // A second launch raises this window instead of opening another.
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            match cacrremote_platform::instance_activation::InstanceActivationReceiver::start(
+                APP_NAME,
+            ) {
+                Ok(receiver) => watch_instance_activation(app.handle().clone(), receiver),
+                Err(error) => log_warn!("Cannot watch for instance activation: {error}"),
             }
             // The C++ client hosts from launch; a failure here (no screen
             // recording permission yet) leaves the window free to start it.

@@ -584,10 +584,11 @@ LAN 监听端口和托管状态。原实现
 - Tauri `run` 在 macOS 与 Windows 上同样获取 launcher/client 两个角色；
   更新 helper 的角色锁仍是 macOS 专用（Windows 更新由 Tauri updater 负责）。
 
-**后果**：Windows 上重复启动会直接退出并记录 “already running”，第二个
-实例不再占用 LAN 端口。命名互斥体需要令牌读取权限（普通用户可用）；
-互斥体名、获取/释放只有 `x86_64-pc-windows-msvc` 交叉 check 与 Windows
-单测，需在 Windows 实机上验证提权/非提权组合。
+**后果**：Windows 上重复启动会记录 “already running”、向运行中的实例发送
+激活通知后退出（见 ADR-028），第二个实例不再占用 LAN 端口。命名互斥体需要
+令牌读取权限（普通用户可用）；互斥体名、获取/释放只有
+`x86_64-pc-windows-msvc` 交叉 check 与 Windows 单测，需在 Windows 实机上
+验证提权/非提权组合。
 
 ## ADR-023 Windows 文件剪贴板：OLE 虚拟文件数据对象
 
@@ -755,3 +756,36 @@ UAC 提权窗口阻挡；macOS 登录启动也不再弹出主窗口。未移植�
 （本仓库的 NSIS 脚本不调用它们）。任务注册、静默启动与提权后的输入仍需
 Windows 实机验证；XML 与策略由 `cargo test` 覆盖，接口由
 `x86_64-pc-windows-msvc` 交叉 clippy 校验。
+
+## ADR-028 二次启动唤起已有窗口：macOS 数据报与 Windows 消息窗口
+
+**状态**：已接受（2026-12-10）
+
+**背景**：C++ 桌面端在第二个实例启动时把已有窗口带到前台
+（`platform/posix_instance_activation.cpp`、
+`platform/windows/gui/instance_activation.cpp`），而 Rust Tauri 端此前只
+记录 “already running” 后退出，用户看不到任何反馈。
+
+**决策**：
+- 新增 `cacrremote-platform::instance_activation`，API 为
+  `InstanceActivationReceiver::start/take_request` 与
+  `request_activation`，错误以 `Result<_, String>` 返回。
+- macOS：在私有目录 `/tmp/cacrremote-activation-<euid>`（0700、属主校验）
+  绑定 FNV-1a 命名的非阻塞 `SOCK_DGRAM`；非 socket 或他人属主的端点拒绝
+  覆盖，接收端析构时按 dev/ino 只删自己绑定的 socket。请求为裸
+  `CaCrRemote.Activate.v1` 数据报（Linux 的 `XDG_ACTIVATION_TOKEN` 属已移除
+  平台，不移植）。
+- Windows：独立线程创建每用户 message-only 窗口
+  (`<application>.Activation.<SID>`) 并泵消息，注册
+  `CaCrRemote.ActivateMainWindow.v1` 并 `ChangeWindowMessageFilterEx` 放行
+  低完整性进程的裸通知；发送端 `FindWindowExW` + `AllowSetForegroundWindow`
+  + `PostMessageW`。接收端只置原子标志，由 UI 轮询取走，不在窗口过程中
+  重入窗口系统。
+- 发送端在 5 秒内每 50ms 重试，覆盖“启动早于接收端就绪”的竞态；
+  Tauri `setup` 启动接收端，并以 250ms 轮询 `take_request` 后
+  show/unminimize/focus 主窗口（窗口方法可跨线程调用）。
+
+**后果**：第二个实例的启动时间最多多出一次 5 秒重试窗口，但正常路径在
+一次数据报/消息后立即退出。macOS 有 3 项单测覆盖收发、权限与清理；Windows
+有 3 项单测，但只有 `x86_64-pc-windows-msvc` 交叉 check，UIPI 与前台权限
+仍需 Windows 实机验证。

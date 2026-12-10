@@ -7,6 +7,8 @@ pub mod autostart_task;
 pub mod captured_nv12_frame;
 pub mod file_offer;
 pub mod hdr_tone_map;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod instance_activation;
 #[cfg(target_os = "macos")]
 pub mod macos_autostart;
 pub mod macos_capture;
