@@ -12,6 +12,8 @@ mod session;
 mod transfers;
 pub mod update;
 mod viewer_clipboard;
+#[cfg(target_os = "windows")]
+pub mod windows_drivers;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -293,9 +295,11 @@ fn save_settings(
         return Err("Invalid proxy settings".into());
     }
     let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    let previous_ip_direct = config.is_ip_direct_enabled();
     let previous_ip_only = config.is_ip_direct_only();
     let previous_autostart = config.is_autostart_enabled();
     settings.apply(&mut config)?;
+    let ip_direct = config.is_ip_direct_enabled();
     let ip_only = config.is_ip_direct_only();
     let autostart = config.is_autostart_enabled();
     drop(config);
@@ -311,6 +315,10 @@ fn save_settings(
     if ip_only && !previous_ip_only {
         state.host.stop();
         state.session.stop(&app);
+    } else if ip_direct != previous_ip_direct && state.host.snapshot().running {
+        // The LAN listener is created when the host loop starts, so a running
+        // host cannot pick up the new IP-direct setting; the user starts it again.
+        state.host.stop();
     }
     state.host.set_clipboard_sync(settings.clipboard_sync);
     state.session.set_clipboard_sync(settings.clipboard_sync);
@@ -492,6 +500,8 @@ struct RecentConnectionDto {
     connected_at: i64,
     preview: Option<String>,
     online: Option<bool>,
+    kind: String,
+    controller_id: String,
 }
 
 #[tauri::command]
@@ -516,6 +526,8 @@ fn recent_connections(state: tauri::State<'_, AppState>) -> Vec<RecentConnection
                 connected_at: record.connected_at,
                 preview,
                 online,
+                kind: record.kind.name().to_string(),
+                controller_id: record.controller_id,
             }
         })
         .collect()
@@ -696,20 +708,27 @@ fn session_clipboard(
 }
 
 /// Starts hosting for the active identity; shared by the command and launch.
+///
+/// IP-direct-only mode has no ID registration to wait for; the LAN listener
+/// still needs the capture pipeline, so hosting starts with an empty identity.
 fn start_hosting(
     app: &tauri::AppHandle,
     state: &AppState,
     fps: u32,
 ) -> Result<host::HostSnapshot, String> {
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
-    if config.is_ip_direct_only() {
-        return Err("IP direct mode does not use ID signaling".into());
+    let direct_only = config.is_ip_direct_only();
+    if direct_only && !config.is_ip_direct_enabled() {
+        return Err("IP direct mode requires IP connections".into());
     }
     let self_hosted = config.is_self_hosted();
     let identity = {
         let cache = state.identity.lock().map_err(|_| "Identity unavailable")?;
         cache.active_identity(self_hosted).to_string()
     };
+    if !direct_only && identity.is_empty() {
+        return Err("Register this device before hosting".into());
+    }
     state.host.start(
         app,
         &config,
@@ -723,10 +742,10 @@ fn start_hosting(
     )
 }
 
-/// The C++ client creates its connection peer on launch unless IP-only mode
-/// turns ID connections off; an unregistered device has nothing to host yet.
+/// The desktop hosts on launch once it has something to serve: a registered
+/// identity, or IP-direct mode with no ID registration at all.
 fn should_auto_host(ip_direct_only: bool, identity: &str) -> bool {
-    !ip_direct_only && !identity.is_empty()
+    ip_direct_only || !identity.is_empty()
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -1157,6 +1176,7 @@ pub fn run() {
             remove_trusted_device,
             local_identity,
             start_session,
+            session::connect_lan,
             stop_session,
             session_snapshot,
             session_files,
@@ -1201,6 +1221,9 @@ pub fn run() {
             start_host,
             stop_host,
             host_snapshot,
+            host::lan_status,
+            host::lan_update,
+            host::lan_new_password,
             announcements,
             file_transfers,
             announcement_refresh,
@@ -1237,9 +1260,10 @@ mod tests {
     use cacrremote_core::config_center::{LoadMode, ProxyMode, ProxySettings};
 
     #[test]
-    fn hosting_starts_at_launch_only_with_an_identity_and_id_connections() {
+    fn hosting_starts_at_launch_with_an_identity_or_in_ip_direct_only_mode() {
         assert!(should_auto_host(false, "123456789"));
-        assert!(!should_auto_host(true, "123456789"));
+        assert!(should_auto_host(true, "123456789"));
+        assert!(should_auto_host(true, ""));
         assert!(!should_auto_host(false, ""));
     }
 

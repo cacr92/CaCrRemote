@@ -18,10 +18,21 @@ export function SessionView() {
     saveSettings,
     remoteId,
     setRemoteId,
+    idPassword,
+    setIdPassword,
     session,
     connectBusy,
     controlEnabled,
     audioEnabled,
+    connectionMode,
+    setConnectionMode,
+    lanAddress,
+    setLanAddress,
+    lanPort,
+    setLanPort,
+    lanPassword,
+    setLanPassword,
+    connectLan,
     wheelSensitivity,
     fileProgress,
     canvasRef,
@@ -48,6 +59,8 @@ export function SessionView() {
   const screenRef = useRef<HTMLCanvasElement | null>(null);
 
   const connected = session?.signal === "connected";
+  const ipEnabled = Boolean(settings?.enableIpDirect);
+  const lanMode = ipEnabled && connectionMode === "lan";
   const displays = Array.isArray(session?.displays) ? session.displays : [];
   const resolution = session?.displayResolution;
   const modes = Array.isArray(resolution?.modes) ? resolution.modes : [];
@@ -172,40 +185,158 @@ export function SessionView() {
           {session ? t(sessionStatusKey(session)) : t("未连接")}
         </span>
       </div>
-      <div className="device-id-row">
-        <input
-          id="remote-id"
-          type="text"
-          inputMode="numeric"
-          maxLength={9}
-          placeholder={t("设备 ID")}
-          data-i18n-placeholder="设备 ID"
-          value={remoteId}
-          onChange={(event) => setRemoteId(event.target.value)}
-        />
-        <button
-          id="session-connect"
-          className="primary"
-          type="button"
-          data-i18n="连接"
-          disabled={
-            connectBusy || session?.signal === "connected" || session?.signal === "connecting"
-          }
-          onClick={() => void connectSession()}
+      {ipEnabled ? (
+        <div className="tabs connection-modes" role="tablist" aria-label={t("连接模式")}>
+          <button
+            id="mode-id"
+            className={"tab" + (lanMode ? "" : " is-active")}
+            type="button"
+            role="tab"
+            aria-selected={!lanMode}
+            onClick={() => setConnectionMode("id")}
+          >
+            {t("ID 连接")}
+          </button>
+          <button
+            id="mode-lan"
+            className={"tab" + (lanMode ? " is-active" : "")}
+            type="button"
+            role="tab"
+            aria-selected={lanMode}
+            onClick={() => setConnectionMode("lan")}
+          >
+            {t("IP 连接")}
+          </button>
+        </div>
+      ) : null}
+      {lanMode ? (
+        <form
+          id="lan-connect-form"
+          className="lan-form"
+          autoComplete="off"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void connectLan();
+          }}
         >
-          {t("连接")}
-        </button>
-        <button
-          id="session-stop"
-          className="ghost"
-          type="button"
-          data-i18n="断开"
-          disabled={session?.signal === "idle"}
-          onClick={() => void stopSession()}
-        >
-          {t("断开")}
-        </button>
-      </div>
+          <label className="field">
+            <span data-i18n="地址">{t("地址")}</span>
+            <input
+              id="lan-address"
+              type="text"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t("填写主机名或 IPv4 地址，不含协议和路径")}
+              data-i18n-placeholder="填写主机名或 IPv4 地址，不含协议和路径"
+              value={lanAddress}
+              disabled={connectBusy}
+              onChange={(event) => setLanAddress(event.target.value)}
+            />
+          </label>
+          <div className="lan-form-grid">
+            <label className="field">
+              <span data-i18n="端口">{t("端口")}</span>
+              <input
+                id="lan-connect-port"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={65535}
+                placeholder={t("填写端口")}
+                data-i18n-placeholder="填写端口"
+                value={lanPort}
+                disabled={connectBusy}
+                onChange={(event) => setLanPort(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span data-i18n="密码">{t("密码")}</span>
+              <input
+                id="lan-connect-password"
+                type="password"
+                maxLength={6}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t("密码必须为 6 位英文字母或数字。")}
+                data-i18n-placeholder="密码必须为 6 位英文字母或数字。"
+                value={lanPassword}
+                disabled={connectBusy}
+                onChange={(event) => setLanPassword(event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="device-id-row">
+            <button
+              id="lan-connect"
+              className="primary"
+              type="submit"
+              data-i18n="连接"
+              disabled={
+                connectBusy ||
+                session?.signal === "connected" ||
+                session?.signal === "connecting"
+              }
+            >
+              {t("连接")}
+            </button>
+            <button
+              id="session-stop"
+              className="ghost"
+              type="button"
+              data-i18n="断开"
+              disabled={session?.signal === "idle"}
+              onClick={() => void stopSession()}
+            >
+              {t("断开")}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="device-id-row">
+          <input
+            id="remote-id"
+            type="text"
+            inputMode="numeric"
+            maxLength={9}
+            placeholder={t("设备 ID")}
+            data-i18n-placeholder="设备 ID"
+            value={remoteId}
+            onChange={(event) => setRemoteId(event.target.value)}
+          />
+          <input
+            id="id-connect-password"
+            type="password"
+            autoComplete="off"
+            placeholder={t("密码")}
+            data-i18n-placeholder="密码"
+            value={idPassword}
+            onChange={(event) => setIdPassword(event.target.value)}
+          />
+          <button
+            id="session-connect"
+            className="primary"
+            type="button"
+            data-i18n="连接"
+            disabled={
+              connectBusy || session?.signal === "connected" || session?.signal === "connecting"
+            }
+            onClick={() => void connectSession()}
+          >
+            {t("连接")}
+          </button>
+          <button
+            id="session-stop"
+            className="ghost"
+            type="button"
+            data-i18n="断开"
+            disabled={session?.signal === "idle"}
+            onClick={() => void stopSession()}
+          >
+            {t("断开")}
+          </button>
+        </div>
+      )}
       <dl className="facts">
         <div>
           <dt data-i18n="本机 IP / 端口">{t("本机 IP / 端口")}</dt>

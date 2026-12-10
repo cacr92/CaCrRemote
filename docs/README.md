@@ -21,8 +21,7 @@
 | 更新客户端 | [更新与故障处理](UPDATER.md) |
 | 用手机或平板控制电脑 | [Android](../apps/android/README.md) · [鸿蒙](../apps/harmony/MOBILE_PARITY.md) |
 | 在手机上切换鼠标、原生多点触控或游戏模式 | [触控方式与被控端要求](USER_GUIDE.md#mobile-input) |
-| 通过命令管理被控端 | [被控端命令行与平台限制](COMMAND_LINE.md) |
-| Windows 登录前访问 | [无人值守](USER_GUIDE.md#windows-service) |
+| 无显示器主机的采集与虚拟显示 | [常见问题](FAQ.md#被控-windows-电脑没有接显示器) |
 | 使用自己的服务器 | [自托管](SELF_HOSTING.md) |
 | 自己编译客户端 | [构建指南](BUILD.md) |
 | 切换界面语言 | [语言设置](../localization/README.md) |
@@ -36,9 +35,8 @@
 | ID / IP 寻址、认证与会话生命周期 | [连接架构](connection-architecture.md) |
 | 桌面墙订阅与带宽接口 | [预览和传输协议](deskhub.md#传输实现与接口) |
 | 移动端构建与平台行为 | [Android](../apps/android/README.md#构建) · [iOS](../apps/ios/README.md#build) · [HarmonyOS](../apps/harmony/README.md#构建) |
-| 鸿蒙桌面适配与权限 | [PC 平台说明](../apps/harmony/desktop-port/README.md) |
 | 组件版本 | [版本管理](VERSIONING.md) |
 | 更新签名、清单与升级流程 | [升级器构建与发布](UPDATER.md#升级器构建与发布) |
-| 翻译资源与截图 | [本地化维护](../localization/README.md#维护资源) · [截图生成](images/REGENERATE.md) |
+| 翻译资源 | [本地化维护](../localization/README.md#维护资源) |
 
 开发版功能可能尚未包含在已发布安装包中，请以所用版本的说明与界面为准。反馈问题时提供两端系统、版本、连接方式和复现步骤，桌面端可通过 **主菜单 → 反馈与建议** 导出诊断日志。

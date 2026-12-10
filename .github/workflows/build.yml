@@ -179,14 +179,12 @@ jobs:
             binary_arch: x86_64
             runner: macos-26-intel
             cache-key: intel-macos26-xcode26.6-min14
-            out-dir: ./build/macosx/x86_64/release/cacrremote
-            package_script: ./apps/desktop/scripts/macos/pkg_x64.sh
+            package_script: ./packaging/macos/pkg_x64.sh
           - arch: arm64
             binary_arch: arm64
             runner: macos-26
             cache-key: arm-macos26-xcode26.6-min14
-            out-dir: ./build/macosx/arm64/release/cacrremote
-            package_script: ./apps/desktop/scripts/macos/pkg_arm64.sh
+            package_script: ./packaging/macos/pkg_arm64.sh
 
     steps:
       - name: Validate macOS signing secrets
@@ -240,10 +238,10 @@ jobs:
       - name: Update xmake repositories
         run: xmake repo -u
 
-      - name: Build CaCrRemote
+      - name: Build MiniRTC
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CACRREMOTE_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
-          xmake b -vy cacrremote
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --USE_CUDA=false -vyD
+          xmake b -vy minirtc
 
       - name: Check Rust crates
         shell: bash
@@ -266,10 +264,14 @@ jobs:
         env:
           MINIRTC_BUILD_DIR: ${{ github.workspace }}/build/macosx/${{ matrix.binary_arch }}/release
           CARGO_TARGET_DIR: ${{ github.workspace }}/build/rust-target
+          CACRREMOTE_VERSION: ${{ needs.prepare-version.outputs.version }}
         run: |
           set -euo pipefail
+          if ! command -v cargo-tauri >/dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
           (cd apps/desktop-tauri/ui && npm ci && npm run build)
-          cargo build --release --manifest-path apps/desktop-tauri/src-tauri/Cargo.toml
+          (cd apps/desktop-tauri/src-tauri && cargo tauri build --bundles app)
 
       - name: Import Developer ID certificates and notarization credentials
         id: macos_signing
@@ -287,6 +289,8 @@ jobs:
       - name: Package CaCrRemote app
         id: macos_package
         timeout-minutes: 10
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/build/rust-target
         run: |
           chmod +x ${{ matrix.package_script }}
           ${{ matrix.package_script }} ${VERSION_NUM}
@@ -305,7 +309,7 @@ jobs:
             exit 1
           fi
 
-          ./apps/desktop/scripts/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}" "${EXPECTED_MACOS_SDK}"
+          ./packaging/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}" "${EXPECTED_MACOS_SDK}"
 
       - name: Notarize and staple macOS installer
         id: macos_notarization
@@ -317,7 +321,7 @@ jobs:
           CACRREMOTE_MACOS_NOTARY_TIMEOUT: 60m
           CACRREMOTE_MACOS_NOTARY_S3_ACCELERATION: "false"
         run: |
-          bash ./apps/desktop/scripts/macos/notarize_pkg.sh \
+          bash ./packaging/macos/notarize_pkg.sh \
             "cacrremote-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
 
       - name: Upload macOS notarization diagnostics
@@ -384,17 +388,18 @@ jobs:
       matrix:
         include:
           - arch: x64
-            cuda: "true"
+            rust-target: x86_64-pc-windows-msvc
             cache: intel
           - arch: x86
-            cuda: "false"
+            rust-target: i686-pc-windows-msvc
             cache: x86
     runs-on: windows-2022
     env:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       WINDOWS_ARCH: ${{ matrix.arch }}
-      USE_CUDA: ${{ matrix.cuda }}
-      AMD_AMF_SDK_DIR: ${{ github.workspace }}/build/amf-sdk
+      MINIRTC_BUILD_DIR: ${{ github.workspace }}\build\windows\${{ matrix.arch }}\release
+      CARGO_TARGET_DIR: ${{ github.workspace }}\build\rust-target
+      BUILD_RELEASE_DIR: ${{ github.workspace }}\build\rust-target\${{ matrix.rust-target }}\release
       XMAKE_GLOBALDIR: D:\xmake_global
     steps:
       - name: Cache xmake dependencies
@@ -413,57 +418,66 @@ jobs:
         with:
           minimum-version: ${{ env.XMAKE_MIN_VERSION }}
 
-      - name: Checkout AMD AMF SDK headers
-        if: matrix.arch == 'x64'
-        uses: actions/checkout@v5
-        with:
-          repository: GPUOpen-LibrariesAndSDKs/AMF
-          ref: ba07d1b3c7c7ee0d846125cffc1d6d78a020c45a # v1.4.35
-          path: build/amf-sdk
-          sparse-checkout: amf/public/include
-          persist-credentials: false
+      - name: Add Rust target
+        shell: pwsh
+        run: rustup target add ${{ matrix.rust-target }}
 
-      - name: Prepare CUDA dependencies
-        if: matrix.arch == 'x64'
-        working-directory: ${{ runner.temp }}
+      - name: Build MiniRTC
+        shell: pwsh
         run: |
-          xmake repo -u
+          xmake f -p windows -a $env:WINDOWS_ARCH --USE_CUDA=false -vyD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          xmake create cuda
+          xmake b -vy minirtc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Push-Location cuda
-          xmake g --theme=plain
-          xmake require -vy '--extra={system=false}' "cuda 12.6.3"
+
+      - name: Check Rust crates
+        shell: pwsh
+        run: |
+          $manifests = @(Get-ChildItem -Path rust -Directory |
+            ForEach-Object { Join-Path $_.FullName 'Cargo.toml' } |
+            Where-Object { Test-Path -LiteralPath $_ })
+          $manifests += Join-Path $env:GITHUB_WORKSPACE 'apps\desktop-tauri\src-tauri\Cargo.toml'
+          foreach ($manifest in $manifests) {
+            Write-Host "::group::$manifest"
+            cargo fmt --manifest-path $manifest -- --check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo clippy --manifest-path $manifest --all-targets -- -D warnings
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo test --manifest-path $manifest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "::endgroup::"
+          }
+
+      - name: Build Tauri desktop shell
+        shell: pwsh
+        env:
+          CACRREMOTE_VERSION: ${{ needs.prepare-version.outputs.version }}
+        run: |
+          if (!(Get-Command cargo-tauri -ErrorAction SilentlyContinue)) {
+            cargo install tauri-cli --version "^2" --locked
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Push-Location apps/desktop-tauri/ui
+          npm ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $info = xmake require --info '--extra={system=false}' "cuda 12.6.3"
+          npm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $installed = $info | Select-String '-> installdir:\s*(.+)$' | Select-Object -First 1
-          if (!$installed) { throw "Xmake did not report a CUDA installation directory" }
-          $cudaPath = $installed.Matches[0].Groups[1].Value.Trim()
-          if (!(Test-Path -LiteralPath "$cudaPath\include\cuda.h")) { throw "Missing CUDA headers in $cudaPath" }
-          echo "CUDA_PATH=$cudaPath" >> $env:GITHUB_ENV
-          Write-Host "Resolved CUDA_PATH = $cudaPath"
+          Pop-Location
+          Push-Location apps/desktop-tauri/src-tauri
+          cargo tauri build --no-bundle --target ${{ matrix.rust-target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
       - name: Build and package Windows installer
         shell: pwsh
-        run: |
-          $amfArgs = @()
-          if ($env:WINDOWS_ARCH -eq 'x64') {
-            $amfArgs += "--AMD_AMF_SDK_DIR=$env:AMD_AMF_SDK_DIR"
-          }
-          xmake f -v -p windows -a $env:WINDOWS_ARCH -m release --CACRREMOTE_VERSION=$env:VERSION_NUM --CACRREMOTE_PORTABLE=false --USE_CUDA=$env:USE_CUDA @amfArgs -y
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          xmake b -vy cacrremote
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch $env:WINDOWS_ARCH
+        run: ./packaging/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch $env:WINDOWS_ARCH -ReleaseDir $env:BUILD_RELEASE_DIR
 
       - name: Upload unsigned Windows installer for test signing
         if: github.event_name == 'workflow_dispatch' && inputs.sign_windows_test
         id: upload-unsigned-windows-installer
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/cacrremote-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe
+          path: ${{ github.workspace }}/packaging/windows/cacrremote-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe
           archive: false
           if-no-files-found: error
           retention-days: 1
@@ -490,7 +504,7 @@ jobs:
         run: |
           $installerName = "cacrremote-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe"
           $signedInstaller = Join-Path "${{ github.workspace }}\signpath\signed-installer" $installerName
-          $destination = Join-Path "${{ github.workspace }}\apps\desktop\scripts\windows" $installerName
+          $destination = Join-Path "${{ github.workspace }}\packaging\windows" $installerName
 
           if (!(Test-Path $signedInstaller)) {
             throw "SignPath did not return the signed installer: $signedInstaller"
@@ -507,29 +521,20 @@ jobs:
 
       - name: Build and package Windows portable ZIP
         shell: pwsh
-        run: |
-          $amfArgs = @()
-          if ($env:WINDOWS_ARCH -eq 'x64') {
-            $amfArgs += "--AMD_AMF_SDK_DIR=$env:AMD_AMF_SDK_DIR"
-          }
-          xmake f -v -p windows -a $env:WINDOWS_ARCH -m release --CACRREMOTE_VERSION=$env:VERSION_NUM --CACRREMOTE_PORTABLE=true --USE_CUDA=$env:USE_CUDA @amfArgs -y
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          xmake b -vy cacrremote
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch $env:WINDOWS_ARCH -Portable
+        run: ./packaging/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch $env:WINDOWS_ARCH -ReleaseDir $env:BUILD_RELEASE_DIR -Portable
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
           name: cacrremote-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/cacrremote-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe
+          path: ${{ github.workspace }}/packaging/windows/cacrremote-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe
           if-no-files-found: error
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v6
         with:
           name: cacrremote-win-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}
-          path: ${{ github.workspace }}/apps/desktop/scripts/windows/cacrremote-win-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}.zip
+          path: ${{ github.workspace }}/packaging/windows/cacrremote-win-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}.zip
           if-no-files-found: error
 
   sign-android:
@@ -571,7 +576,7 @@ jobs:
         run: |
           jq -r '(["## 更新内容", ""] + (."zh-CN" | map("- " + .)) +
             ["", "## What’s new", ""] + (."en-US" | map("- " + .)) + [""]) | .[]' \
-            apps/desktop/resources/release-notes.json > "$RUNNER_TEMP/release-notes.md"
+            packaging/release-notes.json > "$RUNNER_TEMP/release-notes.md"
           full_notes=".github/release-notes/${RELEASE_VERSION%-*}.md"
           if [[ -f "$full_notes" ]]; then
             cat "$full_notes" > "$RUNNER_TEMP/github-release-notes.md"

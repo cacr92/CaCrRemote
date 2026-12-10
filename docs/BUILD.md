@@ -4,107 +4,104 @@
 
 下文按平台介绍依赖、编译参数、打包和签名。安装包见 [下载页面](../README_ZH.md#download)，版本同步和发布编号见 [版本管理](VERSIONING.md)。
 
-克隆仓库后，构建和打包命令均在仓库根目录执行。构建依赖与参数以 [Xmake 配置](../apps/desktop/xmake/options.lua) 和 [CI 工作流](../.github/workflows/build.yml) 为准。`1.4.3` 仅为本地构建示例版本号；调整时请同步修改配置命令与打包参数，避免程序内版本号与安装包不一致。
+克隆仓库后，构建和打包命令均在仓库根目录执行。构建依赖与参数以 [根 Xmake 配置](../xmake.lua) 和 [CI 工作流](../.github/workflows/build.yml) 为准。`1.7.9` 仅为本地构建示例版本号；调整时请同步修改配置命令与打包参数，避免程序内版本号与安装包不一致。
 
 ## 构建依赖
 
 默认只构建桌面客户端。
 
 - Git、[Xmake](https://xmake.io/guide/quick-start.html)（桌面端和移动端均要求 3.1.1 或更新版本）及下文对应平台的编译工具链。
-- 构建脚本通过 Xmake 管理 **CMake 3.x（≥ 3.21、< 4.0）**、**Rust 1.95.0** 等依赖；首次构建需要下载工具与源码。具体约束见 [Slint 包配置](../deps/thirdparty/slint/xmake.lua)。
-
-鸿蒙 PC 的 Slint 移植直接编译桌面公共界面和业务代码，见 [鸿蒙 PC 安装与权限](../apps/harmony/desktop-port/README.md)（API 26）。独立 ArkUI 手机 / 平板工程见 [HarmonyOS 构建与安装](../apps/harmony/README.md)。请使用各自说明中的脚本，不要通过桌面根工程切换鸿蒙配置。
+- 桌面端使用 Rust 1.90+、Node.js 20+ 与 Tauri CLI 2.x；MiniRTC 的 C++ 依赖（libnice、OpenSSL、libdatachannel、openh264、dav1d、SVT-AV1 等）仍由 Xmake 下载和编译。首次构建需要下载工具与源码。
+- 构建 Rust 绑定时需要 libclang（macOS 由 Xcode 提供，Windows 可安装 LLVM）。
 
 ## Rust / Tauri 桌面端
 
-`apps/desktop-tauri` 是用 Rust + Tauri 2 重写的桌面端，业务层与平台后端位于 `rust/`，迁移进度见 [`rust/MAP.md`](../rust/MAP.md)。它复用 MiniRTC 静态库，首次构建需先编译：
+`apps/desktop-tauri` 是 Rust + Tauri 2 桌面端（React + TypeScript 前端），业务层与平台后端位于 `rust/`，迁移进度见 [`rust/MAP.md`](../rust/MAP.md)。MiniRTC 以静态库（Windows 为 DLL）链接，先编译它；根工程已包含 `deps/minirtc`：
 
 ```bash
-cd deps/minirtc
-xmake config -P . -m release
-xmake build -P . minirtc
-cd -
+xmake f -p macosx -a arm64 -m release --USE_CUDA=false -y
+xmake b -vy minirtc
 ```
 
-然后在桌面端目录构建并运行（前端为 React + TypeScript + Vite，需先安装依赖并构建）：
+然后构建前端和桌面壳：
 
 ```bash
+cargo install tauri-cli --version "^2" --locked   # 仅首次
 cd apps/desktop-tauri/ui
 npm ci
 npm run build
 cd ../src-tauri
-cargo build
-cargo run
+cargo tauri build --bundles app
 ```
 
-前端测试：`npm test`（Vitest）与 `npm run test:e2e`（Playwright）。
+开发时在两个终端分别运行 `npm run dev`（Vite，127.0.0.1:1420）和 `cargo tauri dev`。前端测试：`npm test`（Vitest）与 `npm run test:e2e`（Playwright）。
 
-当仓库内的 MiniRTC 源码或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。发布构建还需设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`（与 C++ 构建相同的变量），C++ 构建需将 `cacrremote_updater` 与主程序一起放入应用包；Tauri 构建的主程序以 `--coordinate` / `--install` 参数兼任安装助手；这样更新检查与签名校验才能生效。Windows 平台后端、Windows 隐私覆盖、麦克风采集与安装包打包仍在平台单元中；当前 macOS 被控端可采集屏幕、注入输入并支持隐私屏（覆盖、纯黑、关闭实体显示器），更新器可下载并调用系统安装器。
+直接运行 `cargo build` / `cargo test` 时需把 `MINIRTC_BUILD_DIR` 指向 MiniRTC 输出目录（根工程为 `build/macosx/<arch>/release`；`deps/minirtc` 独立构建为 `deps/minirtc/build/macosx/<arch>/release`），可用 `MINIRTC_DIR` 覆盖源码位置。发布构建设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`；主程序以 `--coordinate` / `--install` 参数兼任 macOS 安装助手，更新检查与签名校验才会生效。Windows 平台后端已接通 GDI 采集与 SendInput 输入；Windows 服务、锁屏/安全桌面远控、虚拟显示与麦克风采集仍在平台单元中。
 
 ## Windows
 
-安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和“适用于 Windows 的 C++ Clang 编译器”组件，并安装 Xmake。Windows x64 的 libyuv 使用 clang-cl 编译，以启用 SIMD 图像转换和缩放；主程序仍使用 MSVC。在开发者 PowerShell 中执行：
+安装 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK、LLVM（为绑定生成提供 libclang）、Node.js 20+、Rust 1.90+ 与 Xmake。x64 的 libyuv 使用 clang-cl 编译；Rust 主程序仍使用 MSVC。在开发者 PowerShell 中执行：
 
 ```powershell
 git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
-xmake f -c -p windows -a x64 -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy cacrremote
-xmake r cacrremote
+rustup target add x86_64-pc-windows-msvc
+xmake f -p windows -a x64 -m release --USE_CUDA=false -y
+xmake b -vy minirtc
+$env:MINIRTC_BUILD_DIR = "$PWD\build\windows\x64\release"
+$env:CARGO_TARGET_DIR = "$PWD\build\rust-target"
+$env:CACRREMOTE_VERSION = "1.7.9"
+cd apps\desktop-tauri\ui
+npm ci
+npm run build
+cd ..\src-tauri
+cargo tauri build --no-bundle --target x86_64-pc-windows-msvc
+cd ..\..\..
 ```
 
-性能复测应使用 `release`；`debug` 保留调试信息并关闭主程序编译优化。
+输出为 `build\rust-target\x86_64-pc-windows-msvc\release\CaCrRemote.exe` 与 `minirtc.dll`。Windows 版 MiniRTC 构建为 DLL，因此依赖库不需要出现在 Rust 的最终链接命令中。构建 32 位版本时，把 `x86_64-pc-windows-msvc` 换成 `i686-pc-windows-msvc`、`-a x64` 换成 `-a x86`，并先执行 `rustup target add i686-pc-windows-msvc`。
 
-在 x64 构建机上生成适用于 32 位 Windows 10 的 x86 便携版：
+制作安装版需要 NSIS（确保 `makensis` 在 `PATH` 中）。驱动与脚本资源位于 [packaging/windows/resources](../packaging/windows/resources)：
 
 ```powershell
-xmake f -c -p windows -a x86 -m release --CACRREMOTE_PORTABLE=true --USE_CUDA=false -y
-xmake b cacrremote
-.\build\windows\x86\release\cacrremote.exe
+.\packaging\windows\pkg.ps1 -Version 1.7.9 -Arch x64 -ReleaseDir build\rust-target\x86_64-pc-windows-msvc\release
+.\packaging\windows\pkg.ps1 -Version 1.7.9 -Arch x64 -ReleaseDir build\rust-target\x86_64-pc-windows-msvc\release -Portable
 ```
 
-分发时从同一输出目录复制 EXE、DLL 和 `usbmmidd_v2` 文件夹。x86 进程不支持高层级隐私遮罩。
+产物为 `packaging\windows\cacrremote-win-x64-1.7.9.exe` 与 `cacrremote-win-x64-portable-1.7.9.zip`。安装程序复用系统已有的 Amyuni 虚拟显示驱动与 VB-CABLE，安装时通过 `CaCrRemote.exe --install-display-driver` / `--install-audio-driver` 准备驱动；只有 CaCrRemote 自己安装的 usbmmidd 会在卸载时移除。卸载页可勾选删除 `%APPDATA%\CaCrRemote`（配置、身份、可信设备）与 `%LOCALAPPDATA%\CaCrRemote`（缓存、日志）。便携版解压后直接运行，驱动需自行安装。Tauri 界面依赖 Microsoft Edge WebView2 Runtime：Windows 11 自带，Windows 10 需预装。
 
-制作安装版需要 NSIS，确保 `makensis` 在 `PATH` 中。以下命令将 x86 非便携版本编译到单独的目录，生成包含更新程序和 Windows 服务的安装包：
+构建工作流分别上传 x86 和 x64 的安装包与便携包。桌面版本标签会将产物发布到 GitHub Release，并把更新后的 `version.json` 提交回默认分支。
 
-```powershell
-xmake f -c -p windows -a x86 -m release -o build/installer --CACRREMOTE_VERSION=1.7.8 --CACRREMOTE_PORTABLE=false --USE_CUDA=false -y
-xmake b cacrremote
-.\apps\desktop\scripts\windows\pkg.ps1 -Arch x86 -Version v1.7.8 -BuildRoot build/installer
-```
-
-产物为 `apps/desktop/scripts/windows/cacrremote-win-x86-v1.7.8.exe`。构建 x64 安装版时，将上述两处 `x86` 改为 `x64`。完整流程见 [Windows 打包脚本](../apps/desktop/scripts/windows/pkg.ps1) 和 [CI 工作流](../.github/workflows/build.yml)。手动部署时需保留运行库、两个服务辅助程序以及 `usbmmidd_v2` 驱动文件夹（构建后由 xmake 复制到输出目录），见 [Windows 服务说明](../README_ZH.md#windows-service)。
-
-便携构建完成后，使用 `pkg.ps1 -Arch x86 -Version v1.7.8 -Portable` 生成 ZIP。构建工作流分别上传 x86 和 x64 的安装包与便携包，只有 x64 启用 CUDA。桌面版本标签会将四个文件一并发布到 GitHub Release，并把更新后的 `version.json` 提交回默认分支。
-
-手动勾选 `sign_windows_test` 会分别提交两个安装程序进行测试签名。首次使用双架构签名时，将 SignPath 项目的制品配置同步为[仓库中的 XML](../apps/desktop/scripts/windows/signpath-installer.xml)，以接受 `arch` 和 `version` 参数。
+手动勾选 `sign_windows_test` 会分别提交两个安装程序进行测试签名。首次使用双架构签名时，将 SignPath 项目的制品配置同步为[仓库中的 XML](../packaging/windows/signpath-installer.xml)，以接受 `arch` 和 `version` 参数。
 
 ## macOS
 
-安装 Xcode 及其命令行工具、Xmake，然后执行：
+安装 Xcode 及其命令行工具、Node.js 20+、Rust 1.90+、Tauri CLI 与 Xmake，然后执行：
 
 ```bash
 git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
-xmake f -c -m release --target_minver=14.0 --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy cacrremote
-xmake r cacrremote
+xmake f -p macosx -a arm64 -m release --target_minver=14.0 --USE_CUDA=false -y
+xmake b -vy minirtc
+export MINIRTC_BUILD_DIR="$PWD/build/macosx/arm64/release"
+export CARGO_TARGET_DIR="$PWD/build/rust-target"
+export CACRREMOTE_VERSION=1.7.9
+(cd apps/desktop-tauri/ui && npm ci && npm run build)
+(cd apps/desktop-tauri/src-tauri && cargo tauri build --bundles app)
 ```
 
-当前 CI 对 Intel 与 Apple Silicon 均设置 macOS 14.0 为最低目标版本，使用的 Xcode/SDK 版本见 [CI 工作流](../.github/workflows/build.yml)。打包时按本机架构执行一个脚本：
+Intel 构建把 `-a arm64` 与输出路径改为 `x86_64`。当前 CI 对两种架构均设置 macOS 14.0 为最低目标版本，使用的 Xcode/SDK 版本见 [CI 工作流](../.github/workflows/build.yml)。打包时按架构执行一个脚本：
 
 ```bash
 # Apple Silicon
-./apps/desktop/scripts/macos/pkg_arm64.sh 1.4.3
+./packaging/macos/pkg_arm64.sh 1.7.9
 # Intel
-./apps/desktop/scripts/macos/pkg_x64.sh 1.4.3
+./packaging/macos/pkg_x64.sh 1.7.9
 ```
 
-打包脚本会生成包含 Slint 运行库的 `.app` 和 `.pkg`。正式版本持续使用同一团队的 Developer ID 签名、相同 Bundle ID 及兼容的签名要求时，正常升级通常可以沿用录屏、辅助功能等授权。测试被控能力时请使用固定路径下的应用包。
+脚本默认读取 `${CARGO_TARGET_DIR:-apps/desktop-tauri/src-tauri/target}/release/bundle/macos/CaCrRemote.app`，可用 `CACRREMOTE_APP_BUNDLE` 指定其他位置，并生成包含虚拟麦克风的 `.app` 和 `.pkg`。正式版本持续使用同一团队的 Developer ID 签名、相同 Bundle ID 及兼容的签名要求时，正常升级通常可以沿用录屏、辅助功能等授权。测试被控能力时请使用固定路径下的应用包。
 
-Developer ID 安装包通过 `preinstall` 检查覆盖前的旧应用。检测到未签名或 ad-hoc 的 CaCrRemote 时，原子保存迁移标记到目标卷的 `/Library/Application Support/CaCrRemote/permission-migration.json`。安装完成后退出旧版并启动新版，正式签名的新版会在后台按当前用户分别迁移辅助功能与录屏授权。迁移标记支持离线卷安装和稍后登录的其他用户。
-
-每项权限的处理进度保存在当前用户的 `~/Library/Application Support/com.cacr92.cacrremote/PermissionMigration/progress.json`。首次使用新路径时会读取旧目录中的已有进度。已处理或已有效授权的项目会跳过，失败或中断的项目可在“设置 → 系统权限”中点击“重试权限迁移”。迁移处理中及失败时均可选择“稍后”，受影响的被控功能在获得授权后启用。安装器记录迁移状态失败时会写入安装日志并继续安装。已完成安装后遗留的异常授权、更换证书签名身份等情况，参照 [macOS 权限排查](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
+Developer ID 安装包的 `preinstall` 会检查覆盖前的旧应用。检测到未签名或 ad-hoc 的 CaCrRemote 时，把迁移标记原子写入目标卷的 `/Library/Application Support/CaCrRemote/permission-migration.json`，标记支持离线卷安装和稍后登录的其他用户；迁移失败不会阻止安装。Rust 版尚未消费该标记，从旧版升级后可能需要在“系统设置 → 隐私与安全性”中重新授予录屏与辅助功能。已完成安装后遗留的异常授权、更换证书签名身份等情况，参照 [macOS 权限排查](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
 
 ### Developer ID 签名与公证
 
@@ -119,16 +116,16 @@ xcrun notarytool store-credentials cacrremote-notary --team-id TEAMID
 export CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary
 
 # 先完成上面的 release 编译；Intel 改用 pkg_x64.sh。
-./apps/desktop/scripts/macos/pkg_arm64.sh 1.4.3
+./packaging/macos/pkg_arm64.sh 1.7.9
 ```
 
-脚本依次签署 Slint 动态库、更新器与应用，启用 Hardened Runtime、安全时间戳及所需资源权限，再使用 Installer 证书签署 `.pkg`。配置公证 Profile 后会提交 Apple 公证，仅在返回 `Accepted` 后附加票据并校验 Gatekeeper。未配置 Profile 时只生成已签名但未公证的安装包；签名与公证不代替用户对屏幕录制、辅助功能等权限的授权。
+脚本签署应用包（以及包内可能存在的 Frameworks），启用 Hardened Runtime、安全时间戳及所需资源权限，再使用 Installer 证书签署 `.pkg`。配置公证 Profile 后会提交 Apple 公证，仅在返回 `Accepted` 后附加票据并校验 Gatekeeper。未配置 Profile 时只生成已签名但未公证的安装包；签名与公证不代替用户对屏幕录制、辅助功能等权限的授权。
 
 已有签名安装包可以单独提交公证：
 
 ```bash
 CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary \
-  bash apps/desktop/scripts/macos/notarize_pkg.sh cacrremote-macos-arm64-1.4.3.pkg
+  bash packaging/macos/notarize_pkg.sh cacrremote-macos-arm64-1.7.9.pkg
 ```
 
 上传成功后会立即显示提交 ID，并保存 `.notary-submit.json`；公证结果及日志保存在安装包旁的 `.notary.json`、`.notary-log.json` 文件中。失败或超时会终止打包并保留产物及提交 ID。默认等待 30 分钟，可用 `CACRREMOTE_MACOS_NOTARY_TIMEOUT` 调整。超时后可用 `xcrun notarytool wait <提交ID> --keychain-profile cacrremote-notary` 继续等待，确认 `Accepted` 后执行 `xcrun stapler staple <安装包>`、`xcrun stapler validate <安装包>` 和 `spctl --assess --type install --verbose=2 <安装包>`。
@@ -169,21 +166,26 @@ CI 最多等待公证 60 分钟；若 Apple 仍在处理，任务失败并阻止
 
 ## 通用编译选项
 
+MiniRTC 的 C++ 选项在 `xmake f` 时传入：
+
 ```text
 --USE_CUDA=true/false: 启用 CUDA 硬件编解码，默认不启用
---CACRREMOTE_PORTABLE=true/false: 构建便携版本，默认不启用
---CACRREMOTE_VERSION=xxx: 指定 CaCrRemote 的版本
---CACRREMOTE_UPDATE_PUBLIC_KEY=xxx: 可选的 Ed25519 更新验签公钥，64 个小写十六进制字符；默认为空，不启用自动安装更新
 --MINIRTC_ENABLE_AOM=true/false: 编译可选 libaom 后端，默认不启用；AV1 软件回退使用 SVT-AV1 / dav1d
 
 # 示例
-xmake f --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true
+xmake f -p macosx -a arm64 -m release --USE_CUDA=true -y
+xmake b -vy minirtc
 ```
 
-运行：
+Rust / Tauri 桌面壳在编译或打包时读取以下环境变量：
 
-```bash
-xmake r cacrremote
+```text
+MINIRTC_DIR: MiniRTC 源码目录，默认 deps/minirtc
+MINIRTC_BUILD_DIR: libminirtc.a / minirtc.dll 所在目录
+CARGO_TARGET_DIR: Rust 构建输出目录
+CACRREMOTE_VERSION: 嵌入程序的版本号，默认 0.0.0
+CACRREMOTE_UPDATE_PUBLIC_KEY: 可选的 Ed25519 更新验签公钥，64 个小写十六进制字符；默认为空，不启用自动安装更新
+CACRREMOTE_MACOS_SIGN_IDENTITY / CACRREMOTE_MACOS_INSTALLER_IDENTITY / CACRREMOTE_MACOS_NOTARY_PROFILE: macOS 打包签名与公证
 ```
 
 <a id="update-public-key"></a>
@@ -192,14 +194,14 @@ xmake r cacrremote
 
 `CACRREMOTE_UPDATE_PUBLIC_KEY` 在编译时嵌入桌面客户端，用于验证升级清单的 Ed25519 签名。自行构建可以省略：程序仍可正常编译、运行和检查新版本，但只提供手动下载入口，不执行应用内自动安装。
 
-需要应用内自动安装更新时，在对应平台的 `xmake f` 配置命令中加入此参数，再编译。例如，已完成平台配置后执行（将占位符替换为实际公钥）：
+需要应用内自动安装更新时，在编译前导出该环境变量（将占位符替换为实际公钥），再构建 Tauri 桌面壳：
 
 ```sh
-xmake f --CACRREMOTE_UPDATE_PUBLIC_KEY="<64位小写十六进制公钥>"
-xmake b cacrremote
+export CACRREMOTE_UPDATE_PUBLIC_KEY="<64位小写十六进制公钥>"
+(cd apps/desktop-tauri/src-tauri && cargo tauri build)
 ```
 
-也可以在构建前设置同名环境变量；Xmake 配置值优先于环境变量。公钥必须是 32 字节 Ed25519 公钥的十六进制表示，共 64 个小写字符；非空但格式不正确时，构建配置会报错。发布清单必须由对应私钥签名，并满足安装位置等升级条件；便携版始终使用手动下载。
+公钥必须是 32 字节 Ed25519 公钥的十六进制表示，共 64 个小写字符；非空但格式不正确时更新检查会失败。发布清单必须由对应私钥签名，并满足安装位置等升级条件；便携版始终使用手动下载。
 
 GitHub Actions 从仓库变量 `CACRREMOTE_UPDATE_PUBLIC_KEY` 读取公钥；对应私钥仅用于签署发布清单。密钥生成、清单签名和安装条件见 [升级器构建与发布](UPDATER.md#升级器构建与发布)。
 
@@ -230,8 +232,8 @@ $env:CUDA_PATH = "C:\path\to\cuda_installdir"
 重新执行：
 
 ```powershell
-xmake f --USE_CUDA=true
-xmake b -vy cacrremote
+xmake f -p windows -a x64 -m release --USE_CUDA=true -y
+xmake b -vy minirtc
 ```
 
 ### 运行时连接问题
@@ -272,14 +274,7 @@ xmake f -m debug
 -y ：自动确认提示
 
 # 示例
-xmake b -vy cacrremote
-```
-
-### 运行选项
-
-```bash
-# 使用调试器启动当前构建；不会自动切换为 Debug 编译模式
-xmake r -d cacrremote
+xmake b -vy minirtc
 ```
 
 更多使用方法可参考 [Xmake 官方文档](https://xmake.io/guide/quick-start.html)。
@@ -292,7 +287,7 @@ xmake r -d cacrremote
 
 ## 更新界面截图
 
-README 的桌面图片直接由当前 Slint UI 渲染，生成命令见 [更新文档配图](images/REGENERATE.md)。
+README 的界面图片来自当前的 Tauri + React 界面；更新时用 `npm run dev` 启动界面后按相同尺寸截图。
 
 ## Android
 

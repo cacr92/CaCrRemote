@@ -1,7 +1,7 @@
 -- All mobile controllers use the same authenticated outgoing session as desktop.
 function add_mobile_direct_connection(source_dir)
-    local lan_dir = path.join(source_dir, "apps/desktop/src/network/lan")
-    local common_dir = path.join(source_dir, "apps/desktop/src/common")
+    local lan_dir = path.join(source_dir, "libs/shared/network/lan")
+    local common_dir = path.join(source_dir, "libs/shared/common")
     add_includedirs(lan_dir, common_dir, path.join(source_dir, "deps/minirtc/src/api"))
     add_packages("asio", "websocketpp", "openssl3", "nlohmann_json")
     add_defines("ASIO_STANDALONE")

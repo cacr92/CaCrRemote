@@ -9,9 +9,6 @@
 # files needed while pre-warming the build image.
 !xmake.lua
 !apps/
-!apps/desktop/
-!apps/desktop/xmake/
-!apps/desktop/xmake/**
 !deps/thirdparty/
 !deps/thirdparty/**
 !deps/minirtc/

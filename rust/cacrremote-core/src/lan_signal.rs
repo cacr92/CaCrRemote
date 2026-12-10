@@ -246,7 +246,13 @@ pub fn parse_auth_result(value: &Value, request_id: &str) -> Result<AuthResult, 
 }
 
 /// An `error` reply to our auth request, before a session is established.
-pub fn parse_auth_error(value: &Value, request_id: &str) -> Result<AuthError, &'static str> {
+/// Retry fields are only meaningful for outgoing sessions; an incoming reply
+/// may carry one, and the original ignores it there.
+pub fn parse_auth_error(
+    value: &Value,
+    request_id: &str,
+    allow_retry: bool,
+) -> Result<AuthError, &'static str> {
     if message_type(value) != Some("error")
         || value.get("session_id").is_some()
         || value.get("seq").is_some()
@@ -260,10 +266,12 @@ pub fn parse_auth_error(value: &Value, request_id: &str) -> Result<AuthError, &'
         .filter(|error| !error.is_empty() && error.len() <= MAX_ERROR_LENGTH)
         .ok_or(INVALID_MESSAGE)?;
     let retry_after = match value.get("retry_after") {
-        Some(raw) if matches!(error, "AuthenticationRateLimited" | "Busy") => match raw.as_u64() {
-            Some(retry) if (1..=MAX_RETRY_AFTER).contains(&retry) => Some(retry),
-            _ => return Err(INVALID_MESSAGE),
-        },
+        Some(raw) if allow_retry && matches!(error, "AuthenticationRateLimited" | "Busy") => {
+            match raw.as_u64() {
+                Some(retry) if (1..=MAX_RETRY_AFTER).contains(&retry) => Some(retry),
+                _ => return Err(INVALID_MESSAGE),
+            }
+        }
         _ => None,
     };
     Ok(AuthError {
@@ -406,7 +414,7 @@ mod tests {
             "retry_after": 30,
         });
         assert_eq!(
-            parse_auth_error(&error, REQUEST),
+            parse_auth_error(&error, REQUEST, true),
             Ok(AuthError {
                 error: "AuthenticationRateLimited".into(),
                 retry_after: Some(30),
@@ -415,24 +423,27 @@ mod tests {
         let mut no_retry = error.clone();
         no_retry.as_object_mut().unwrap().remove("retry_after");
         assert_eq!(
-            parse_auth_error(&no_retry, REQUEST).map(|e| e.retry_after),
+            parse_auth_error(&no_retry, REQUEST, true).map(|e| e.retry_after),
             Ok(None)
         );
         for bad in [json!(0), json!(901), json!("30"), json!(1.5)] {
             let mut invalid = error.clone();
-            invalid["retry_after"] = bad;
-            assert!(parse_auth_error(&invalid, REQUEST).is_err());
+            invalid["retry_after"] = bad.clone();
+            assert!(parse_auth_error(&invalid, REQUEST, true).is_err());
+            // Incoming sessions ignore the field entirely, as in the original.
+            let incoming = parse_auth_error(&invalid, REQUEST, false);
+            assert_eq!(incoming.map(|e| e.retry_after), Ok(None));
         }
         let mut sequenced = error;
         sequenced["seq"] = json!(1);
-        assert!(parse_auth_error(&sequenced, REQUEST).is_err());
+        assert!(parse_auth_error(&sequenced, REQUEST, true).is_err());
         let long = json!({
             "version": 2,
             "type": "error",
             "request_id": REQUEST,
             "error": "x".repeat(81),
         });
-        assert!(parse_auth_error(&long, REQUEST).is_err());
+        assert!(parse_auth_error(&long, REQUEST, true).is_err());
     }
 
     #[test]

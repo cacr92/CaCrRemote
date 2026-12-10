@@ -4,7 +4,7 @@ param(
   [ValidateSet("x64", "x86")]
   [string]$Arch = "x64",
   [switch]$Portable,
-  [string]$BuildRoot = (Join-Path $PSScriptRoot "..\..\..\..\build")
+  [string]$ReleaseDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -60,49 +60,47 @@ function Convert-To-WindowsVersion {
 $normalizedVersion = Normalize-AppVersion -InputVersion $Version
 $windowsVersion = Convert-To-WindowsVersion -InputVersion $normalizedVersion
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir "..\..")).Path
 $Arch = $Arch.ToLowerInvariant()
-$releaseDir = (Resolve-Path -LiteralPath (Join-Path $BuildRoot "windows\$Arch\release")).Path
+if (!$ReleaseDir) {
+  $ReleaseDir = Join-Path $projectRoot "build\rust-target\release"
+}
+$releaseDir = (Resolve-Path -LiteralPath $ReleaseDir).Path
 
 $application = Get-Item -LiteralPath (Join-Path $releaseDir "CaCrRemote.exe")
-if (($application.VersionInfo.FileDescription -eq "CaCrRemote Portable") -ne $Portable.IsPresent) {
-  throw "The CaCrRemote build in $releaseDir does not match the requested package type."
+$runtimeLibrary = Join-Path $releaseDir "minirtc.dll"
+if (!(Test-Path -LiteralPath $runtimeLibrary -PathType Leaf)) {
+  throw "Missing MiniRTC runtime library: $runtimeLibrary"
 }
 
-# Check the application and runtime DLLs, not the NSIS bootstrap or the
-# virtual display driver bundle (which deliberately contains both architectures).
-$requiredFiles = @("CaCrRemote.exe", "cacrremote_service.exe", "cacrremote_session_helper.exe",
-    "cacrremote_privacy_cursor_helper.exe", "cacrremote_privacy_window.dll", "slint_cpp.dll", "wgc_plugin.dll")
-if (!$Portable) { $requiredFiles += @("cacrremote_updater.exe", "cacrremote_unlock.dll") }
-$payload = @(foreach ($name in $requiredFiles) { Join-Path $releaseDir $name })
-$payload += @(Get-ChildItem -LiteralPath $releaseDir -File -Filter "*.dll" |
-    Where-Object { $_.Name -notin $requiredFiles } | ForEach-Object FullName)
-$expectedMachine = if ($Arch -eq "x86") { 0x014c } else { 0x8664 }
-foreach ($file in $payload) {
-  $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($file))
-  try {
-    $reader.BaseStream.Position = 0x3c
-    $reader.BaseStream.Position = $reader.ReadInt32()
-    if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $expectedMachine) {
-      throw "Expected a Windows $Arch binary: $file"
-    }
-  } finally {
-    $reader.Dispose()
-  }
-}
-
-$driverDir = Join-Path $releaseDir "usbmmidd_v2"
-foreach ($file in "deviceinstaller.exe", "deviceinstaller64.exe", "Win32\usbmmIdd.dll", "x64\usbmmIdd.dll") {
+# The installer and the portable archive both carry the checked-in driver
+# packages; only Amyuni's driver ships x86 and x64 binaries side by side.
+$resources = Join-Path $projectRoot "packaging\windows\resources"
+$driverDir = Join-Path $resources "usbmmidd_v2"
+$vbCable = Join-Path $resources "VBCABLE_Driver_Pack46.zip"
+$vbScript = Join-Path $resources "install_vb_cable.ps1"
+foreach ($file in @("deviceinstaller.exe", "deviceinstaller64.exe", "Win32\usbmmIdd.dll",
+    "x64\usbmmIdd.dll", "usbmmIdd.inf")) {
   if (!(Test-Path -LiteralPath (Join-Path $driverDir $file) -PathType Leaf)) {
     throw "Missing virtual display driver file: $driverDir\$file"
   }
 }
-
-$vbCable = Join-Path $releaseDir "VBCABLE_Driver_Pack46.zip"
 if (!(Test-Path -LiteralPath $vbCable -PathType Leaf)) { throw "Missing VB-CABLE driver package: $vbCable" }
 
+$expectedMachine = if ($Arch -eq "x86") { 0x014c } else { 0x8664 }
+$reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($application.FullName))
+try {
+  $reader.BaseStream.Position = 0x3c
+  $reader.BaseStream.Position = $reader.ReadInt32()
+  if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $expectedMachine) {
+    throw "Expected a Windows $Arch binary: $($application.FullName)"
+  }
+} finally {
+  $reader.Dispose()
+}
+
 if ($Portable) {
-  $payload += $driverDir
-  $payload += $vbCable
+  $payload = @($application.FullName, $runtimeLibrary, $driverDir, $vbCable, $vbScript)
   $archive = Join-Path $scriptDir "cacrremote-win-$Arch-portable-$normalizedVersion.zip"
   $temporary = Join-Path $scriptDir ("portable-" + [guid]::NewGuid() + ".zip")
   try {
@@ -117,7 +115,7 @@ if ($Portable) {
 Push-Location $scriptDir
 try {
   & makensis "/DVERSION=$normalizedVersion" "/DVERSION_NUMERIC=$windowsVersion" `
-    "/DTARGET_ARCH=$Arch" "/DAPP_BUILD_DIR=$releaseDir" "nsis_script.nsi"
+    "/DTARGET_ARCH=$Arch" "/DAPP_BUILD_DIR=$releaseDir" "/DRESOURCE_DIR=$resources" "nsis_script.nsi"
   if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
   }

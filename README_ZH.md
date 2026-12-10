@@ -30,12 +30,12 @@ CaCrRemote 让你从电脑、浏览器或手机连接远端电脑，也能通过
 ## 主要功能
 
 - **跨平台远控：** Windows、macOS 桌面互控，浏览器及原生 Android 客户端访问电脑；鸿蒙 PC 与移动端处于开发阶段。
-- **局域网 IP 直连：** 桌面客户端和 Android、鸿蒙移动端可通过 IP、端口和六位密码连接电脑，无需云端信令服务；支持独立端口、记住密码及按模式显示近期设备。
+- **局域网 IP 直连：** 桌面客户端和 Android、鸿蒙移动端可通过 IP、端口和六位密码连接电脑，无需云端信令服务；支持独立端口并按模式显示近期设备。
 - **桌面墙：** 多设备实时预览、分组、放大操控、群控和批量文件分发。
 - **画面与声音：** 桌面端默认在两端支持时优先使用 H.265，否则使用 H.264。也可手动选择 H.264 或 AV1。Windows 可在兼容硬件上使用 AV1 硬编和硬解，支持的 Mac 可硬解 AV1。具备 HEVC 硬解能力的原生移动端可接收 H.265。浏览器支持被控端选用的 H.265 或 AV1 时可接收对应画面，否则回退到 H.264。会话中可开关远端声音、切换画质和远端显示器分辨率，支持高帧率的被控端最高可选 144 FPS。
 - **日常协作：** 多显示器切换、键鼠与组合键、文本剪贴板；双栏文件浏览支持目录导航、文件与文件夹双向传输、拖放和任务管理。
 - **可信设备：** 桌面端可选开启可信设备限制，在连接密码之外校验设备身份；支持复制、粘贴配对信息，提前添加允许访问本机的设备。
-- **部署与运维：** P2P 直连、TURN 中继、SRTP 媒体加密、自托管，以及 Windows 登录前远控。
+- **部署与运维：** P2P 直连、TURN 中继、SRTP 媒体加密、自托管，以及无显示器主机的虚拟显示驱动。
 
 <a id="download"></a>
 
@@ -48,7 +48,6 @@ CaCrRemote 让你从电脑、浏览器或手机连接远端电脑，也能通过
 | Windows | **控制 / 被控**；Windows 10+，x64 和 x86 均支持安装版和便携版。[构建说明](docs/BUILD.md#windows) |
 | macOS | **控制 / 被控**；macOS 14.0+；按 Intel / Apple Silicon 选择 x64 / arm64 `.pkg` |
 | Android | **仅控制**；Android 8.0+，arm64；下载已签名 APK 安装，或自行构建 |
-| 鸿蒙 PC（开发版） | **控制 / 被控**；API 26，arm64；使用 DevEco 构建并签名 HAP，仍在进行真机验收 |
 | 鸿蒙手机 / 平板（开发版） | **仅控制**；API 20+，arm64；使用 DevEco 构建并签名 HAP，仍在进行真机验收 |
 | Web | **仅控制**；需另行部署 Web 客户端，本仓库不包含 Web 客户端 |
 
@@ -68,9 +67,8 @@ git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
 ```
 
-- **桌面客户端：** 按 [Windows](docs/BUILD.md#windows) 或 [macOS](docs/BUILD.md#macos) 的步骤配置、编译和运行；打包、签名与 CI 配置见 [完整构建指南](docs/BUILD.md)。
-- **Rust / Tauri 桌面端：** Rust + Tauri 2 重写版（React + TypeScript 前端）位于 [apps/desktop-tauri](apps/desktop-tauri/README.md)，构建步骤见 [Rust / Tauri 桌面端](docs/BUILD.md#rust--tauri-桌面端)。
-- **移动端与鸿蒙：** [iOS / iPadOS](apps/ios/README.md)、[Android](apps/android/README.md)、[鸿蒙手机 / 平板](apps/harmony/README.md)、[鸿蒙 PC](apps/harmony/desktop-port/README.md)。
+- **桌面客户端：** Rust + Tauri 2 桌面端（React + TypeScript 前端）位于 [apps/desktop-tauri](apps/desktop-tauri/README.md)，MiniRTC 由 Xmake 编译；按 [Windows](docs/BUILD.md#windows) 或 [macOS](docs/BUILD.md#macos) 的步骤构建，打包、签名与 CI 配置见 [完整构建指南](docs/BUILD.md)。
+- **移动端与鸿蒙：** [iOS / iPadOS](apps/ios/README.md)、[Android](apps/android/README.md)、[鸿蒙手机 / 平板](apps/harmony/README.md)。
 
 <a id="quick-start"></a>
 
@@ -80,7 +78,7 @@ cd CaCrRemote
 
 1. **准备被控电脑。** 安装并运行 CaCrRemote，切换至 ID 连接模式，等待显示“已连接服务器”，查看“本桌面”中的本机 ID 和密码。
 2. **发起连接。** 在另一台电脑的 CaCrRemote 中输入被控电脑的 9 位 ID，点击“连接”；也可使用原生移动端。
-3. **验证密码。** 输入被控电脑当前的连接密码，等待远程画面出现。桌面端可勾选“记住密码”，后续从“近期连接”重连。
+3. **验证密码。** 在桌面端的“密码”框输入被控电脑当前的连接密码，等待远程画面出现。
 
 客户端默认连接 `127.0.0.1:9099`，需在同机部署服务端或填写你的服务器地址。使用自建服务器时，两端需要接入同一服务；升级客户端前请先更新服务端。更多连接和密码操作见 [使用指南](docs/USER_GUIDE.md#quick-start)，连接失败、黑屏或无法操作键鼠时见 [常见问题](docs/FAQ.md)。
 
@@ -92,7 +90,7 @@ cd CaCrRemote
 
 1. **在被控电脑上显示地址。** 默认使用 **ID/IP 双模式**，点击主窗口左上角的模式按钮即可查看直连地址和端口。若当前仅允许 ID 连接，可在 **设置 → 常规 → 网络连接** 中选择双模式并保存。纯内网部署也可选择 **仅 IP 直连**，保存后会断开现有 ID 会话并停止 ID 信令。
 2. **在控制端输入地址。** 桌面端打开 IP 直连界面，手机或平板使用首页的 **设备 ID、IP 或域名**。输入被控电脑显示的地址并点击 **连接**。可用 IPv4、IPv6 或域名，如 `192.168.1.20:52888`、`[2001:db8::20]:52888` 或 `home.example.net`。省略端口时使用 `52888`。
-3. **输入直连密码。** 使用被控电脑 IP 直连界面显示的 6 位密码，由区分大小写的英文字母或数字组成。勾选 **记住密码** 后，可从 IP 模式的近期连接中重连。
+3. **输入直连密码。** 使用被控电脑 IP 直连界面显示的 6 位密码，由区分大小写的英文字母或数字组成。IP 模式的近期连接可用于重连，密码需重新输入。
 
 局域网或 VPN 需允许两端通过 TCP 和 UDP 通信。被控电脑默认在所有本机接口上监听同一端口，选择 **仅 ID 连接** 并保存会断开 IP 会话并停止监听。[地址、端口与防火墙设置](docs/USER_GUIDE.md#lan-direct)
 
@@ -191,15 +189,15 @@ Android 和鸿蒙手机或平板的会话悬浮菜单提供 **原生触控**。�
 
 ### 鸿蒙 HarmonyOS（开发版）
 
-PC 端可控制和被控制，复用桌面界面与桌面墙；手机和平板使用原生 ArkUI 控制端，支持触控、外接键鼠、多屏、文本剪贴板和文件收发。PC 录屏与输入控制需要系统授权，真机和长期会话验收仍在进行。
+手机和平板使用原生 ArkUI 控制端，支持触控、外接键鼠、多屏、文本剪贴板和文件收发。鸿蒙 PC 被控端随旧桌面实现移除，当前版本不提供；真机和长期会话验收仍在进行。
 
-[使用与限制](docs/USER_GUIDE.md#harmonyos) · [构建与签名](apps/harmony/README.md) · [PC 说明](apps/harmony/desktop-port/README.md) · [移动端功能](apps/harmony/MOBILE_PARITY.md)
+[使用与限制](docs/USER_GUIDE.md#harmonyos) · [构建与签名](apps/harmony/README.md) · [移动端功能](apps/harmony/MOBILE_PARITY.md)
 
 <a id="windows-service"></a>
 
 ## 无人值守与无头运行
 
-- **Windows：** CaCrRemote Service 支持锁屏、登录和安全桌面控制。安装版 Release 开启 **开机自启** 后，ID 模式在登录前后使用同一组 ID 和密码。**仅 IP 直连** 模式可使用被控电脑的局域网地址、端口和直连密码连接登录界面，无需先获取设备 ID。用户登录后客户端自动启动到系统托盘，已有远控连接继续保留。便携版和 Debug 不提供此开关。无显示器时会尝试准备虚拟显示器，并优先恢复已记录的显示分辨率。功能限制及启停命令见 [Windows 无人值守指南](docs/USER_GUIDE.md#windows-service)。
+- **Windows：** Rust 桌面端已支持 GDI 被控采集、SendInput 输入注入、本机锁屏和系统托盘托管；安装包会准备 Amyuni usbmmidd_v2 虚拟显示驱动，供无显示器的主机使用。Windows 服务、登录前/安全桌面远控与开机自启仍在迁移中，当前版本不提供。
 - **macOS** 在已登录且未连接显示器的 Mac 上，CaCrRemote 可自动创建虚拟屏，无需单独安装 Snug。内置虚拟屏的实现改编自 [Snug 2.8.0](https://github.com/zephyr4123/snug/tree/v2.8.0)。
 
 <a id="self-hosting"></a>

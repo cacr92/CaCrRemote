@@ -22,3 +22,6 @@ cacrremote-wire = { path = "../../../rust/cacrremote-wire" }
 ureq = { version = "3", features = ["platform-verifier"] }
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 cacrremote-platform = { path = "../../../rust/cacrremote-platform" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+base64 = "0.22"

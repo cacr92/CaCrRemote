@@ -16,9 +16,9 @@
 - `libs/wire`（协议契约）→ Rust crate
 - `libs/controller`（控制端逻辑）→ Rust crate
 - `libs/terminal`（终端模拟）→ Rust crate
-- `apps/desktop` 的业务层（runtime/features/application）→ Rust + Tauri
-- `apps/cli`（C++）→ Rust CLI
-- `apps/mcp`（TypeScript）→ Rust MCP server
+- `apps/desktop` 的业务层（runtime/features/application）→ Rust + Tauri（原目录已删除，历史来源，见 ADR-015）
+- `apps/cli`（C++）→ Rust CLI（已删除，见 ADR-015）
+- `apps/mcp`（TypeScript）→ Rust MCP server（已删除，见 ADR-015）
 
 **不在本次范围**：`apps/android`、`apps/ios`、`apps/harmony` 的移动端原生应用。
 原因：Tauri 2 无法覆盖 HarmonyOS；Android/iOS 属于独立的移动端重写，与桌面端
@@ -267,7 +267,7 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 
 **状态**：已接受（2026-12-10）
 
-**背景**：Slint 与 C++ 应用外壳无法直接复用 Rust 业务层；迁移要求界面与
+**背景**：Slint（已删除）与 C++ 应用外壳无法直接复用 Rust 业务层；迁移要求界面与
 功能保持不变，同时避免再引入 Node 构建链。
 
 **决策**：
@@ -278,10 +278,10 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
   Rust 与 Web 侧共享键；新增文案只改 catalog 并运行生成脚本校验。
 - 文件浏览、诊断导出、登录项与断线锁屏以独立命令接入；需要系统对话框时
   使用 `tauri-plugin-dialog` 的最小权限（`dialog:default`）。
-- 原始 C++/Slint 桌面端保留为迁移参考；Windows/Linux 后端完成前不删除，
-  以免丢失未迁移的平台行为。
+- 原始 C++/Slint（已删除）桌面端保留为迁移参考；Windows/Linux 后端完成前不删除，
+  以免丢失未迁移的平台行为。（该参考实现现已删除，见 ADR-015；Linux 亦不再支持。）
 
-**后果**：桌面端不再依赖 Slint 运行库；WebView 的渲染、字体与系统主题
+**后果**：桌面端不再依赖 Slint（已删除）运行库；WebView 的渲染、字体与系统主题
 需按平台实机验证。Tauri 安装包（bundle）尚未接入，打包随平台单元。
 
 ---
@@ -347,7 +347,7 @@ Tauri 窗口内运行。
 不引用其他仓库作为源码或依赖。
 
 **决策**：
-- 删除 Linux 平台实现与发布链路：`apps/desktop/src/platform/linux`、
+- 删除 Linux 平台实现与发布链路：`apps/desktop/src/platform/linux`（已删除）、
   Linux 资源/打包脚本、`docker/linux-build`、Linux CI 任务、Wayland/DRM
   构建选项、Linux 更新与 headless 文档。共享代码中残留的 `#ifdef __linux__`
   分支不再参与任何受支持平台的编译。
@@ -371,7 +371,7 @@ Tauri 窗口内运行。
 **状态**：已接受（2026-12-10）
 
 **背景**：Tauri 被控端在 Windows 上仍使用占位实现。C++ 参考实现
-（`apps/desktop/src/platform/windows/{screen_capturer,input}`）依赖 Win32
+（`apps/desktop/src/platform/windows/{screen_capturer,input}`，已删除，历史来源）依赖 Win32
 （GDI、SendInput、显示器枚举、光标图标）。迁移单元 8c 要求至少移植 GDI
 采集与 SendInput 注入，且不得新增跨仓库依赖。
 

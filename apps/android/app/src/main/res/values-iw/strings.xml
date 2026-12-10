@@ -11,7 +11,7 @@
     <string name="text_23ebae95d26dfe5e" formatted="false">" מכשירים"</string>
     <string name="text_a7f4dfd234a43b16" formatted="false">" פריטים · "</string>
     <string name="text_2c894057fc526576" formatted="false">" לא נקראו"</string>
-    <string name="text_d0ac753c6681e578" formatted="false">"חיבור מרוחק של CaCrRemote"</string>
+    <string name="text_39a48d6ecd2d31dc" formatted="false">"חיבור מרוחק של CaCrRemote"</string>
     <string name="text_0991c6fc1de4ffd6" formatted="false">"GNU GPL גרסה 3"</string>
     <string name="text_5ae7dc4079223967" formatted="false">"הודעת OpenFEC"</string>
     <string name="text_69ad29820a259526" formatted="false">"הרישיון וקוד המקור של OpenFEC"</string>
@@ -40,7 +40,7 @@
     <string name="text_2428420e407fe2e8" formatted="false">"סה״כ "</string>
     <string name="text_d977c7568cc5201e" formatted="false">"סך הכול {0} · {1} לא נקראו"</string>
     <string name="text_52d25a9e30ba94f1" formatted="false">"אודות"</string>
-    <string name="text_459c1e980c1c8ce2" formatted="false">"אודות CaCrRemote"</string>
+    <string name="text_a3c516a73064cef6" formatted="false">"אודות CaCrRemote"</string>
     <string name="text_390a95b65eb33052" formatted="false">"אודות, יש גרסה חדשה"</string>
     <string name="text_3fd47edce45b3603" formatted="false">"סגירה"</string>
     <string name="text_56a18c93e12fdc4e" formatted="false">"סגירת סרגל השליטה"</string>
@@ -247,7 +247,7 @@
     <string name="text_dd6c465847af1b60" formatted="false">"סיסמת הגישה שגויה. צריך להזין אותה שוב."</string>
     <string name="text_defba1d2989bfab4" formatted="false">"אימות התעודה נכשל · לחצו לניסיון חוזר"</string>
     <string name="text_44f3d4d52347095a" formatted="false">"צריך קודם לאשר לאפליקציה גישה לרשת"</string>
-    <string name="text_2a07ca002bc5093d" formatted="false">"צריך להפעיל את שירות המערכת של CaCrRemote במכשיר המרוחק ולנסות שוב"</string>
+    <string name="text_de330e264f9abc72" formatted="false">"צריך להפעיל את שירות המערכת של CaCrRemote במכשיר המרוחק ולנסות שוב"</string>
     <string name="text_990fd23c62de5ccf" formatted="false">"תם הזמן לבקשה, ומצב מסך הפרטיות במחשב עדיין לא אושר."</string>
     <string name="text_e5c8fa6dcf7b2a8b" formatted="false">"צריך לחכות לסיום השליחה של הקובץ הנוכחי."</string>
     <string name="text_9305d9d72b06110d" formatted="false">"צריך להזין פורט בטווח 1–65535"</string>

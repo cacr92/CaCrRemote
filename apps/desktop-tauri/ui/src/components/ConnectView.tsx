@@ -1,6 +1,7 @@
 import { AnnouncementsView } from "./AnnouncementsView";
 import { HostView } from "./HostView";
 import { IdentityPanel } from "./IdentityPanel";
+import { LanHostView } from "./LanHostView";
 import { RecentConnectionsView } from "./RecentConnectionsView";
 import { SessionView } from "./SessionView";
 import { TransfersView } from "./TransfersView";
@@ -14,6 +15,7 @@ export function ConnectView() {
       <IdentityPanel />
       <SessionView />
       <HostView />
+      <LanHostView />
       <TransfersView />
       <AnnouncementsView />
       <RecentConnectionsView />

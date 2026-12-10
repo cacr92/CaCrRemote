@@ -12,8 +12,9 @@ pub use cacrremote_platform::video_resolution::{
     MAX_VIDEO_PIXELS,
 };
 pub use peer::{
-    ConnectionStatus, ExchangeStage, NetTrafficStats, Peer, PeerConfig, PeerError, PeerEvents,
-    PeerProxy, SignalStatus, TraversalMode, TurnMode, VideoCodec, VideoFrame,
+    ConnectionStatus, DirectError, DirectEvents, DirectOptions, ExchangeStage, NetTrafficStats,
+    Peer, PeerConfig, PeerError, PeerEvents, PeerProxy, SignalStatus, TraversalMode, TurnMode,
+    VideoCodec, VideoFrame,
 };
 
 use std::ffi::CStr;

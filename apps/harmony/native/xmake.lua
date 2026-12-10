@@ -7,31 +7,6 @@ add_cxflags("-fPIC")
 includes("../../../deps/minirtc")
 add_requires("openssl3 3.3.2", {system = false, configs = {shared = false}})
 
-option("harmony_desktop_network")
-    set_default(false)
-option_end()
-if has_config("harmony_desktop_network") then
-    -- The upstream xmake package does not select an installer for the Harmony HDK.
-    package("cacrremote-harmony-curl")
-        set_homepage("https://curl.se/")
-        set_license("curl")
-        set_urls("https://curl.se/download/curl-$(version).tar.bz2")
-        add_versions("8.21.0", "ad6f2f94934b38e31e48272833c99b891d045b4565fe942a53fbd27bd3910e16")
-        add_deps("cmake", "openssl3 3.3.2")
-        on_install("harmony", function (package)
-            import("package.tools.cmake").install(package, {
-                "-DBUILD_CURL_EXE=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DBUILD_STATIC_LIBS=ON",
-                "-DBUILD_TESTING=OFF", "-DBUILD_EXAMPLES=OFF", "-DBUILD_LIBCURL_DOCS=OFF",
-                "-DBUILD_MISC_DOCS=OFF", "-DHTTP_ONLY=ON", "-DCURL_USE_OPENSSL=ON",
-                "-DCURL_CA_PATH=/etc/security/certificates", "-DCURL_ZLIB=OFF",
-                "-DCURL_BROTLI=OFF", "-DCURL_ZSTD=OFF", "-DUSE_NGHTTP2=OFF",
-                "-DCURL_USE_LIBPSL=OFF", "-DCURL_USE_LIBIDN2=OFF", "-DCURL_USE_LIBSSH2=OFF"
-            })
-        end)
-    package_end()
-    add_requires("cacrremote-harmony-curl 8.21.0")
-end
-
 includes("../../../libs/controller/mobile_direct.lua")
 target("cacrremote_harmony_mobile")
     add_mobile_direct_connection("../../..")
@@ -42,14 +17,14 @@ target("cacrremote_harmony_mobile")
     add_files("mobile_session.cpp", "media.cpp", "audio.cpp", "../../../libs/wire/src/remote_action.cpp", "../../../libs/wire/src/file_transfer.cpp", "../../../libs/wire/src/app_version.cpp")
     add_files("../../../libs/controller/src/mobile_device_trust.cpp")
     add_files("../../../libs/controller/src/mobile_game_layout.cpp")
-    add_files("../../../apps/desktop/src/gui/runtime/cursor_image_decode.cpp", {defines = "CACRREMOTE_MOBILE_CURSOR_DECODER"})
+    add_files("../../../libs/shared/gui/runtime/cursor_image_decode.cpp", {defines = "CACRREMOTE_MOBILE_CURSOR_DECODER"})
     -- Export only the bridge API; bundled static dependencies are internal.
     add_cxflags("-fvisibility=hidden", "-fvisibility-inlines-hidden")
     add_shflags("-Wl,--exclude-libs,ALL", {force = true})
     set_targetdir("../.native/mobile-libs/arm64-v8a")
     set_filename("libcacrremote_harmony_core.so")
     add_includedirs("../../../deps/minirtc/src/api", "../../../libs/wire/include")
-    add_includedirs("../../desktop/src/platform/common/input")
+    add_includedirs("../../../libs/shared/platform/common/input")
     add_includedirs("../../../libs/controller/include")
     add_shflags("-Wl,--no-undefined", {force = true})
     -- CMake imports this file by absolute path. An ELF SONAME keeps that build

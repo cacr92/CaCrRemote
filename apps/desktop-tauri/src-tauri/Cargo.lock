@@ -455,6 +455,7 @@ dependencies = [
 name = "cacrremote-desktop"
 version = "1.7.9"
 dependencies = [
+ "base64 0.22.1",
  "cacrremote-client",
  "cacrremote-controller",
  "cacrremote-core",

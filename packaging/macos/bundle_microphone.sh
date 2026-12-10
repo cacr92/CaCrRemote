@@ -4,16 +4,16 @@ set -euo pipefail
 # Build for the native architecture of coreaudiod, including when CaCrRemote
 # itself runs under Rosetta. The same component ships in the app and installer.
 script_dir="$(cd "$(dirname "$0")" && pwd)"
-desktop_dir="$(cd "$script_dir/../.." && pwd)"
+virtual_microphone_dir="$script_dir/virtual_microphone"
 destination="${1:?Expected output package path}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 driver="$stage/root/CaCrRemoteMicrophone.driver"
 mkdir -p "$driver/Contents/MacOS" "$(dirname "$destination")"
-install -m 0644 "$desktop_dir/resources/macos/CaCrRemoteMicrophone-Info.plist" "$driver/Contents/Info.plist"
+install -m 0644 "$virtual_microphone_dir/CaCrRemoteMicrophone-Info.plist" "$driver/Contents/Info.plist"
 xcrun --sdk macosx clang++ -std=c++17 -O2 -bundle -fvisibility=hidden \
     -arch arm64 -arch x86_64 -mmacosx-version-min=14.0 \
-    "$desktop_dir/src/platform/macos/virtual_microphone/cacrremote_microphone.cpp" \
+    "$virtual_microphone_dir/cacrremote_microphone.cpp" \
     -framework CoreFoundation -framework CoreAudio -o "$driver/Contents/MacOS/CaCrRemoteMicrophone"
 
 identity="${CACRREMOTE_MACOS_SIGN_IDENTITY:--}"

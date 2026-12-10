@@ -119,6 +119,25 @@ export interface HostSnapshot {
   error: string;
 }
 
+export interface LanAddress {
+  address: string;
+  port: number;
+}
+
+export interface LanStatus {
+  enabled: boolean;
+  listening: boolean;
+  error: string;
+  identity: string;
+  password: string;
+  passwordPending: boolean;
+  port: number;
+  listenAll: boolean;
+  accepting: boolean;
+  addresses: LanAddress[];
+  controllers: string[];
+}
+
 export interface AnnouncementItem {
   id: number;
   revision: number;
@@ -154,6 +173,8 @@ export interface RecentConnection {
   connectedAt: number;
   preview: string | null;
   online: boolean | null;
+  kind: string;
+  controllerId: string;
 }
 
 export interface GalleryMember {

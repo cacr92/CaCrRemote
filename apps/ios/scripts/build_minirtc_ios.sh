@@ -205,8 +205,7 @@ configure_xmake() {
 # no second project definition to maintain.
 (
   cd "${WIRE_WORK_DIR}"
-  configure_xmake "${WIRE_WORK_DIR}" "${WIRE_BUILD_DIR}" \
-    --CACRREMOTE_BUILD_DESKTOP=false
+  configure_xmake "${WIRE_WORK_DIR}" "${WIRE_BUILD_DIR}"
 )
 
 # CI can persist the installed packages before compiling either archive.

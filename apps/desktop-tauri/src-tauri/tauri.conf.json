@@ -5,9 +5,7 @@
   "version": "1.7.9",
   "identifier": "com.cacr92.cacrremote",
   "build": {
-    "beforeDevCommand": "npm --prefix ui run dev -- --port 1420 --strictPort",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm --prefix ui run build",
     "frontendDist": "../ui/dist"
   },
   "app": {
@@ -40,6 +38,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "targets": "all"
+    "targets": "all",
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
   }
 }

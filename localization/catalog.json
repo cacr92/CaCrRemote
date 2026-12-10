@@ -17177,6 +17177,34 @@
       "pt-BR": "Esta instalação não pode se atualizar sozinha; baixe-a na página da versão.",
       "tr": "Bu kurulum kendini güncelleyemez; sürüm sayfasından indirin.",
       "he": "התקנה זו אינה יכולה לעדכן את עצמה; הורידו אותה מעמוד הגרסה."
+    },
+    "局域网": {
+      "zh-Hans": "局域网",
+      "en": "LAN",
+      "ru": "Локальная сеть",
+      "zh-Hant": "區域網路",
+      "ja": "ローカルネットワーク",
+      "ko": "로컬 네트워크",
+      "de": "Lokales Netzwerk",
+      "fr": "Réseau local",
+      "es": "Red local",
+      "pt-BR": "Rede local",
+      "tr": "Yerel ağ",
+      "he": "רשת מקומית"
+    },
+    "接受连接": {
+      "zh-Hans": "接受连接",
+      "en": "Accept connections",
+      "ru": "Принимать подключения",
+      "zh-Hant": "接受連線",
+      "ja": "接続を受け入れる",
+      "ko": "연결 수락",
+      "de": "Verbindungen annehmen",
+      "fr": "Accepter les connexions",
+      "es": "Aceptar conexiones",
+      "pt-BR": "Aceitar conexões",
+      "tr": "Bağlantıları kabul et",
+      "he": "קבלת חיבורים"
     }
   },
   "desktop": {
@@ -18561,7 +18589,9 @@
       "请重启 Windows",
       "设备墙",
       "码率",
-      "远程控制"
+      "远程控制",
+      "局域网",
+      "接受连接"
     ],
     "android": [
       "切换应用时进入画中画",

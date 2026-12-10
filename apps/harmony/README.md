@@ -1,21 +1,20 @@
 # CaCrRemote HarmonyOS
 
-[使用指南](../../docs/USER_GUIDE.md#harmonyos) · [构建与安装](#构建) · [PC 平台适配](desktop-port/README.md) · [移动端功能](MOBILE_PARITY.md)
+[使用指南](../../docs/USER_GUIDE.md#harmonyos) · [构建与安装](#构建) · [移动端功能](MOBILE_PARITY.md)
 
-鸿蒙 PC 只保留共享 Slint 桌面客户端；手机和平板使用独立 ArkUI 控制端。旧 ArkUI PC 界面、独立 PC 会话状态机和早期 Slint 验证程序已移除。
+鸿蒙手机和平板使用独立 ArkUI 控制端，角色固定为 **仅控制**。鸿蒙 PC 的桌面被控端随旧 C++/Slint 桌面一起移除，当前版本不再提供。
 
 | 设备 | 实现 | 要求与说明 |
 | --- | --- | --- |
-| PC（`2in1`） | 公共桌面 UI、业务逻辑和鸿蒙平台适配 | API 26、arm64；[桌面构建、权限与验收](desktop-port/README.md) |
 | 手机 / 平板 | ArkUI 移动控制端 | 兼容 API 20、目标 API 26、arm64；[功能对照与验收](MOBILE_PARITY.md) |
 
-两者仍为开发版。已完成的模拟器验证及未完成的真机验收见各端说明。
+仍为开发版。已完成的模拟器验证及未完成的真机验收见 [移动端功能](MOBILE_PARITY.md)。
 
 手机全屏会话默认开启“自动旋转屏幕”，随手机方向旋转；关闭后保持横屏。可在会话控制栏即时切换，也可在“设置 → 会话设置 → 屏幕方向”修改。开启设备专属设置后，选择随被控设备保存，否则使用全局默认值。平板和多窗口沿用系统方向。
 
 ## 移动端游戏模式
 
-连接主机后，在会话悬浮菜单中打开「游戏模式」。左侧摇杆默认对应 WASD，支持斜向移动。动作键可绑定键盘或鼠标键，默认是鼠标左键、右键、空格和 R。接入支持相对鼠标输入的 Windows 或 macOS 主机时，滑动空白区域可以持续转向，按住 LMB 或 RMB 拖动可以边开火或瞄准边转向。连接较旧的主机或鸿蒙电脑时也可使用摇杆和动作键，鼠标按钮在客户端当前指针位置点击。
+连接主机后，在会话悬浮菜单中打开「游戏模式」。左侧摇杆默认对应 WASD，支持斜向移动。动作键可绑定键盘或鼠标键，默认是鼠标左键、右键、空格和 R。接入支持相对鼠标输入的 Windows 或 macOS 主机时，滑动空白区域可以持续转向，按住 LMB 或 RMB 拖动可以边开火或瞄准边转向。连接较旧的主机时也可使用摇杆和动作键，鼠标按钮在客户端当前指针位置点击。
 
 被控端支持触摸输入时，游戏模式下轻点控件外的画面即可选中地图传送点，也可以按住摇杆同时点选。滑动空白区域仍可转向。需要拖动地图或双指缩放时，可同时开启「原生触控」，让游戏直接处理控件外的手势。此时可按住 LMB 或 RMB 拖动转向。
 
@@ -39,71 +38,55 @@
 
 ## 构建
 
-依赖仓库沿用 Windows/macOS 的 Xmake 策略：使用默认仓库或调用环境指定的 `XMAKE_GLOBALDIR` / `XMAKE_MAIN_REPO`，不固定或校验仓库提交。鸿蒙 PC 与移动端共用此规则，SDK、编译产物和依赖安装缓存仍按平台隔离。
+依赖仓库沿用 Windows/macOS 的 Xmake 策略：使用默认仓库或调用环境指定的 `XMAKE_GLOBALDIR` / `XMAKE_MAIN_REPO`，不固定或校验仓库提交。SDK、编译产物和依赖安装缓存按平台隔离。
 
 在仓库根目录执行，当前构建脚本面向 macOS：
 
 ```bash
-# 默认构建 PC：MiniRTC、Slint runtime、公共桌面应用和 HAP
-python3 apps/harmony/scripts/build.py
-
-# PC 增量构建：复用已生成的 runtime；补丁变化仍会触发重建
-python3 apps/harmony/scripts/build.py --reuse-runtime
-
-# 手机 / 平板：独立控制端，不包含 PC 采集和输入注入代码
+# 构建控制端原生库、ArkTS 工程并打包 HAP
 python3 apps/harmony/scripts/build.py --mobile
 
-# 仅准备 PC 的 MiniRTC 依赖；不再构建旧 ArkUI PC 核心
-python3 apps/harmony/scripts/build.py --native-only
+# 仅构建原生库
+python3 apps/harmony/scripts/build.py --mobile --native-only
 
-# 使用已有原生依赖重新打包
-python3 apps/harmony/scripts/build.py --hap-only --reuse-runtime
+# 使用已有原生库重新打包
 python3 apps/harmony/scripts/build.py --mobile --hap-only
 ```
 
-`--release` 选择 release HAP；原生依赖默认使用 release。PC 的安装、设备选择、版本号、权限和签名选项见 `python3 apps/harmony/scripts/build_desktop.py --help`，也可直接传给默认的 `build.py`。移动端仅构建控制端核心时使用 `--mobile --native-only`。
+`--release` 选择 release HAP；原生依赖默认使用 release。
 
-需要 DevEco Studio（SDK、Native SDK、Node、ohpm、hvigor、Java）、Xmake 3.1.1+ 和仓库内完整的 MiniRTC 源码。PC 另需 Python 3.12+、Rust 1.95+ 和主机版 Slint compiler 1.19.1；移动端需 Python 3.10+。如果系统 Python 版本过旧，可使用 `/opt/homebrew/bin/python3`。
+需要 DevEco Studio（SDK、Native SDK、Node、ohpm、hvigor、Java）、Xmake 3.1.1+、Python 3.10+ 和仓库内完整的 MiniRTC 源码。如果系统 Python 版本过旧，可使用 `/opt/homebrew/bin/python3`。
 
 | 环境变量 | 用途 / 默认值 |
 | --- | --- |
 | `DEVECO_STUDIO_HOME` | `/Applications/DevEco-Studio.app/Contents` |
 | `DEVECO_SDK_HOME` | `$DEVECO_STUDIO_HOME/sdk`，包含 `default/openharmony/native` |
 | `XMAKE_BIN` | PATH 中的 `xmake`；本机也可指定 `$HOME/.local/bin/xmake` |
-| `SLINT_COMPILER` | 主机 Slint compiler；默认查找 Xmake 的 1.19.1 缓存 |
 
-脚本使用独立的 Xmake 配置与包缓存，不切换仓库根目录的桌面配置。Slint、httplib 和 Python 构建工具版本由构建配置指定；Xmake 包仓库沿用上文的选择策略。PC 与移动端构建共用锁，避免同时改写原生依赖。
+脚本使用独立的 Xmake 配置与包缓存，不切换仓库根目录的桌面配置。
 
 ## 工程与产物
 
-| 客户端 | 生成的 DevEco 工程 |
-| --- | --- |
-| PC | `apps/harmony/.native/slint-poc/desktop-project` |
-| 手机 / 平板 | `apps/harmony/.native/mobile-project` |
+生成的 DevEco 工程位于 `apps/harmony/.native/mobile-project`，HAP 位于 `entry/build/default/outputs/default/entry-default-unsigned.hap`。包名为 `com.cacr92.cacrremote`，名称为 **CaCrRemote**。
 
-HAP 均位于对应工程的 `entry/build/default/outputs/default/entry-default-unsigned.hap`。PC 的 `slint-poc` 缓存名保留以复用现有 Rust 构建缓存，源码中已没有验证程序。PC 与手机 / 平板共用 `AppScope/app.json5` 和应用名称资源，包名统一为 `com.cacr92.cacrremote`，名称统一为 **CaCrRemote**。旧 PC 验证包 `com.cacr92.cacrremote.slintdesktop` 与新包属于不同应用，已有数据不会自动迁移。
+使用 DevEco 打开生成工程进行调试和签名。请修改本目录源码后重新执行脚本；生成工程不是源码入口。打包后检查实际 HAP 的设备类型、权限、ArkTS、ARM64 库、SONAME 和依赖。
 
-使用 DevEco 打开生成工程进行调试和签名。请修改本目录源码后重新执行脚本；生成工程不是源码入口。移动端构建会重新生成源码与库目录；PC 首次从旧构建迁移时会清除旧桥接目标的产物。两端打包后均检查实际 HAP 的设备类型、权限、ArkTS、ARM64 库、SONAME 和依赖，拒绝混入已移除入口的库。
-
-签名材料与本机配置放在仓库外或已忽略的 `.native` 中；PC 使用显式 `--signing-config`，不会继承移动工程的签名。MiniRTC 源码位于 `deps/minirtc`，交付时需要保留其中的鸿蒙适配改动。
+签名材料与本机配置放在仓库外或已忽略的 `.native` 中。MiniRTC 源码位于 `deps/minirtc`，交付时需要保留其中的鸿蒙适配改动。
 
 ## 代码与验证
 
-- `desktop-port/`：PC 平台服务、窗口、输入法、Slint 适配及 runtime 补丁；业务逻辑和 UI 直接编译 `apps/desktop`。
-- `entry/src/main/`：移动 ArkUI 页面与移动 N-API 桥接。
+- `entry/src/main/`：ArkUI 页面与移动 N-API 桥接。
 - `native/mobile_session.*`、`media.*`：移动控制会话、OHCodec Surface 直出及 NV12 GLES 显示回退。
-- `native/audio.*`：两端共用的 OHAudio 播放服务。
-- `native/capture*`、`input.*`：PC 录屏与被控输入；`key_mapping.h` 也由移动端使用。
+- `native/audio.*`：OHAudio 播放服务；悬浮菜单可共享本机麦克风，切入后台、仅观看或断开时停止。
 - `libs/wire`：仓库公共协议。
-- `libs/controller/include/file_transfer_core.h`：鸿蒙 PC、其他桌面平台和移动端共用的文件传输核心；`mobile_file_transfer_session.h` 仅保留移动端文件生命周期适配。
+- `libs/controller/include/file_transfer_core.h`：与其他移动端共用的文件传输核心；`mobile_file_transfer_session.h` 仅保留移动端文件生命周期适配。
 
-文件传输使用同一份分块、确认窗口、乱序重组、超时和取消逻辑，保持现有 wire 格式。PC 继续使用公共桌面的多文件队列、进度列表、目录设置及同名文件追加时间戳规则，不删除发送原文件；移动端继续使用文件选择器生成的临时副本，并在完成或失败后清理副本，接收文件仍保存在独立子目录。桌面接收状态按连接和对端隔离，反馈只接受对应对端的 ACK，断开时清理未完成的接收文件。
+文件传输使用同一份分块、确认窗口、乱序重组、超时和取消逻辑，保持现有 wire 格式。移动端使用文件选择器生成的临时副本，并在完成或失败后清理副本，接收文件保存在独立子目录。
 
 ```bash
-python3 apps/harmony/tests/run.py --desktop --mobile
-python3 apps/harmony/tests/verify_hap.py
+python3 apps/harmony/tests/run.py --mobile
 python3 apps/harmony/tests/verify_hap.py --mobile \
   apps/harmony/.native/mobile-project/entry/build/default/outputs/default/entry-default-unsigned.hap
 ```
 
-主机侧测试覆盖协议、输入、采集、显示器、键盘钩子、窗口、输入法、自启动状态及移动生命周期。它们使用 SDK 声明与模拟系统接口；真机录屏、输入授权、多屏、音频、后台与长期会话仍需设备验收。
+主机侧测试使用 SDK 声明与模拟系统接口；真机触摸、多指、外接键鼠、音频路由、硬件编解码及后台/长期会话仍需设备验收，详见 [移动端功能](MOBILE_PARITY.md)。

@@ -100,7 +100,10 @@ def package_fields(snapshot, directory):
 
 def fields(snapshot, component):
     if component == "desktop":
-        return {"version": [Field("apps/desktop/xmake/options.lua", r'option\("CACRREMOTE_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')]}
+        return {"version": [
+            Field("apps/desktop-tauri/src-tauri/tauri.conf.json", keys=("version",)),
+            Field("apps/desktop-tauri/src-tauri/Cargo.toml", r'^version = "(?P<value>[^"\n]+)"$'),
+        ]}
     if component == "android":
         return {key: [Field("apps/android/gradle.properties", rf'^{prop}=(?P<value>[^\r\n]+)\r?$')]
                 for key, prop in (("version", "cacrremoteVersionName"), ("build", "cacrremoteVersionCode"))}

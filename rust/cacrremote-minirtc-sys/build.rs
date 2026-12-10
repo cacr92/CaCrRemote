@@ -39,7 +39,13 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("build/macosx/arm64/release"));
     println!("cargo:rustc-link-search=native={}", build.display());
-    println!("cargo:rustc-link-lib=static=minirtc");
+    // Windows builds MiniRTC as a DLL so its static third-party archives stay
+    // out of the Rust final link; the other targets link the static library.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rustc-link-lib=minirtc");
+    } else {
+        println!("cargo:rustc-link-lib=static=minirtc");
+    }
     if target_is_macos() {
         println!("cargo:rustc-link-lib=c++");
         link_dependencies();

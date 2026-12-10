@@ -486,7 +486,7 @@ fn load_privacy_logo() -> Option<Retained<NSImage>> {
         }
     }
     // Support unbundled development builds without embedding a source path.
-    let resource = NSString::from_str("apps/desktop/resources/macos/cacrremote.icns");
+    let resource = NSString::from_str("packaging/macos/cacrremote.icns");
     let mut paths = vec![NSFileManager::defaultManager()
         .currentDirectoryPath()
         .stringByAppendingPathComponent(&resource)];

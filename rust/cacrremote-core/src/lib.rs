@@ -34,6 +34,7 @@ pub mod lan_channel_policy;
 pub mod lan_dial_policy;
 pub mod lan_identity;
 pub mod lan_identity_store;
+pub mod lan_manager;
 pub mod lan_mdns_wire;
 pub mod lan_password_store;
 pub mod lan_session;

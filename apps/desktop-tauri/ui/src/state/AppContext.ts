@@ -13,6 +13,7 @@ import type {
   FileTransferDto,
   GallerySnapshot,
   HostSnapshot,
+  LanStatus,
   RecentConnection,
   SessionSnapshot,
   SettingsDto,
@@ -58,6 +59,8 @@ export interface AppContextValue {
 
   remoteId: string;
   setRemoteId(value: string): void;
+  idPassword: string;
+  setIdPassword(value: string): void;
   session: SessionSnapshot | null;
   connectBusy: boolean;
   controlEnabled: boolean;
@@ -79,6 +82,27 @@ export interface AppContextValue {
   host: HostSnapshot | null;
   startHost(): Promise<void>;
   stopHost(): Promise<void>;
+
+  connectionMode: "id" | "lan";
+  setConnectionMode(mode: "id" | "lan"): void;
+  lanAddress: string;
+  setLanAddress(value: string): void;
+  lanPort: string;
+  setLanPort(value: string): void;
+  lanPassword: string;
+  setLanPassword(value: string): void;
+  selectLanRecent(address: string, port: number): void;
+  connectLan(): Promise<void>;
+  lan: LanStatus | null;
+  lanError: string | null;
+  lanStatus(): Promise<void>;
+  lanUpdate(
+    port: number,
+    listenAll: boolean,
+    accepting: boolean,
+    password: string | null,
+  ): Promise<boolean>;
+  lanNewpassword(): Promise<void>;
 
   transfers: FileTransferDto[];
   announcements: AnnouncementSnapshot | null;

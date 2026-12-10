@@ -176,7 +176,7 @@ pub fn parse(stem: &str, value: &Value, mode: ReadMode) -> Option<HistoryRecord>
 
     let domain = is_dns_name(&record.lan.address);
     if version >= RECORD_VERSION {
-        if record.credential_store == "system" && domain {
+        if domain {
             record.lan.fingerprint = match object.get("spki_sha256") {
                 None => String::new(),
                 Some(value) => value.as_str()?.to_string(),
@@ -303,6 +303,22 @@ mod tests {
         let mut not_number = value;
         not_number["connected_at"] = json!("now");
         assert!(parse(&id, &not_number, ReadMode::Load).is_none());
+    }
+
+    #[test]
+    fn version_four_dns_records_keep_the_pin_without_a_credential_store() {
+        let id = lan_record_id("host.example", 52888);
+        let fingerprint = "c".repeat(64);
+        let value = json!({
+            "version": 4,
+            "remote_id": id,
+            "kind": "lan_direct",
+            "lan": {"address": "host.example", "port": 52888},
+            "spki_sha256": fingerprint,
+        });
+        let record = parse(&id, &value, ReadMode::Load).expect("valid");
+        assert_eq!(record.lan.fingerprint, fingerprint);
+        assert_eq!(to_json(&record)["spki_sha256"], fingerprint);
     }
 
     #[test]

@@ -412,7 +412,14 @@ target("pc")
     add_includedirs("src/pc", "src/api", {public = true})
 
 target("minirtc")
-    set_kind("static")
+    if is_plat("windows") then
+        -- The Rust desktop links this import library. A DLL keeps MiniRTC's
+        -- static third-party dependencies inside it instead of on the Rust
+        -- final link line; the C API already exports via __declspec.
+        set_kind("shared")
+    else
+        set_kind("static")
+    end
     add_deps("log", "pc")
     add_files("src/rtc/*.cpp")
     add_includedirs("src/rtc", "src/api")

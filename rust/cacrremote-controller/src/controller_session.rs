@@ -586,6 +586,30 @@ impl ControllerSession {
         if credential.len() > 256 || credential.contains('\0') {
             return Err("invalid credential length or encoding".into());
         }
+        Self::check_options(&options)?;
+        self.begin(options, device, credential, transport, "registering")
+    }
+
+    /// Starts a controller session for an authenticated IP-direct channel.
+    ///
+    /// The direct channel has already authenticated both peers, so no
+    /// signaling login or join is sent; the peer's connected event drives the
+    /// handshake. `remote_id` identifies the host peer.
+    pub fn connect_direct(
+        &mut self,
+        options: SessionOptions,
+        remote_id: String,
+        transport: Box<dyn Transport>,
+    ) -> Result<(), String> {
+        self.disconnect();
+        if remote_id.is_empty() || remote_id.len() >= 256 || remote_id.contains('\0') {
+            return Err("invalid LAN peer id".into());
+        }
+        Self::check_options(&options)?;
+        self.begin(options, remote_id, String::new(), transport, "connecting")
+    }
+
+    fn check_options(options: &SessionOptions) -> Result<(), String> {
         if options.network_proxy.is_empty()
             && (!options.proxy_username.is_empty() || !options.proxy_credential.is_empty())
         {
@@ -600,10 +624,21 @@ impl ControllerSession {
         {
             return Err("invalid server, log directory or display index".into());
         }
+        Ok(())
+    }
+
+    fn begin(
+        &mut self,
+        options: SessionOptions,
+        device: String,
+        credential: String,
+        transport: Box<dyn Transport>,
+        state: &'static str,
+    ) -> Result<(), String> {
         self.options = options;
         self.device = device;
         self.credential = credential;
-        self.state = "registering";
+        self.state = state;
         crate::diagnostics::initialize(std::path::Path::new(&self.options.log_directory))?;
         self.log("Session registering");
         self.error.clear();
@@ -1243,6 +1278,22 @@ impl ControllerSession {
 
     fn send(&self, stream: &str, payload: &[u8]) -> bool {
         !payload.is_empty() && self.shared.send(stream, payload)
+    }
+
+    /// Ends the session with an error reported outside the peer callbacks,
+    /// such as a LAN manager authentication or listener failure.
+    pub fn abort(&mut self, reason: &str) {
+        if self.finished() || self.state == "idle" {
+            return;
+        }
+        self.log(&format!("Session aborted: {reason} (stage {})", self.state));
+        self.release_input();
+        self.error = reason.to_string();
+        self.state = "failed";
+        self.control = false;
+        self.close_peers();
+        self.keys.clear();
+        self.buttons.clear();
     }
 
     fn fail(&mut self, reason: &'static str) {
@@ -3333,6 +3384,28 @@ mod tests {
             harness.last_control()["privacy_command"]["flag"].as_i64(),
             Some(2)
         );
+    }
+
+    #[test]
+    fn a_direct_session_skips_login_and_reaches_connected() {
+        let mut harness = harness();
+        harness
+            .session
+            .connect_direct(
+                SessionOptions {
+                    log_directory: "/tmp".into(),
+                    ..SessionOptions::default()
+                },
+                "host-peer".into(),
+                Box::new(ArcTransport(Arc::clone(&harness.recorder))),
+            )
+            .expect("connect_direct");
+        assert_eq!(harness.session.state, "connecting");
+        harness.callbacks.connection(ConnectionStatus::Connected);
+        harness.session.tick(Instant::now());
+        assert!(harness.session.connected());
+        assert!(harness.recorder.joined.lock().unwrap().is_empty());
+        assert!(!harness.sent().is_empty());
     }
 
     #[test]

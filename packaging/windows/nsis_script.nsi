@@ -1,10 +1,10 @@
-﻿; Set search path
+﻿; CaCrRemote Windows installer (Tauri desktop build).
 !addincludedir "${__FILEDIR__}"
 !addplugindir /x86-unicode "${__FILEDIR__}"
 !define /ifndef TARGET_ARCH x64
-!define /ifndef APP_BUILD_DIR "..\..\..\..\build\windows\${TARGET_ARCH}\release"
+!define /ifndef APP_BUILD_DIR "../../build/rust-target/release"
+!define /ifndef RESOURCE_DIR "../resources"
 
-; Installer initial constants
 !define PRODUCT_NAME "CaCrRemote"
 !define PRODUCT_VERSION "${VERSION}"
 !define PRODUCT_VERSION_NUMERIC "${VERSION_NUMERIC}"
@@ -12,21 +12,12 @@
 !define PRODUCT_WEB_SITE "https://github.com/cacr92/CaCrRemote/"
 !define APP_NAME "CaCrRemote"
 !define UNINSTALL_REG_KEY "CaCrRemote"
-!define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
-!define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
-!define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
-!define PRODUCT_SERVICE_NAME "CaCrRemoteService"
 
-; Installer icon path
-!define MUI_ICON "${__FILEDIR__}\..\..\resources\windows\cacrremote.ico"
+!define MUI_ICON "${__FILEDIR__}/cacrremote.ico"
 
-; Compression settings
 SetCompressor /FINAL lzma
-
-; Request admin privileges (needed to write HKLM)
 RequestExecutionLevel admin
 
-; ------ MUI Modern UI Definition ------
 !include "MUI.nsh"
 !include "nsDialogs.nsh"
 !define MUI_ABORTWARNING
@@ -35,7 +26,6 @@ RequestExecutionLevel admin
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 
-; Add run-after-install option
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Run ${PRODUCT_NAME}"
 !define MUI_FINISHPAGE_RUN_FUNCTION LaunchApp
@@ -46,9 +36,7 @@ UninstPage custom un.DataPage un.LeaveDataPage
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_RESERVEFILE_INSTALLOPTIONS
-; ------ End of MUI Definition ------
 
-; Include LogicLib for process handling
 !include "LogicLib.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
@@ -104,12 +92,11 @@ Section "MainSection"
     ${If} $UpdateMode = 1
         Goto installApp
     ${EndIf}
-    ; Check if CaCrRemote is running
     StrCpy $1 "CaCrRemote.exe"
-    
+
     nsProcess::_FindProcess "$1"
     Pop $R0
-    ${If} $R0 = 0  ;
+    ${If} $R0 = 0
         MessageBox MB_ICONQUESTION|MB_YESNO "CaCrRemote is running. Do you want to close it and continue the installation?" IDYES closeApp IDNO cancelInstall
     ${Else}
         Goto installApp
@@ -127,67 +114,20 @@ cancelInstall:
     Abort
 
 installApp:
-    Call StopInstalledService
-
     SetOutPath "$INSTDIR"
-    ; The signed release determines file versions, not filesystem timestamps.
     SetOverwrite on
 
-    ; Main application executable path
-    File /oname=CaCrRemote.exe "${APP_BUILD_DIR}\cacrremote.exe"
-    File "${APP_BUILD_DIR}\cacrremote_updater.exe"
-    ; Bundle service-side binaries required by the Windows service flow
-    File "${APP_BUILD_DIR}\cacrremote_service.exe"
-    File "${APP_BUILD_DIR}\cacrremote_session_helper.exe"
-    File "${APP_BUILD_DIR}\cacrremote_privacy_cursor_helper.exe"
-    File "${APP_BUILD_DIR}\cacrremote_privacy_window.dll"
-    ; Require the Slint runtime so an incomplete build cannot be packaged.
-    File "${APP_BUILD_DIR}\slint_cpp.dll"
-    ; Bundle the remaining runtime DLLs from the release output directory
-    File /x cacrremote_unlock.dll /x cacrremote_privacy_window.dll /x slint_cpp.dll "${APP_BUILD_DIR}\*.dll"
-    ; Amyuni usbmmidd_v2 virtual display driver for headless hosts. xmake
-    ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
-    ; output directory after building cacrremote; its License.txt ships with it.
-    File /r "${APP_BUILD_DIR}\usbmmidd_v2"
-    File "${APP_BUILD_DIR}\VBCABLE_Driver_Pack46.zip"
-
-
-    ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
-    ; system directory even when the user chooses a custom application folder.
-    !if "${TARGET_ARCH}" == "x64"
-        SetRegView 64
-        ${DisableX64FSRedirection}
-    !else
-        ${IfNot} ${RunningX64}
-    !endif
-        SetOutPath "$SYSDIR"
-        File "${APP_BUILD_DIR}\cacrremote_unlock.dll"
-        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\cacrremote_unlock.dll"
-        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
-        WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "CaCrRemote"
-        SetOutPath "$INSTDIR"
-    !if "${TARGET_ARCH}" == "x64"
-        ${EnableX64FSRedirection}
-        SetRegView 32
-    !else
-        ${EndIf}
-    !endif
+    File /oname=CaCrRemote.exe "${APP_BUILD_DIR}/CaCrRemote.exe"
+    File /oname=minirtc.dll "${APP_BUILD_DIR}/minirtc.dll"
+    ; Amyuni usbmmidd_v2 virtual display driver for headless hosts.
+    SetOutPath "$INSTDIR\usbmmidd_v2"
+    File /r "${RESOURCE_DIR}/usbmmidd_v2/*.*"
+    SetOutPath "$INSTDIR"
+    File "/oname=VBCABLE_Driver_Pack46.zip" "${RESOURCE_DIR}/VBCABLE_Driver_Pack46.zip"
+    File "/oname=install_vb_cable.ps1" "${RESOURCE_DIR}/install_vb_cable.ps1"
 
     Call PrepareBundledDrivers
-    Call RegisterInstalledService
 
-    ; Import the previous user's startup preference after installing service
-    ; binaries. The migration CLI also runs during a silent updater install.
-    ClearErrors
-    ExecWait '"$INSTDIR\CaCrRemote.exe" --autostart-migrate' $0
-    ${If} ${Errors}
-    ${OrIf} $0 != 0
-        DetailPrint "CaCrRemote will retry auto-start migration on the next launch."
-        IfSilent +2
-        MessageBox MB_ICONEXCLAMATION|MB_OK "CaCrRemote will retry auto-start migration when you next open it."
-    ${EndIf}
-
-    ; Write uninstall information
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "DisplayName" "${PRODUCT_NAME}"
@@ -203,17 +143,13 @@ installApp:
 SectionEnd
 
 Section -AdditionalIcons
-    ; Desktop shortcut
     CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\CaCrRemote.exe" "" "$INSTDIR\CaCrRemote.exe"
-
-    ; Start menu shortcut
     CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\CaCrRemote.exe" "" "$INSTDIR\CaCrRemote.exe"
 SectionEnd
 
 Section "Uninstall"
-    ; Check if CaCrRemote is running
     StrCpy $1 "CaCrRemote.exe"
-    
+
     nsProcess::_FindProcess "$1"
     Pop $R0
     ${If} $R0 = 0
@@ -234,67 +170,34 @@ cancelUninstall:
     Abort
 
 uninstallApp:
-    ClearErrors
-    ExecWait '"$INSTDIR\CaCrRemote.exe" --autostart-uninstall' $0
-    ${If} ${Errors}
-    ${OrIf} $0 != 0
-        MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove CaCrRemote auto-start. Remove any remaining CaCrRemote Autostart tasks in Task Scheduler."
-    ${EndIf}
+    Call un.RemoveUsbmmiddDriver
 
-    ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
-    ; system directory even when the user chooses a custom application folder.
-    !if "${TARGET_ARCH}" == "x64"
-        SetRegView 64
-        ${DisableX64FSRedirection}
-    !else
-        ${IfNot} ${RunningX64}
-    !endif
-        DeleteRegKey HKLM "${UNLOCK_PROVIDER}"
-        DeleteRegKey HKLM "${UNLOCK_COM}"
-        Delete /REBOOTOK "$SYSDIR\cacrremote_unlock.dll"
-    !if "${TARGET_ARCH}" == "x64"
-        ${EnableX64FSRedirection}
-        SetRegView 32
-    !else
-        ${EndIf}
-    !endif
-
-    Call un.UnregisterInstalledService
     ${If} $PurgeLocalData == ${BST_CHECKED}
-        ClearErrors
-        ExecWait '"$INSTDIR\CaCrRemote.exe" --purge-local-data' $0
-        ${If} ${Errors}
-        ${OrIf} $0 != 0
+        ; The desktop keeps its settings, identity and trusted devices in
+        ; %APPDATA%\CaCrRemote and its cache/logs in %LOCALAPPDATA%\CaCrRemote.
+        RMDir /r "$APPDATA\${PRODUCT_NAME}"
+        RMDir /r "$LOCALAPPDATA\${PRODUCT_NAME}"
+        ${If} ${FileExists} "$APPDATA\${PRODUCT_NAME}\*.*"
+        ${OrIf} ${FileExists} "$LOCALAPPDATA\${PRODUCT_NAME}\*.*"
             MessageBox MB_ICONSTOP|MB_OK "未能清除全部 CaCrRemote 数据。请关闭占用这些文件的程序，然后重新运行卸载。" /SD IDOK
             SetErrorLevel 1
             Quit
         ${EndIf}
     ${EndIf}
-    Call un.RemoveUsbmmiddDriver
 
-    ; Delete main executable and uninstaller
     Delete "$INSTDIR\CaCrRemote.exe"
-    Delete "$INSTDIR\cacrremote_updater.exe"
-    Delete "$INSTDIR\cacrremote_service.exe"
-    Delete "$INSTDIR\cacrremote_session_helper.exe"
-    Delete "$INSTDIR\cacrremote_privacy_cursor_helper.exe"
-    Delete "$INSTDIR\cacrremote_privacy_window.dll"
+    Delete "$INSTDIR\minirtc.dll"
     Delete "$INSTDIR\uninstall.exe"
+    Delete "$INSTDIR\VBCABLE_Driver_Pack46.zip"
+    Delete "$INSTDIR\install_vb_cable.ps1"
 
-    ; Leave the install directory before removing it
     SetOutPath "$TEMP"
-
-    ; Recursively delete installation directory
     RMDir /r "$INSTDIR"
 
-    ; Delete desktop and start menu shortcuts
     Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
     Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
 
-    ; Delete registry uninstall entry
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}"
-
-    ; Delete remembered install dir
     DeleteRegKey HKCU "Software\${PRODUCT_NAME}"
 SectionEnd
 
@@ -332,7 +235,6 @@ Function PrepareBundledDrivers
 FunctionEnd
 
 Function .onInstSuccess
-    ; Released CaCrRemote updaters require zero after a successful app upgrade.
     ${If} $UpdateMode = 0
         IfSilent 0 +2
         SetErrorLevel $DriverSetupResult
@@ -348,7 +250,7 @@ Function un.DataPage
     ${EndIf}
     ${NSD_CreateCheckbox} 0 4u 100% 14u "同时删除 CaCrRemote 本地数据"
     Pop $PurgeCheckbox
-    ${NSD_CreateLabel} 12u 23u 94% 42u "删除本机设备 ID、保存的密码、可信设备、当前用户的设置和连接记录，以及应用和服务日志。删除后无法恢复。"
+    ${NSD_CreateLabel} 12u 23u 94% 42u "删除本机设备 ID、保存的密码、可信设备、当前用户的设置和连接记录，以及应用日志。删除后无法恢复。"
     Pop $0
     nsDialogs::Show
 FunctionEnd
@@ -368,106 +270,11 @@ Function .onInstFailed
     SetErrorLevel 1
 FunctionEnd
 
-Function StopInstalledService
-    IfFileExists "$INSTDIR\CaCrRemote.exe" 0 stop_with_sc
-    IfFileExists "$INSTDIR\cacrremote_service.exe" 0 stop_with_sc
-
-    DetailPrint "Stopping existing CaCrRemote service"
-    ExecWait '"$INSTDIR\CaCrRemote.exe" --service-stop' $0
-    ${If} $0 = 0
-        Return
-    ${EndIf}
-
-stop_with_sc:
-    DetailPrint "Stopping existing CaCrRemote service via Service Control Manager"
-    ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
-    ${If} $0 != 0
-    ${AndIf} $0 != 1060
-    ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing CaCrRemote service. The installation will be aborted."
-        Abort
-    ${EndIf}
-    Sleep 1500
-FunctionEnd
-
-Function RegisterInstalledService
-    IfFileExists "$INSTDIR\CaCrRemote.exe" 0 missing_service_binary
-    IfFileExists "$INSTDIR\cacrremote_service.exe" 0 missing_service_binary
-    IfFileExists "$INSTDIR\cacrremote_session_helper.exe" 0 missing_service_binary
-
-    DetailPrint "Registering CaCrRemote service"
-    ExecWait '"$INSTDIR\CaCrRemote.exe" --service-install' $0
-    ${If} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Failed to register the CaCrRemote service. The installation will be aborted."
-        Abort
-    ${EndIf}
-
-    ; Preserve an existing unattended opt-in and resume it after upgrades.
-    ; A fresh install still registers the ordinary on-demand lock-screen service.
-    ${If} ${RunningX64}
-        SetRegView 64
-    ${EndIf}
-    ReadRegDWORD $1 HKLM "Software\CaCrRemote\Unattended" "Enabled"
-    SetRegView 32
-    ${If} $1 = 1
-        ExecWait '"$INSTDIR\CaCrRemote.exe" --service-start' $0
-        ${If} $0 != 0
-            MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run CaCrRemote.exe --service-start from an administrator terminal."
-        ${EndIf}
-    ${EndIf}
-    DetailPrint "CaCrRemote service registered"
-
-    Return
-
-missing_service_binary:
-    MessageBox MB_ICONSTOP|MB_OK "CaCrRemote service files are missing from the installer package. The installation will be aborted."
-    Abort
-FunctionEnd
-
-Function un.UnregisterInstalledService
-    ; Also disarm unattended startup when removal must fall back to sc.exe.
-    ${If} ${RunningX64}
-        SetRegView 64
-    ${EndIf}
-    DeleteRegKey HKLM "Software\CaCrRemote\Unattended"
-    SetRegView 32
-    IfFileExists "$INSTDIR\CaCrRemote.exe" 0 unregister_with_sc
-
-    DetailPrint "Stopping CaCrRemote service"
-    ExecWait '"$INSTDIR\CaCrRemote.exe" --service-stop' $0
-    ${If} $0 = 0
-        DetailPrint "Removing CaCrRemote service"
-        ExecWait '"$INSTDIR\CaCrRemote.exe" --service-uninstall' $0
-        ${If} $0 = 0
-            Return
-        ${EndIf}
-    ${EndIf}
-
-unregister_with_sc:
-    DetailPrint "Removing CaCrRemote service via Service Control Manager"
-    ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
-    ${If} $0 != 0
-    ${AndIf} $0 != 1060
-    ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the CaCrRemote service. Uninstall will be aborted."
-        Abort
-    ${EndIf}
-    Sleep 1500
-
-    ExecWait '"$SYSDIR\sc.exe" delete ${PRODUCT_SERVICE_NAME}' $0
-    ${If} $0 != 0
-    ${AndIf} $0 != 1060
-        MessageBox MB_ICONSTOP|MB_OK "Failed to remove the CaCrRemote service. Uninstall will be aborted."
-        Abort
-    ${EndIf}
-FunctionEnd
-
-; The installer or first headless session records HKLM\SOFTWARE\CaCrRemote\
-; UsbmmiddDriverInstalled in the 64-bit registry view. Only a driver CaCrRemote
-; installed is removed here; one set up by the user for other software stays.
-; The native driver installer resolves usbmmIdd.dll relative to the working
-; directory, so run it from the driver folder. Failures are logged, not fatal:
-; the driver can still be removed from Device Manager.
+; The installer records HKLM\SOFTWARE\CaCrRemote\UsbmmiddDriverInstalled in the
+; 64-bit registry view. Only a driver CaCrRemote installed is removed here; one
+; set up by the user for other software stays. The native driver installer
+; resolves usbmmIdd.dll relative to the working directory, so run it from the
+; driver folder. Failures are logged, not fatal.
 Function un.RemoveUsbmmiddDriver
     ${If} ${RunningX64}
         StrCpy $3 "$INSTDIR\usbmmidd_v2\deviceinstaller64.exe"
@@ -482,10 +289,7 @@ Function un.RemoveUsbmmiddDriver
     ${EndIf}
 
     ; 1 = installed by CaCrRemote, 2 = removal attempted or pending.
-    ; A device with the same hardware ID may have been installed since the
-    ; last uninstall. A pending marker permits only a read-only query.
     ${If} $0 == 1
-        ; Record the attempt first so interruption cannot authorize another removal.
         ClearErrors
         WriteRegDWORD HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled" 2
         ${If} ${Errors}
@@ -503,7 +307,6 @@ Function un.RemoveUsbmmiddDriver
     ${EndIf}
 
     DetailPrint "Removing the usbmmidd virtual display driver installed by CaCrRemote"
-    ; Unplug every virtual monitor first (the driver allows up to four).
     StrCpy $1 0
 unplug_loop:
     nsExec::ExecToLog '"$3" enableidd 0'
@@ -526,9 +329,6 @@ unplug_loop:
     ${EndIf}
 
 confirm_absence:
-    ; DevCon may return zero even when a per-device removal failed. Check all
-    ; devices (including non-present ones) and require the bundled tool's exact
-    ; absence message; errors, unknown or truncated output must keep ownership.
     nsExec::ExecToStack '"$3" findall usbmmidd'
     Pop $2
     Pop $4

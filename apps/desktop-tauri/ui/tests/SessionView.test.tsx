@@ -78,4 +78,32 @@ describe("SessionView", () => {
       ),
     ).toBe(true);
   });
+
+  it("passes the device ID and password to start_session", async () => {
+    const mock = createMockApi({ start_session: connectedSession() });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    const id = await waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>("#remote-id");
+      if (!found) throw new Error("id input missing");
+      return found;
+    });
+    await user.type(id, "987654321");
+    await user.type(
+      document.querySelector<HTMLInputElement>("#id-connect-password")!,
+      "Abc123",
+    );
+    await user.click(document.querySelector<HTMLButtonElement>("#session-connect")!);
+
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) =>
+            call.command === "start_session" &&
+            call.args?.remoteId === "987654321@Abc123",
+        ),
+      ).toBe(true);
+    });
+  });
 });

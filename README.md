@@ -30,12 +30,12 @@ CaCrRemote connects your computers from desktop, browser, and mobile clients, wi
 ## Features
 
 - **Cross-platform access:** control Windows and macOS desktops from computers, browsers, or native Android clients. HarmonyOS PC and mobile clients are in development.
-- **Direct IP over LAN:** connect to a desktop from Android, HarmonyOS, or another desktop using an IP address, port, and six-character password without a cloud signaling service. You can change the port, remember passwords, and view recent devices separately by mode.
+- **Direct IP over LAN:** connect to a desktop from Android, HarmonyOS, or another desktop using an IP address, port, and six-character password without a cloud signaling service. You can change the port and view recent devices separately by mode.
 - **DeskHub:** live multi-device previews, groups, enlarged control, group input, and batch file distribution.
 - **Video and audio:** The default desktop setting prefers H.265 when both peers support it and falls back to H.264. You can also select H.264 or AV1. Compatible Windows systems can encode and decode AV1 in hardware. Supported Macs can decode it in hardware. Native mobile clients with hardware HEVC decoding can receive H.265. Web controllers can receive H.265 or AV1 when the browser supports the host’s selected codec, with H.264 as the fallback. Session controls include remote audio, quality, capture rates up to 144 FPS on supported hosts, and remote display resolution.
 - **Everyday controls:** monitor switching, keyboard and mouse input, shortcuts, and text clipboard. A dual-pane file browser supports directory navigation, bidirectional file and folder transfers, drag and drop, and transfer management.
 - **Trusted devices:** optionally restrict desktop access to trusted device identities in addition to the connection password. Copy and paste pairing information to approve devices before they connect.
-- **Deployment:** direct P2P connections, TURN relay, SRTP media encryption, self-hosting, and Windows access before sign-in.
+- **Deployment:** direct P2P connections, TURN relay, SRTP media encryption, self-hosting, and a virtual display driver for headless hosts.
 
 <a id="download"></a>
 
@@ -48,7 +48,6 @@ Get a package matching your OS and CPU architecture from [GitHub Releases](https
 | Windows | **Control + host**. Windows 10+, x64 and x86. Installer and portable packages for both architectures. [Build instructions](docs/BUILD_EN.md#windows). |
 | macOS | **Control + host**. macOS 14.0+; x64 / arm64 `.pkg` for Intel / Apple Silicon |
 | Android | **Control only**. Android 8.0+, arm64; install the signed APK or build from source |
-| HarmonyOS PC (development) | **Control + host**. API 26, arm64; build and sign a HAP with DevEco; physical-device validation is ongoing |
 | HarmonyOS phones / tablets (development) | **Control only**. API 20+, arm64; build and sign a HAP with DevEco; physical-device validation is ongoing |
 | Web | **Control only**. Requires a separately deployed web client; this repository contains no web client |
 
@@ -61,16 +60,15 @@ This README describes the current development branch. Check the release notes fo
 
 ## Build guide
 
-The desktop client uses Xmake. Install Git, Xmake 3.1.1 or newer, and the toolchain and dependencies for your platform, then clone the source:
+The desktop client is built with Rust + Tauri 2; its MiniRTC dependency is built with Xmake. Install Git, Xmake 3.1.1 or newer, Rust, Node.js and the toolchain for your platform, then clone the source:
 
 ```bash
 git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
 ```
 
-- **Desktop:** follow the [Windows](docs/BUILD_EN.md#windows) or [macOS](docs/BUILD_EN.md#macos) steps to configure, build, and run. See the [full build guide](docs/BUILD_EN.md) for packaging, signing, and CI configuration.
-- **Rust / Tauri desktop:** the Rust + Tauri 2 rewrite (React + TypeScript UI) lives in [apps/desktop-tauri](apps/desktop-tauri/README.md); see [Rust / Tauri desktop](docs/BUILD_EN.md#rust--tauri-desktop) for build steps.
-- **Mobile and HarmonyOS:** [iOS / iPadOS](apps/ios/README.md), [Android](apps/android/README.md), [HarmonyOS phones / tablets](apps/harmony/README.md), and [HarmonyOS PC](apps/harmony/desktop-port/README.md) (Chinese).
+- **Desktop:** the Rust + Tauri 2 desktop (React + TypeScript UI) lives in [apps/desktop-tauri](apps/desktop-tauri/README.md); follow the [Windows](docs/BUILD_EN.md#windows) or [macOS](docs/BUILD_EN.md#macos) steps, and the [full build guide](docs/BUILD_EN.md) for packaging, signing, and CI configuration.
+- **Mobile and HarmonyOS:** [iOS / iPadOS](apps/ios/README.md), [Android](apps/android/README.md), and [HarmonyOS phones / tablets](apps/harmony/README.md).
 
 <a id="quick-start"></a>
 
@@ -80,7 +78,7 @@ cd CaCrRemote
 
 1. **Prepare the host.** Install and run CaCrRemote on the computer to control, select ID mode, and wait for the server-connected status, then find its ID and password under **Local Desktop**.
 2. **Connect.** On another computer, enter the host's 9-digit ID and click **Connect**. Native mobile clients can also connect.
-3. **Verify the password.** Enter the host's current connection password and wait for the desktop to appear. On desktop, select **Remember password** to reconnect later from **Recent Connections**.
+3. **Verify the password.** Enter the host's current connection password in the desktop **Password** field and wait for the desktop to appear.
 
 The client defaults to `127.0.0.1:9099`, so deploy the server on the same machine or enter your own server address. For self-hosting, connect both ends to the same service and update the server before upgrading clients. See the [user guide](docs/USER_GUIDE_EN.md#quick-start) for connection steps and the [FAQ](docs/FAQ.md#english) for connection, video, and input problems.
 
@@ -92,7 +90,7 @@ The client defaults to `127.0.0.1:9099`, so deploy the server on the same machin
 
 1. **Find the address on the host.** With the default **ID and direct IP** setting, click the top-left mode button to see the address and port. If the host is set to **ID connections only**, select the dual mode under **Settings → General → Network** and save. For a LAN-only setup, you can select **IP direct only** there. Saving that setting closes active ID sessions and stops ID signaling.
 2. **Enter the address on the controller.** On a desktop, open the Direct IP view. On a phone or tablet, use **Device ID, IP or hostname** on the home screen. Enter the host’s address and select **Connect**. You can use IPv4, IPv6 or a hostname, such as `192.168.1.20:52888`, `[2001:db8::20]:52888` or `home.example.net`. The default port is `52888`.
-3. **Enter the direct IP password.** Use the six-character password shown in the host’s Direct IP view. Letters are case-sensitive. Select **Remember password** to reconnect from the Direct IP history.
+3. **Enter the direct IP password.** Use the six-character password shown in the host’s Direct IP view. Letters are case-sensitive. Direct IP history reconnects to the endpoint, but you enter the password again.
 
 The LAN or VPN must allow TCP and UDP traffic between the devices. By default the host listens on the same port across all local interfaces. Selecting **ID connections only** and saving disconnects active IP sessions and stops listening for new ones. [Addresses, ports and firewall settings](docs/USER_GUIDE_EN.md#lan-direct)
 
@@ -191,15 +189,15 @@ The native controller supports touch, external keyboards and mice, monitor switc
 
 ### HarmonyOS (development)
 
-The PC client acts as both controller and host, sharing the desktop UI and DeskHub. Phones and tablets use a native ArkUI controller with touch, external input devices, monitors, text clipboard, and file transfers. PC screen capture and input control require system authorization. Physical-device and long-session validation are ongoing.
+Phones and tablets use a native ArkUI controller with touch, external input devices, monitors, text clipboard, and file transfers. The HarmonyOS PC host was removed together with the old desktop implementation and is not part of the current release. Physical-device and long-session validation are ongoing.
 
-[Usage and limits](docs/USER_GUIDE_EN.md#harmonyos) · [Build and signing](apps/harmony/README.md) · [PC guide](apps/harmony/desktop-port/README.md) · [Mobile features](apps/harmony/MOBILE_PARITY.md) (platform guides in Chinese)
+[Usage and limits](docs/USER_GUIDE_EN.md#harmonyos) · [Build and signing](apps/harmony/README.md) · [Mobile features](apps/harmony/MOBILE_PARITY.md) (platform guides in Chinese)
 
 <a id="windows-service"></a>
 
 ## Unattended and headless access
 
-- **Windows:** CaCrRemote Service supports lock screens, sign-in, and secure desktops. Enable **Auto Start** in an installed Release build to connect before sign-in. In ID mode the same ID and password work before and after sign-in. In **IP direct only** mode, use the host’s LAN address, port and direct IP password, even if it has never obtained a device ID. After sign-in, the client starts in the system tray, and the existing remote connection continues. Portable and Debug builds do not offer this switch. Without a monitor, the host attempts to prepare a virtual display and restore a previously recorded resolution. See the [Windows unattended guide](docs/USER_GUIDE_EN.md#windows-service) for capabilities, limits, and commands.
+- **Windows:** the Rust desktop already captures through GDI, injects input through SendInput, locks the local screen, and keeps running in the system tray. The installer prepares the Amyuni usbmmidd_v2 virtual display driver for hosts without a monitor. The Windows service, lock-screen/secure-desktop access and auto start are still being migrated and are not part of the current release.
 - **macOS:** CaCrRemote can automatically create a virtual display on a signed-in Mac with no monitor attached. This feature is built into CaCrRemote and uses code adapted from [Snug 2.8.0](https://github.com/zephyr4123/snug/tree/v2.8.0).
 
 <a id="self-hosting"></a>

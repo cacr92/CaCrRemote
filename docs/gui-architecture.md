@@ -1,244 +1,163 @@
-# GUI 目录结构与职责说明
+# 桌面端（Tauri）架构与职责
 
-> Rust + Tauri 重写版位于 [`apps/desktop-tauri`](../apps/desktop-tauri/README.md)，业务层与平台后端在 [`rust/`](../rust/MAP.md)。本文描述原始 C++/Slint 实现，作为迁移参考；平台后端迁移进度见 `rust/MAP.md`。
+> 桌面端已完全迁移到 Rust + Tauri 2。界面在 [`apps/desktop-tauri/ui`](../apps/desktop-tauri/ui)，Tauri 外壳与命令层在 [`apps/desktop-tauri/src-tauri`](../apps/desktop-tauri/src-tauri)，业务逻辑与平台后端在 [`rust/`](../rust/MAP.md)。旧的 C++/Slint 桌面端已删除，本文只描述当前实现。
 
-本文说明 `apps/desktop/src/gui` 的目录结构、核心类型、依赖方向和代码归属。界面操作见 [桌面使用指南](USER_GUIDE.md)，连接协议见 [连接架构](connection-architecture.md)。
+界面操作见 [桌面使用指南](USER_GUIDE.md)，连接协议见 [连接架构](connection-architecture.md)。
 
 ## 目录结构
 
 ```text
-apps/desktop/src/gui/
-├── render.h                         # 对外稳定入口 Render
-├── render.cpp                       # 创建 GuiApplication 并转发 Run
-├── application/                     # Slint 应用外壳
-│   ├── gui_application.h            # GuiApplication 声明
-│   ├── gui_application.cpp          # 初始化、UI 回调、状态同步和清理
-│   ├── application_state.h          # 窗口、交互和 UI 状态
-│   ├── server_window_state.h        # 被控连接列表的控制端选择逻辑
-│   └── window_geometry.h           # 窗口定位计算
-├── rendering/                       # Slint 与原生视频渲染器的衔接
-│   └── slint_video_presenter.h/.cpp # 视频纹理呈现与渲染通知
-├── runtime/                         # 非界面的 GUI 运行时
-│   ├── gui_runtime.h/.cpp           # 运行时协调接口与公共实现
-│   ├── connection_runtime.cpp       # 连接、在线探测、超时及会话清理
-│   ├── lan_runtime.cpp              # 直连监听、会话注册及清理
-│   ├── device_trust_runtime.cpp     # 可信设备挑战与验证
-│   ├── gui_state.h                  # ApplicationState 与 RuntimeState 组合点
-│   ├── runtime_state.h              # 配置、连接、平台和通信状态
-│   ├── remote_session.h             # 单个远端会话 RemoteSession
-│   ├── device_presence_cache.h      # 设备在线状态缓存
-│   ├── peer_event_handler.h/.cpp    # 信令和连接状态回调
-│   ├── peer_media_callbacks.cpp     # 视频和音频回调
-│   └── peer_data_callbacks.cpp      # 控制、剪贴板和文件数据回调
-├── features/                        # 可独立演进的功能模块
-│   ├── about/                       # 版本与更新说明
-│   ├── clipboard/                   # 本地与远端剪贴板同步
-│   ├── devices/                     # 媒体及输入设备生命周期
-│   ├── feedback/                    # 诊断日志导出
-│   ├── file_transfer/               # 文件队列、发送、确认和进度
-│   ├── gallery/                     # 桌面墙分组、预览订阅与带宽分配
-│   ├── input/                       # 键盘状态、命令和超时处理
-│   └── settings/                    # 配置缓存和最近连接别名
-├── ui/                              # Slint 声明式界面
-│   ├── cacrremote_ui.slint           # 界面组件导出入口
-│   ├── common.slint                 # 共享控件、字体尺寸、颜色和图标字形
-│   ├── main_window.slint            # 主窗口、面板、设置及对话框
-│   ├── stream_window.slint          # 单连接串流窗口和控制栏
-│   ├── gallery_view.slint           # 桌面墙、放大视图和群控
-│   ├── file_browser.slint           # 双栏文件传输窗口
-│   ├── server_window.slint          # 主窗口内的被控会话面板
-│   ├── ui_localization.h           # 本地化数据到 Slint 属性的映射
-│   └── icons/                      # SVG 图标资源
-└── assets/                          # 嵌入字体和本地化数据
+apps/desktop-tauri/
+├── ui/                                # React + TypeScript + Vite 前端
+│   ├── src/
+│   │   ├── main.tsx                   # React 入口
+│   │   ├── App.tsx                    # 视图切换
+│   │   ├── components/                # 视图组件
+│   │   │   ├── SessionView.tsx        # 远程会话（画面、控制栏、文件、视频设置）
+│   │   │   ├── HostView.tsx           # 被控主机面板
+│   │   │   ├── GalleryView.tsx        # 桌面墙
+│   │   │   ├── SettingsView.tsx       # 常规与桌面墙设置
+│   │   │   ├── FileBrowser.tsx        # 双栏文件传输
+│   │   │   ├── RecentConnectionsView.tsx
+│   │   │   ├── TrustedDevicesView.tsx
+│   │   │   ├── AnnouncementsView.tsx
+│   │   │   ├── AboutView.tsx          # 版本、更新与诊断导出
+│   │   │   └── ConnectView.tsx · IdentityPanel.tsx · Titlebar.tsx · Toast.tsx
+│   │   ├── state/                     # AppContext 与 AppProvider（全部前端状态）
+│   │   └── lib/                       # tauri.ts 调用封装、类型、i18n、格式化
+│   └── tests/                         # Vitest 组件测试与 Playwright 端到端/截图
+└── src-tauri/                         # Tauri 2 外壳
+    ├── src/main.rs                    # 入口，分派 --install / --coordinate 助手模式
+    ├── src/lib.rs                     # AppState、命令、托盘、窗口生命周期
+    ├── src/session.rs                 # 控制端会话外壳
+    ├── src/host.rs                    # 被控端主循环
+    ├── src/gallery.rs                 # 桌面墙持久化与命令
+    ├── src/clipboard.rs               # 被控端剪贴板
+    ├── src/viewer_clipboard.rs        # 控制端剪贴板
+    ├── src/transfers.rs               # 文件推送状态
+    ├── src/update.rs                  # 更新检查、下载与安装助手
+    └── src/windows_drivers.rs         # Windows 驱动安装助手
 ```
 
-平台私有 GUI 实现统一位于 `apps/desktop/src/platform/<os>/gui/`，包括托盘、macOS Metal 渲染与权限、Windows 服务运行时等。
+## Rust 分层
 
-## 分层关系
-
-```text
-Render
-  └── GuiApplication
-        ├── Slint 窗口、事件循环和定时器
-        ├── ui/ 声明式组件与回调
-        ├── SlintVideoPresenter → 平台 VideoRenderer
-        └── GuiRuntime
-              ├── SessionDeviceManager
-              ├── KeyboardController
-              ├── ClipboardController
-              ├── FileTransferManager
-              ├── SettingsManager
-              └── PeerEventHandler
-```
-
-依赖方向应保持从上向下：
-
-```text
-公开入口 → 应用层 → 运行时协调层 → 功能模块 → 底层库
-                 ↘ 视图层
-```
-
-底层功能模块不应反向依赖具体面板、工具栏或窗口。
-
-桌面端与 iOS Bridge 统一依赖静态库 `cacrremote_wire`。线上契约头位于 `libs/wire/include/`，包含控制消息、鼠标指针类型、显示流 ID、数据流名称和文件传输线格式。操作系统输入注入、剪贴板、文件读写以及界面状态仍由各自应用实现，`libs/wire/` 不得依赖桌面端或操作系统专用头文件。
-
-## 核心类型
-
-### Render
-
-`Render` 是应用其他部分可见的稳定入口，只负责：
-
-- 管理 `GuiApplication` 生命周期；
-- 将 `Run()` 转发给 `GuiApplication`；
-- 隔离 GUI 内部类型，避免实现细节扩散到其他模块。
-
-不要向 `Render` 添加窗口状态、连接状态或业务方法。
-
-### GuiApplication
-
-`GuiApplication` 是 Slint 应用外壳，负责：
-
-- 初始化日志、配置、SDL 和功能模块；
-- 创建、销毁 Slint 主窗口和串流窗口；
-- 运行 Slint 事件循环，通过定时器执行 `Tick()` 和视频帧调度；
-- 将 Slint 回调转换为连接、键盘和鼠标操作，并处理 SDL 退出及剪贴板事件；
-- 将运行时状态同步到 Slint 属性和模型，并管理原生视频呈现；
-- 在程序退出时按顺序清理资源。
-
-它不应实现连接协议、文件传输、剪贴板或设备控制细节。
-
-SDL 用于音频、显示器信息和剪贴板。`ui/common.slint` 中的 `ImGuiFontStyle` 和 `ImGuiCheckBox` 由 Slint 实现，名称沿用原有视觉风格。`assets/fonts/fa_solid_900.h` 为 Slint 窗口提供 Font Awesome 图标字体。
-
-### GuiRuntime
-
-`GuiRuntime` 是 GUI 进程的非界面协调层，负责：
-
-- 初始化 MiniRTC Peer 及回调参数；
-- 协调连接、远端会话和在线状态；
-- 持有各功能 Manager/Controller；
-- 处理跨功能模块的调用顺序；
-- 提供平台集成功能所需的运行时上下文。
-
-`GuiRuntime` 应保持为协调器。新的独立功能应优先创建 Manager 或 Controller，不应直接继续堆积到 `GuiRuntime`。
-
-### RemoteSession
-
-`RemoteSession` 表示一个连接中或已连接的远端端点，其生命周期覆盖：
-
-- MiniRTC Peer 和连接状态；
-- 视频帧、纹理和渲染区域；
-- 远端显示器和控制栏状态；
-- 音频、鼠标和键盘控制状态；
-- 文件传输状态；
-- Windows 服务及安全桌面状态。
-
-`remote_sessions_` 在 ID 模式下使用远端设备 ID 索引会话，在 IP 直连模式下使用每次连接生成的 `lan/<随机值>`。会话查找、连接和清理统一由运行时处理。
-
-## 状态划分
-
-状态定义按生命周期和使用范围划分：
-
-| 文件 | 状态范围 |
+| crate | 职责 |
 | --- | --- |
-| `application/application_state.h` | 应用退出、交互、更新、窗口生命周期请求和共享 UI 状态 |
-| `GuiApplication::SlintUi` | Slint 窗口句柄、定时器、视频呈现器、托盘和界面同步缓存 |
-| `runtime/runtime_state.h` | 配置、Peer、连接表、在线探测和平台集成状态 |
-| `runtime/remote_session.h` | 单个远端会话独占的连接、媒体、控制和文件状态 |
-| `runtime/gui_state.h` | 仅组合 `ApplicationState` 与 `RuntimeState` |
+| `cacrremote-wire` | 线上协议与共享数据结构（消息、线格式、版本比较） |
+| `cacrremote-controller` | 控制端会话状态机：登录、加入、能力协商、预览、输入、文件、剪贴板、诊断 |
+| `cacrremote-client` | 用真实 MiniRTC Peer 实现 `ControllerSession` 的传输层 |
+| `cacrremote-core` | 桌面业务层：配置、身份、可信设备、剪贴板、桌面墙、LAN 直连、更新状态机、诊断导出 |
+| `cacrremote-platform` | 每操作系统的采集、输入、隐私屏、锁屏、登录项、更新与文件系统后端 |
+| `cacrremote-minirtc(-sys)` | MiniRTC C ABI 的安全 Rust 封装 |
 
-添加状态前应先判断其生命周期：
+依赖方向保持单向：`src-tauri` → `cacrremote-client`/`cacrremote-core` → `cacrremote-controller`/`cacrremote-wire`；平台差异只出现在 `cacrremote-platform`。前端不直接依赖 Rust 类型，IPC 载荷集中在 `ui/src/lib/types.ts`。
 
-- 只属于某个远端连接：放入 `RemoteSession`；
-- 只属于窗口或 UI：放入 `ApplicationState` 对应子状态；
-- 属于整个 GUI 运行期：放入 `RuntimeState` 对应子状态；
-- 只属于某个功能模块：优先作为 Manager/Controller 的私有成员。
+## Tauri 外壳
 
-## 主要运行流程
+`AppState` 持有以下状态：
 
-### 启动
+- `config`：`ConfigCenter`，读写 `config.ini`；
+- `identity`：身份缓存与 `identity.json`；
+- `session`：控制端 `ControllerSession` 与帧/音频订阅；
+- `host`：被控端 Peer、采集队列、输入后端与隐私屏；
+- `gallery`：桌面墙成员、分组与布局；
+- `updates`：更新检查、下载与安装状态。
 
-```text
-Render::Run
-  → GuiApplication::Run
-  → 初始化路径、日志和配置
-  → 初始化 SDL 和功能模块
-  → GuiRuntime::CreateConnectionPeer
-  → GuiApplication::InitializeUi 创建主窗口并绑定回调
-  → 启动 Tick 定时器和视频帧调度
-  → slint::run_event_loop
-       → Tick 协调连接、处理后台事件并同步窗口状态
-```
+`lib.rs` 中的 `#[tauri::command]` 是唯一 IPC 入口，按职责分组：
 
-### 建立 ID 远端连接
-
-```text
-MainWindow::connect_requested
-  → GuiApplication::ConnectFromUi
-  → GuiRuntime::ConnectTo
-  → 在线状态探测
-  → 创建或复用 RemoteSession
-  → MiniRtcJoinConnection
-  → PeerEventHandler 接收连接状态
-  → SyncStreamWindows 为该会话创建控制窗口和视频渲染器
-```
-
-### 建立 IP 直连
-
-```text
-MainWindow 地址校验与密码弹窗
-  → GuiRuntime::ConnectLan
-  → lan::SessionManager::Connect
-  → WSS 连接被控端 IP:端口，由被控端验证密码
-  → MiniRTC InitDirectPeer / StartDirectSession
-  → WSS 交换 SDP 与候选，HostOnly ICE 建立 UDP 通道
-  → DTLS/SRTP 就绪，SessionManager 标记授权
-  → PeerEventHandler 与原有串流窗口、输入、文件及剪贴板处理
-```
-
-LAN 初始化和生命周期集中在 `runtime/lan_runtime.cpp`，监听、密码及协商协议位于 `src/network/lan`。主窗口模式切换与 IP 功能启停独立；后者负责停止监听并排空 LAN 会话。
-
-### 接收远端数据
-
-```text
-MiniRTC callback
-  → PeerEventHandler
-  ├── peer_media_callbacks：视频、音频
-  ├── peer_data_callbacks：控制、文件、剪贴板
-  └── peer_event_handler：信令、连接状态、网络统计
-       → 对应 Manager/Controller
-       → 更新 RemoteSession 或运行时状态
-```
-
-### 退出和清理
-
-```text
-Slint quit / SDL quit / tray exit
-  → GuiApplication::Cleanup
-  → 停止设备及后台任务
-  → CloseAllRemoteSessions 并等待会话清理
-  → 分离视频呈现器并释放 Slint 窗口和托盘
-  → SDL_Quit
-```
-
-## 新代码归属规则
-
-新增代码时按以下规则选择目录：
-
-| 功能 | 目录 |
+| 命令组 | 代表命令 |
 | --- | --- |
-| Slint/SDL 初始化、UI 回调、状态同步和窗口生命周期 | `application/` |
-| Slint 与原生视频渲染器的衔接 | `rendering/` |
-| 连接、会话、Peer 回调和平台运行时 | `runtime/` |
-| 视频、音频、鼠标、键盘设备生命周期 | `features/devices/` |
-| 键盘状态与桌面输入处理 | `features/input/` |
-| 线上控制消息和线格式 | `libs/wire/` |
-| 剪贴板同步 | `features/clipboard/` |
-| 文件传输 | `features/file_transfer/` |
-| 配置持久化 | `features/settings/` |
-| 主窗口内嵌区域、设置和对话框 | `ui/main_window.slint` |
-| 单连接串流窗口、控制栏和统计面板 | `ui/stream_window.slint` |
-| 主窗口内的被控会话面板 | `ui/server_window.slint` |
-| 共享控件、字体尺寸、颜色和图标字形 | `ui/common.slint` |
-| 系统托盘 | `apps/desktop/src/platform/<os>/gui/tray/` |
-| 嵌入字体和本地化数据 | `assets/` |
-| SVG 图标资源 | `ui/icons/` |
+| 设置与身份 | `settings`、`save_settings`、`identity`、`local_identity`、`trusted_devices` |
+| 控制端会话 | `start_session`、`connect_lan`、`stop_session`、`session_snapshot`、`session_pointer`、`session_key`、`session_text`、`session_set_control`、`session_set_audio`、`session_select_display`、`session_resolution`、`session_video_settings`、`session_toggle_privacy` |
+| 帧与音频 | `subscribe_frames`、`subscribe_audio` |
+| 文件 | `session_files`、`session_file_progress`、`session_file_browser`、`file_transfers` |
+| 被控端 | `start_host`、`stop_host`、`host_snapshot`、`lan_status`、`lan_update`、`lan_new_password`、`announcements` |
+| 桌面墙 | `gallery_*`（快照、增删、分组、排序、分页、带宽与端点） |
+| 维护 | `build_info`、`export_diagnostics`、`update_*`、`open_url` |
+
+命令只做参数校验和状态转发，业务规则仍在 `rust/` crate 内，便于单元测试。
+
+### 事件与通道
+
+后端通过 Tauri 事件推送状态，前端在 `AppProvider` 中统一订阅：
+
+| 事件 | 内容 |
+| --- | --- |
+| `session` | 控制端会话快照：连接状态、端点、RTT、码率、显示器、分辨率、隐私屏 |
+| `host` | 被控端快照：Peer 状态、显示器、连接数、隐私屏 |
+| `announcements` | 公告列表与未读状态 |
+| `presence` | 在线状态变化，触发最近连接与桌面墙刷新 |
+| `file-transfer` | 被控端接收文件列表 |
+| `file-send` | 控制端推送文件进度 |
+| `open-settings` | 托盘菜单打开设置 |
+| `settings-changed` | 设置被外部修改后重新加载 |
+
+二进制数据不走事件：`subscribe_frames` 用 Tauri Channel 发送 8 字节小端宽高加 RGBA 像素，`subscribe_audio` 发送 48 kHz s16le PCM，前端分别交给 canvas 和 Web Audio。视频帧、音频和命令回调都在各自模块内按有界队列排队，避免阻塞 MiniRTC。
+
+## 窗口、托盘与生命周期
+
+- 主窗口 `main` 默认 1040 × 720；会话、桌面墙、设置和文件浏览都是同一窗口内的 React 视图，不再为每个连接创建原生窗口。
+- 托盘提供“显示主界面”“设置”“退出”。托盘存在时关闭窗口只隐藏前端并保持托管；退出走托盘菜单或应用退出。
+- 启动时若已注册身份或处于“仅 IP 直连”模式，自动开始被控托管；失败（例如尚未授予录屏权限）只记录警告，仍可在界面手动启动。
+- 主窗口聚焦状态会同步给控制端会话，用于剪贴板的前后台门控。
+- 单实例通过平台锁保证；退出时按会话、被控端、更新任务的顺序释放资源。
+
+## 主要流程
+
+### 建立控制端会话
+
+```text
+SessionView 用户输入 / ConnectView 连接
+  → invoke("start_session")
+  → session.rs 创建 ControllerSession（cacrremote-client 的 MiniRTC 传输）
+  → cacrremote-controller 完成登录、加入、能力协商
+  → 帧回调写入 LatestFrame，经 subscribe_frames 通道送到 canvas
+  → session 事件同步状态，SessionView 更新控制栏
+```
+
+### 被控端采集与输入
+
+```text
+invoke("start_host")
+  → host.rs 创建 MiniRTC Peer 并公告 HostInfo
+  → cacrremote-platform 采集后端按显示器取帧（macOS ScreenCaptureKit / Windows GDI）
+  → 帧按 DisplayN 流发送；输入回调交给平台注入（CGEvent / SendInput）
+  → 剪贴板、文件推送、文件浏览、公告与在线状态在主机循环内处理
+  → host 事件与 host_snapshot 返回状态
+```
+
+### 局域网直连
+
+```text
+控制端：ConnectLan 表单 / 最近连接 → invoke("connect_lan")
+  → session.rs 用 cacrremote_core::lan_manager::SessionManager 连接 IP:端口
+  → 管理器校验地址与 6 位密码，建立 TLS 1.3 直连并派生 MiniRTC 直连会话
+  → 成功后复用普通会话页（帧、音频、输入、剪贴板、文件）
+被控端：HostView 的局域网面板 → invoke("lan_status"/"lan_update"/"lan_new_password")
+  → host.rs 主循环持有 SessionManager，每个入站控制器一个直连 Peer
+  → 同一份采集与 HostSession 向全部已连接控制器扇出
+  → 被控记录（incoming_cloud / incoming_lan）写入最近连接目录
+```
+
+直连信令不经过云端账号；“仅 IP 直连”模式下被控端无需注册身份即可启动监听。密码错误等鉴权失败由管理器上报，会话立即失败而不是等待连接超时。
+
+### 更新安装
+
+主程序以 `--coordinate` 启动自身作为协调进程，再以 `--install` 提权完成安装；详细流程见 [更新指南](UPDATER.md)。
+
+## 新代码归属
+
+| 功能 | 位置 |
+| --- | --- |
+| 视图、交互与前端状态 | `ui/src/components/`、`ui/src/state/` |
+| IPC 调用与类型 | `ui/src/lib/tauri.ts`、`ui/src/lib/types.ts` |
+| Tauri 命令与状态组装 | `src-tauri/src/lib.rs` |
+| 控制端会话外壳 | `src-tauri/src/session.rs` |
+| 被控端主循环 | `src-tauri/src/host.rs` |
+| 桌面墙持久化 | `src-tauri/src/gallery.rs` |
+| 业务状态机与配置 | `rust/cacrremote-core` |
+| 协议与线格式 | `rust/cacrremote-wire` |
+| 控制端会话逻辑 | `rust/cacrremote-controller` |
+| 操作系统后端 | `rust/cacrremote-platform` |
+
+平台相关调用必须留在 `cacrremote-platform` 或对应的 `src-tauri` 模块内，不向前端或 `cacrremote-wire` 扩散。

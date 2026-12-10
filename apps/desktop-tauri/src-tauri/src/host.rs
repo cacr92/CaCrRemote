@@ -8,8 +8,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,10 @@ use cacrremote_controller::file_transfer_core::{
     Options as TransferOptions, SendFn, Session as TransferSession,
 };
 use cacrremote_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
-use cacrremote_core::clipboard_controller::ClipboardController;
+use cacrremote_core::clipboard_controller::{
+    ClipboardController, ClipboardHost, EventToken, SessionView,
+};
+use cacrremote_core::clipboard_text_channels::ClipboardTextChannels;
 use cacrremote_core::config_center::{
     ConfigCenter, PrivacyScreenMode, ProxyMode, ProxySettings, VideoEncodeFormat,
 };
@@ -28,13 +31,20 @@ use cacrremote_core::gui_state::{DevicePresenceCache, DisconnectLockPolicy};
 use cacrremote_core::host_session::{
     DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
+use cacrremote_core::lan_identity::ALL_INTERFACES;
+use cacrremote_core::lan_manager::{
+    DirectCallbacks, DirectError as LanDirectError, DirectPeerOptions, Hooks, LanPeer,
+    PeerConnectionStatus, PrepareWork, SessionInfo, SessionManager,
+};
+use cacrremote_core::lan_transport::local_ip_interfaces;
 use cacrremote_core::log_warn;
 use cacrremote_core::privacy::PrivacySessionPolicy;
 use cacrremote_core::recent_connections_store;
 use cacrremote_core::remote_input::{InputBackend, InputOutcome};
 use cacrremote_core::trusted_devices::TrustedDevices;
 use cacrremote_minirtc::{
-    ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
+    ConnectionStatus, DirectError as RtcDirectError, DirectEvents, DirectOptions, Peer, PeerConfig,
+    PeerEvents, SignalStatus, TurnMode, VideoCodec,
 };
 use cacrremote_platform::privacy_controller::{
     Factory as PrivacyFactory, PrivacyController, PrivacyScreenText,
@@ -77,6 +87,31 @@ pub struct HostSnapshot {
     pub controllers: Vec<String>,
     pub displays: usize,
     pub error: String,
+}
+
+/// One LAN listener address.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanAddress {
+    pub address: String,
+    pub port: u32,
+}
+
+/// LAN host status exposed to the window.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanStatus {
+    pub enabled: bool,
+    pub listening: bool,
+    pub error: String,
+    pub identity: String,
+    pub password: String,
+    pub password_pending: bool,
+    pub port: u32,
+    pub listen_all: bool,
+    pub accepting: bool,
+    pub addresses: Vec<LanAddress>,
+    pub controllers: Vec<String>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -281,7 +316,7 @@ fn published_privacy_status(status: PrivacyStatus, policy: &PrivacySessionPolicy
 /// Reports privacy state to every controller that supports it. A revision
 /// change goes out at once; an unchanged state repeats once a second.
 fn broadcast_privacy_status(
-    slot: &Arc<Mutex<Option<Peer>>>,
+    peers: &Arc<Mutex<PeerSet>>,
     policy: &PrivacySessionPolicy,
     controller: &PrivacyController,
     controllers: &[String],
@@ -302,7 +337,7 @@ fn broadcast_privacy_status(
     .to_json();
     let mut sent = true;
     for id in controllers {
-        if !send_reliable(slot, id, CONTROL_STREAM, message.as_bytes()) {
+        if !send_reliable(peers, id, CONTROL_STREAM, message.as_bytes()) {
             sent = false;
         }
     }
@@ -325,6 +360,9 @@ pub struct Host {
     lock_on_disconnect: Arc<AtomicBool>,
     privacy: Arc<Mutex<Option<Arc<PrivacyController>>>>,
     automatic_privacy: Arc<AtomicBool>,
+    peers: Arc<Mutex<PeerSet>>,
+    lan_status: Arc<Mutex<LanStatus>>,
+    lan_commands: Arc<Mutex<Option<Sender<LanCommand>>>>,
 }
 
 impl Host {
@@ -358,7 +396,11 @@ impl Host {
         if self.running.load(Ordering::Relaxed) {
             return Err("Host is already running".into());
         }
-        if identity.is_empty() {
+        let ip_only = config.is_ip_direct_only();
+        if ip_only && !config.is_ip_direct_enabled() {
+            return Err("IP direct mode requires IP connections".into());
+        }
+        if identity.is_empty() && !ip_only {
             return Err("Register this device before hosting".into());
         }
         let displays = capture_displays()?;
@@ -382,12 +424,16 @@ impl Host {
             let mut inbox = self.inbox.lock().map_err(|_| "Announcements unavailable")?;
             inbox.set_storage_directory(cache_directory.join("announcement_reads"));
         }
-        let slot = Arc::new(Mutex::new(None));
+        let peers = Arc::clone(&self.peers);
+        {
+            let mut set = peers.lock().map_err(|_| "Host unavailable")?;
+            *set = PeerSet::default();
+        }
         let clipboard_state = Arc::new(ClipboardState::new());
         let clipboard = ClipboardController::new(
-            Arc::new(HostClipboard::new(
+            Arc::new(RoutedClipboard::new(
                 Arc::clone(&clipboard_state),
-                Arc::clone(&slot),
+                Arc::clone(&peers),
             )),
             Arc::new(PlatformClipboard),
             Arc::new(|| {}),
@@ -403,6 +449,28 @@ impl Host {
         if let Ok(mut current) = self.privacy.lock() {
             *current = Some(Arc::clone(&privacy.controller));
         }
+        let lan = if config.is_ip_direct_enabled() {
+            let (sender, commands) = mpsc::channel();
+            *self.lan_commands.lock().map_err(|_| "Host unavailable")? = Some(sender);
+            let status = LanStatus {
+                enabled: true,
+                accepting: true,
+                ..LanStatus::default()
+            };
+            *self.lan_status.lock().map_err(|_| "Host unavailable")? = status;
+            Some(LanRuntime {
+                // The Rust app keeps its config beside the cache; the LAN
+                // identity lives at the C++ path's equivalent.
+                directory: cache_directory.join("lan"),
+                status: Arc::clone(&self.lan_status),
+                commands,
+                ip_only,
+            })
+        } else {
+            *self.lan_commands.lock().map_err(|_| "Host unavailable")? = None;
+            *self.lan_status.lock().map_err(|_| "Host unavailable")? = LanStatus::default();
+            None
+        };
         let snapshot = Arc::clone(&self.snapshot);
         {
             let mut current = snapshot.lock().map_err(|_| "Host unavailable")?;
@@ -425,7 +493,8 @@ impl Host {
             announcement_cache.to_string_lossy().to_string(),
             displays,
             fps,
-            slot,
+            peers,
+            lan,
             clipboard_state,
             clipboard,
             Arc::clone(&self.inbox),
@@ -459,6 +528,61 @@ impl Host {
             snapshot.signal = "closed".into();
             snapshot.controllers.clear();
         }
+        if let Ok(mut commands) = self.lan_commands.lock() {
+            commands.take();
+        }
+    }
+
+    /// Current LAN listener state; defaults when IP direct is disabled.
+    pub fn lan_status(&self) -> LanStatus {
+        self.lan_status
+            .lock()
+            .map(|status| status.clone())
+            .unwrap_or_default()
+    }
+
+    /// Applies one LAN settings update on the host loop thread.
+    pub fn lan_update(
+        &self,
+        port: u32,
+        listen_all: bool,
+        accepting: bool,
+        password: Option<String>,
+    ) -> Result<LanStatus, String> {
+        self.request_lan(|reply| LanCommand::Update {
+            port,
+            listen_all,
+            accepting,
+            password,
+            reply,
+        })
+    }
+
+    /// Starts a fresh LAN password; the value arrives later through [`LanStatus`].
+    pub fn lan_new_password(&self) -> Result<LanStatus, String> {
+        self.request_lan(|reply| LanCommand::NewPassword { reply })
+    }
+
+    fn request_lan(
+        &self,
+        command: impl FnOnce(Sender<Result<LanStatus, String>>) -> LanCommand,
+    ) -> Result<LanStatus, String> {
+        if !self.running.load(Ordering::Relaxed) {
+            return Err("Host is not running".into());
+        }
+        let sender = self
+            .lan_commands
+            .lock()
+            .map_err(|_| "Host unavailable")?
+            .clone()
+            .ok_or("IP direct connections are disabled")?;
+        let (reply, result) = mpsc::channel();
+        sender
+            .send(command(reply))
+            .map_err(|_| "Host is not running".to_string())?;
+        result
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "Host did not respond".to_string())?
     }
 
     /// Applies the clipboard-sync setting to a running host.
@@ -628,26 +752,383 @@ impl FrameSource for SharedQueues {
     }
 }
 
-struct PeerSlot(Arc<Mutex<Option<Peer>>>);
+/// Sends issued by the host loop; the peer set routes each one.
+trait PeerOps: Send + Sync {
+    fn send_video(&self, stream: &str, frame: &HostFrame) -> bool;
+    fn send_reliable(&self, stream: &str, data: &[u8]) -> bool;
+    fn send_reliable_to(&self, remote: &str, stream: &str, data: &[u8]) -> bool;
+    fn send_signal_message(&self, message: &[u8]) -> bool;
+    fn disconnect(&self, transmission_id: &str, remote: &str) -> bool;
+    fn close_direct(&self);
+}
 
-impl HostTransport for PeerSlot {
-    fn send_video(&self, stream: &str, frame: &HostFrame) -> bool {
-        self.0
+/// One native peer shared by the cloud path and a direct session.
+#[derive(Default)]
+struct PeerHandle {
+    peer: Mutex<Option<Peer>>,
+}
+
+impl PeerHandle {
+    fn init_direct(&self, options: &DirectOptions) -> bool {
+        self.peer
             .lock()
             .ok()
-            .and_then(|peer| {
-                peer.as_ref()
-                    .map(|peer| peer.send_video(stream, &frame.nv12, frame.width, frame.height))
-            })
-            .unwrap_or(false)
+            .is_some_and(|peer| peer.as_ref().is_some_and(|peer| peer.init_direct(options)))
+    }
+
+    fn start_direct_session(&self, offerer: bool) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.start_direct_session(offerer))
+        })
+    }
+
+    fn receive_direct_signal(&self, message: &str) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.receive_direct_signal(message.as_bytes()))
+        })
+    }
+
+    fn close_direct_session(&self) {
+        if let Ok(mut peer) = self.peer.lock() {
+            if let Some(current) = peer.as_ref() {
+                let _ = current.close_direct_session();
+            }
+            // Drop the native peer to release the event callbacks it holds.
+            *peer = None;
+        }
+    }
+}
+
+impl PeerOps for PeerHandle {
+    fn send_video(&self, stream: &str, frame: &HostFrame) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.send_video(stream, &frame.nv12, frame.width, frame.height))
+        })
+    }
+
+    fn send_reliable(&self, stream: &str, data: &[u8]) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.send_reliable(stream, data))
+        })
+    }
+
+    fn send_reliable_to(&self, remote: &str, stream: &str, data: &[u8]) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.send_reliable_to(remote, stream, data))
+        })
+    }
+
+    fn send_signal_message(&self, message: &[u8]) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.send_signal_message(message))
+        })
+    }
+
+    fn disconnect(&self, transmission_id: &str, remote: &str) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.disconnect_peer(transmission_id, remote))
+        })
+    }
+
+    fn close_direct(&self) {
+        self.close_direct_session();
+    }
+}
+
+/// The cloud peer plus one peer per direct controller, keyed by that
+/// controller's MiniRTC peer id.
+#[derive(Default)]
+struct PeerSet {
+    cloud: Option<Arc<dyn PeerOps>>,
+    direct: BTreeMap<String, Arc<dyn PeerOps>>,
+}
+
+impl PeerSet {
+    fn targets(&self) -> Vec<Arc<dyn PeerOps>> {
+        let mut peers = Vec::with_capacity(1 + self.direct.len());
+        if let Some(peer) = &self.cloud {
+            peers.push(Arc::clone(peer));
+        }
+        peers.extend(self.direct.values().cloned());
+        peers
+    }
+
+    fn send_signal(&self, message: &[u8]) -> bool {
+        self.cloud
+            .as_ref()
+            .is_some_and(|peer| peer.send_signal_message(message))
+    }
+
+    fn controllers(&self) -> Vec<String> {
+        self.direct.keys().cloned().collect()
+    }
+}
+
+#[derive(Default)]
+struct HostPeers(Arc<Mutex<PeerSet>>);
+
+impl HostTransport for HostPeers {
+    fn send_video(&self, stream: &str, frame: &HostFrame) -> bool {
+        // Snapshot under the lock and send outside it: a native send may
+        // report a connection edge, whose callback re-enters the peer set.
+        let peers = self.0.lock().map(|set| set.targets()).unwrap_or_default();
+        let mut sent = false;
+        for peer in peers {
+            sent |= peer.send_video(stream, frame);
+        }
+        sent
     }
 
     fn send_control(&self, stream: &str, data: &[u8]) -> bool {
-        self.0
+        let peers = self.0.lock().map(|set| set.targets()).unwrap_or_default();
+        let mut sent = false;
+        for peer in peers {
+            sent |= peer.send_reliable(stream, data);
+        }
+        sent
+    }
+}
+
+/// One accepted direct session: the native peer plus the callback bridge that
+/// feeds MiniRTC events into the host loop.
+struct DirectPeer {
+    handle: Arc<PeerHandle>,
+    controller: String,
+    tx: Sender<Event>,
+    peers: Arc<Mutex<PeerSet>>,
+    callbacks: Mutex<Option<Arc<dyn DirectCallbacks>>>,
+    self_ref: Weak<DirectPeer>,
+}
+
+impl DirectEvents for DirectPeer {
+    fn send_signal(&self, message: &[u8]) -> bool {
+        self.callbacks
             .lock()
             .ok()
-            .and_then(|peer| peer.as_ref().map(|peer| peer.send_reliable(stream, data)))
-            .unwrap_or(false)
+            .and_then(|callbacks| callbacks.clone())
+            .is_some_and(|callbacks| callbacks.send_signal(message))
+    }
+
+    fn error(&self, error: RtcDirectError) {
+        if let Some(callbacks) = self
+            .callbacks
+            .lock()
+            .ok()
+            .and_then(|callbacks| callbacks.clone())
+        {
+            callbacks.on_error(map_direct_error(error));
+        }
+    }
+}
+
+impl PeerEvents for DirectPeer {
+    fn connection_status(&self, status: ConnectionStatus, remote_id: &str) {
+        // Direct sessions use the configured remote peer id; MiniRTC echoes it.
+        if !remote_id.is_empty() && remote_id != self.controller {
+            log_warn!(
+                "LAN direct controller id mismatch: expected {}, received {remote_id}",
+                self.controller
+            );
+        }
+        if let Some(callbacks) = self
+            .callbacks
+            .lock()
+            .ok()
+            .and_then(|callbacks| callbacks.clone())
+        {
+            callbacks.connection_status(map_peer_status(status));
+        }
+        if let Ok(mut set) = self.peers.lock() {
+            match status {
+                ConnectionStatus::Connected => {
+                    let handle: Arc<dyn PeerOps> = self.handle.clone();
+                    set.direct.insert(self.controller.clone(), handle);
+                }
+                ConnectionStatus::Disconnected
+                | ConnectionStatus::Failed
+                | ConnectionStatus::Closed => {
+                    set.direct.remove(&self.controller);
+                }
+                _ => {}
+            }
+        }
+        let _ = self
+            .tx
+            .send(Event::Connection(status, self.controller.clone()));
+    }
+
+    fn data(&self, data: &[u8], _remote_id: &str, source_id: &str) {
+        let _ = self.tx.send(Event::Data(
+            data.to_vec(),
+            self.controller.clone(),
+            source_id.to_string(),
+        ));
+    }
+}
+
+impl LanPeer for DirectPeer {
+    fn init_direct(
+        &self,
+        options: &DirectPeerOptions,
+        callbacks: Arc<dyn DirectCallbacks>,
+    ) -> bool {
+        let Some(this) = self.self_ref.upgrade() else {
+            return false;
+        };
+        if let Ok(mut current) = self.callbacks.lock() {
+            *current = Some(callbacks);
+        }
+        let options = DirectOptions {
+            local_id: options.local_id.clone(),
+            remote_id: options.remote_id.clone(),
+            session_id: options.session_id.clone(),
+            local_address: options.local_address.clone(),
+            remote_address: options.remote_address.clone(),
+            offerer: options.offerer,
+            events: this,
+        };
+        self.handle.init_direct(&options)
+    }
+
+    fn start_direct_session(&self, offerer: bool) -> bool {
+        self.handle.start_direct_session(offerer)
+    }
+
+    fn receive_direct_signal(&self, message: &str) -> bool {
+        self.handle.receive_direct_signal(message)
+    }
+
+    fn close_direct_session(&self) {
+        self.handle.close_direct_session();
+        if let Ok(mut set) = self.peers.lock() {
+            set.direct.remove(&self.controller);
+        }
+        if let Ok(mut callbacks) = self.callbacks.lock() {
+            *callbacks = None;
+        }
+    }
+}
+
+/// Clipboard writes routed through the peer set instead of one cloud peer.
+struct RoutedClipboard {
+    inner: HostClipboard,
+    peers: Arc<Mutex<PeerSet>>,
+}
+
+impl RoutedClipboard {
+    fn new(state: Arc<ClipboardState>, peers: Arc<Mutex<PeerSet>>) -> Self {
+        Self {
+            // The inner host only supplies session bookkeeping; sends route below.
+            inner: HostClipboard::new(state, Arc::new(Mutex::new(None))),
+            peers,
+        }
+    }
+}
+
+impl ClipboardHost for RoutedClipboard {
+    fn send_controller_data(&self, remote_id: &str, stream: &str, data: &[u8]) -> bool {
+        if !self.inner.is_authorized_controller(remote_id) {
+            return false;
+        }
+        send_reliable(&self.peers, remote_id, stream, data)
+    }
+
+    fn send_viewer_data(&self, session: &SessionView, stream: &str, data: &[u8]) -> bool {
+        self.inner.send_viewer_data(session, stream, data)
+    }
+
+    fn is_authorized_controller(&self, remote_id: &str) -> bool {
+        self.inner.is_authorized_controller(remote_id)
+    }
+
+    fn controller_events(&self, remote_id: &str) -> Option<EventToken> {
+        self.inner.controller_events(remote_id)
+    }
+
+    fn data_allowed(&self, events: EventToken) -> bool {
+        self.inner.data_allowed(events)
+    }
+
+    fn connected_controllers(&self) -> Vec<String> {
+        self.inner.connected_controllers()
+    }
+
+    fn find_remote_session(&self, remote_id: &str) -> Option<SessionView> {
+        self.inner.find_remote_session(remote_id)
+    }
+
+    fn remote_sessions(&self) -> Vec<SessionView> {
+        self.inner.remote_sessions()
+    }
+
+    fn clipboard_text(&self, events: EventToken) -> Option<Arc<ClipboardTextChannels>> {
+        self.inner.clipboard_text(events)
+    }
+
+    fn set_device_sync_enabled(
+        &self,
+        device_preference_key: &str,
+        enabled: bool,
+    ) -> Vec<(String, u64)> {
+        self.inner
+            .set_device_sync_enabled(device_preference_key, enabled)
+    }
+}
+
+enum LanCommand {
+    Update {
+        port: u32,
+        listen_all: bool,
+        accepting: bool,
+        password: Option<String>,
+        reply: Sender<Result<LanStatus, String>>,
+    },
+    NewPassword {
+        reply: Sender<Result<LanStatus, String>>,
+    },
+}
+
+/// LAN state owned by the host loop.
+struct LanRuntime {
+    directory: PathBuf,
+    status: Arc<Mutex<LanStatus>>,
+    commands: Receiver<LanCommand>,
+    ip_only: bool,
+}
+
+fn map_direct_error(error: RtcDirectError) -> LanDirectError {
+    match error {
+        RtcDirectError::InvalidSignal => LanDirectError::InvalidSignal,
+        RtcDirectError::SignalSendFailed => LanDirectError::SignalSendFailed,
+        RtcDirectError::DtlsHandshakeFailed => LanDirectError::DtlsHandshakeFailed,
+        RtcDirectError::RequiredCryptoUnsupported => LanDirectError::RequiredCryptoUnsupported,
+        RtcDirectError::SrtpInstallFailed => LanDirectError::SrtpInstallFailed,
+        RtcDirectError::NetworkPolicyFailed => LanDirectError::NetworkPolicyFailed,
+        RtcDirectError::FingerprintMissing => LanDirectError::FingerprintMissing,
+        RtcDirectError::FingerprintMismatch => LanDirectError::FingerprintMismatch,
+        RtcDirectError::SrtpKeyExportFailed => LanDirectError::SrtpKeyExportFailed,
+    }
+}
+
+fn map_peer_status(status: ConnectionStatus) -> PeerConnectionStatus {
+    match status {
+        ConnectionStatus::Connecting => PeerConnectionStatus::Connecting,
+        ConnectionStatus::Connected => PeerConnectionStatus::Connected,
+        ConnectionStatus::Gathering => PeerConnectionStatus::Gathering,
+        ConnectionStatus::Disconnected => PeerConnectionStatus::Disconnected,
+        ConnectionStatus::Failed => PeerConnectionStatus::Failed,
+        ConnectionStatus::Closed => PeerConnectionStatus::Closed,
+        ConnectionStatus::IncorrectPassword
+        | ConnectionStatus::NoSuchTransmissionId
+        | ConnectionStatus::RemoteUnavailable
+        | ConnectionStatus::ProxyRelayUnavailable => PeerConnectionStatus::Other,
     }
 }
 
@@ -890,7 +1371,10 @@ fn announcement_scope(server: &str, port: i32, user_id: &str) -> Option<(String,
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the host loop receives every resource it owns"
+)]
 fn spawn(
     app: tauri::AppHandle,
     snapshot: Arc<Mutex<HostSnapshot>>,
@@ -901,7 +1385,8 @@ fn spawn(
     announcement_cache: String,
     displays: Vec<DisplaySpec>,
     fps: u32,
-    slot: Arc<Mutex<Option<Peer>>>,
+    peers: Arc<Mutex<PeerSet>>,
+    lan: Option<LanRuntime>,
     clipboard_state: Arc<ClipboardState>,
     clipboard: ClipboardController,
     inbox: Arc<Mutex<AnnouncementInbox>>,
@@ -914,12 +1399,20 @@ fn spawn(
     automatic_privacy: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
+        let ip_only = lan.as_ref().is_some_and(|lan| lan.ip_only);
         let transmission_id = peer_config.user_id.clone();
         let (tx, rx) = mpsc::channel();
-        let setup = create_peer(&peer_config, &announcement_cache, &slot, tx, displays.len());
-        if let Err(error) = setup {
-            finish(&app, &snapshot, &running, error);
-            return;
+        if !ip_only {
+            if let Err(error) = create_peer(
+                &peer_config,
+                &announcement_cache,
+                &peers,
+                tx.clone(),
+                displays.len(),
+            ) {
+                finish(&app, &snapshot, &running, error);
+                return;
+            }
         }
         let queues = Arc::new(Queues::new(displays.len()));
         let mut capturers = start_capture(&queues, &displays, fps);
@@ -936,7 +1429,7 @@ fn spawn(
         let info = host_information(&displays, fps);
         let mut host = HostSession::new(
             input_backend(&displays),
-            PeerSlot(Arc::clone(&slot)),
+            HostPeers(Arc::clone(&peers)),
             SharedQueues(Arc::clone(&queues)),
             HostOptions {
                 displays: displays.len(),
@@ -944,13 +1437,13 @@ fn spawn(
             },
         );
         host.set_host_information(info);
-        let sends = Arc::new(BrowserSends::new(Arc::clone(&slot)));
-        let browser_slot = Arc::clone(&slot);
+        let sends = Arc::new(BrowserSends::new(Arc::clone(&peers)));
+        let browser_peers = Arc::clone(&peers);
         let browser_send = Arc::new(
             move |controller: &str, message: &serde_json::Value| -> bool {
                 let text = message.to_string();
                 text.len() <= 60_000
-                    && send_reliable(&browser_slot, controller, CONTROL_STREAM, text.as_bytes())
+                    && send_reliable(&browser_peers, controller, CONTROL_STREAM, text.as_bytes())
             },
         );
         let enqueue_sends = Arc::clone(&sends);
@@ -976,11 +1469,11 @@ fn spawn(
                 true
             },
         );
-        let reserve_slot = Arc::clone(&slot);
+        let reserve_peers = Arc::clone(&peers);
         let reserve_transfers = Arc::clone(&transfers);
         let reserve = Arc::new(move |controller: &str, id: u32, directory: &Path| -> bool {
             reserve_transfers
-                .receiver(controller, file_feedback(&reserve_slot, controller))
+                .receiver(controller, file_feedback(&reserve_peers, controller))
                 .reserve_directory(id, directory.to_path_buf())
         });
         let cancel_sends = Arc::clone(&sends);
@@ -993,6 +1486,34 @@ fn spawn(
             drop_directory: None,
             observe: None,
         });
+        let mut manager = None;
+        let lan_error = Arc::new(Mutex::new(String::new()));
+        if let Some(runtime) = lan.as_ref() {
+            let hooks = lan_hooks(
+                Arc::clone(&peers),
+                tx.clone(),
+                peer_config.clone(),
+                announcement_cache.clone(),
+                displays.len(),
+                Arc::clone(&lan_error),
+                recent_directory.clone(),
+            );
+            match SessionManager::host(runtime.directory.clone(), hooks) {
+                Ok(created) => manager = Some(created),
+                Err(error) => {
+                    if runtime.ip_only {
+                        finish(&app, &snapshot, &running, error);
+                        return;
+                    }
+                    log_warn!("LAN initialization failed: {error}");
+                    if let Ok(mut current) = lan_error.lock() {
+                        *current = error;
+                    }
+                }
+            }
+        }
+        let mut stored_password = String::new();
+        let mut accepting = true;
         let mut announced = inbox
             .lock()
             .map(|inbox| inbox.version())
@@ -1004,6 +1525,7 @@ fn spawn(
         let mut lock_request = DisconnectLockPolicy::default();
 
         let mut last_status = Instant::now();
+        let mut last_lan_status = Instant::now();
         let mut transfers_version = transfers.version();
         let mut privacy_policy = PrivacySessionPolicy::new();
         let mut last_privacy_revision = 0u32;
@@ -1018,6 +1540,75 @@ fn spawn(
         let mut last_privacy_filter: Option<Instant> = None;
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
             let now = Instant::now();
+            if let Some(runtime) = lan.as_ref() {
+                let commands: Vec<LanCommand> = runtime.commands.try_iter().collect();
+                for command in commands {
+                    let (reply, result) = handle_lan_command(
+                        &mut manager,
+                        &mut accepting,
+                        &peers,
+                        &stored_password,
+                        command,
+                    );
+                    if let Ok(status) = &result {
+                        if let Ok(mut shared) = runtime.status.lock() {
+                            *shared = status.clone();
+                        }
+                    }
+                    let _ = reply.send(result);
+                }
+            }
+            if let Some(current) = manager.as_mut() {
+                current.finish_password_change();
+                current.tick();
+                let new = current.take_new_password();
+                if !new.is_empty() {
+                    stored_password = new;
+                }
+                if let Some(issue) = current.take_listener_warning() {
+                    log_warn!(
+                        "LAN listener {}:{} failed: {}",
+                        issue.address,
+                        issue.port,
+                        issue.error
+                    );
+                }
+            }
+            if let Some(runtime) = lan.as_ref() {
+                if now.duration_since(last_lan_status) >= STATUS_INTERVAL {
+                    last_lan_status = now;
+                    let controllers = peers
+                        .lock()
+                        .map(|set| set.controllers())
+                        .unwrap_or_default();
+                    let mut status = build_lan_status(
+                        manager.as_ref(),
+                        &stored_password,
+                        accepting,
+                        controllers,
+                    );
+                    if status.error.is_empty() {
+                        if let Ok(error) = lan_error.lock() {
+                            status.error = error.clone();
+                        }
+                    }
+                    if let Ok(mut shared) = runtime.status.lock() {
+                        *shared = status.clone();
+                    }
+                    if let Ok(mut current) = snapshot.lock() {
+                        current.error = status.error;
+                        if runtime.ip_only {
+                            // Without a cloud identity the listener is the signal.
+                            current.signal =
+                                if manager.as_ref().is_some_and(|manager| manager.listening()) {
+                                    "registered".into()
+                                } else {
+                                    "connecting".into()
+                                };
+                        }
+                    }
+                }
+            }
             loop {
                 match rx.try_recv() {
                     Ok(Event::Signal(status, peer_id)) => {
@@ -1117,12 +1708,12 @@ fn spawn(
                                 }
                             } else if stream == FILE_STREAM {
                                 let receiver = transfers
-                                    .receiver(&controller, file_feedback(&slot, &controller));
+                                    .receiver(&controller, file_feedback(&peers, &controller));
                                 receiver.on_data(&data, now);
                             } else if stream == FILE_FEEDBACK_STREAM {
                                 // ACKs for files this host sends to the browser.
                                 sends.acknowledge(&controller, &data, now);
-                            } else if browser_message(&browser, &slot, &controller, &stream, &data)
+                            } else if browser_message(&browser, &peers, &controller, &stream, &data)
                             {
                                 // Browser requests and capability queries.
                             } else {
@@ -1165,12 +1756,13 @@ fn spawn(
                 match action {
                     Action::Challenge { controller, nonce } => {
                         let message = ControllerTrust::challenge_message(&nonce);
-                        send_reliable(&slot, &controller, CONTROL_STREAM, message.as_bytes());
+                        send_reliable(&peers, &controller, CONTROL_STREAM, message.as_bytes());
                     }
                     Action::Admit {
                         controller,
                         early_host_information,
                     } => {
+                        record_incoming(&recent_directory, &controller, false);
                         host.controller_connected(&controller);
                         lock_request.connected(&controller);
                         // The controller sent host information while the proof
@@ -1206,13 +1798,13 @@ fn spawn(
                             .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
-                            send_reliable(&slot, &controller, CONTROL_STREAM, message.as_bytes());
+                            send_reliable(&peers, &controller, CONTROL_STREAM, message.as_bytes());
                         } else {
-                            disconnect_controller(&slot, &transmission_id, &controller);
+                            disconnect_controller(&peers, &transmission_id, &controller);
                         }
                     }
                     Action::Close { controller } => {
-                        disconnect_controller(&slot, &transmission_id, &controller);
+                        disconnect_controller(&peers, &transmission_id, &controller);
                     }
                 }
             }
@@ -1308,7 +1900,7 @@ fn spawn(
                 .cloned()
                 .collect();
             broadcast_privacy_status(
-                &slot,
+                &peers,
                 &privacy_policy,
                 &privacy.controller,
                 &privacy_controllers,
@@ -1323,13 +1915,9 @@ fn spawn(
                 .and_then(|mut inbox| inbox.take_pending_request(now));
             if let Some(request) = request {
                 let payload = request.to_string();
-                let sent = slot
+                let sent = peers
                     .lock()
-                    .ok()
-                    .and_then(|peer| {
-                        peer.as_ref()
-                            .map(|peer| peer.send_signal_message(payload.as_bytes()))
-                    })
+                    .map(|set| set.send_signal(payload.as_bytes()))
                     .unwrap_or(false);
                 if !sent {
                     let request_id = request
@@ -1364,13 +1952,9 @@ fn spawn(
                 let ids = recent_connection_ids(&recent_directory);
                 let message =
                     build_device_presence_request(device_id, &ids, true, "", &[]).to_string();
-                let sent = slot
+                let sent = peers
                     .lock()
-                    .ok()
-                    .and_then(|peer| {
-                        peer.as_ref()
-                            .map(|peer| peer.send_signal_message(message.as_bytes()))
-                    })
+                    .map(|set| set.send_signal(message.as_bytes()))
                     .unwrap_or(false);
                 if sent {
                     presence_requested = false;
@@ -1402,24 +1986,38 @@ fn spawn(
         let _ = app.emit("file-transfer", transfers.snapshot());
         privacy.controller.capture_changed(false);
         drop(capturers);
+        if let Some(mut manager) = manager.take() {
+            manager.stop();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !manager.quiescent() && Instant::now() < deadline {
+                manager.tick();
+                thread::sleep(Duration::from_millis(2));
+            }
+            if !manager.quiescent() {
+                log_warn!("LAN shutdown pending: {}", manager.pending_work());
+            }
+        }
+        if let Some(runtime) = lan.as_ref() {
+            if let Ok(mut status) = runtime.status.lock() {
+                status.enabled = false;
+                status.listening = false;
+                status.accepting = false;
+                status.controllers.clear();
+            }
+        }
+        if let Ok(mut set) = peers.lock() {
+            *set = PeerSet::default();
+        }
         finish(&app, &snapshot, &running, String::new());
     });
 }
 
 /// ACKs for one controller's received chunks go back on the feedback stream.
-fn file_feedback(slot: &Arc<Mutex<Option<Peer>>>, controller: &str) -> SendFn {
-    let slot = Arc::clone(slot);
+fn file_feedback(peers: &Arc<Mutex<PeerSet>>, controller: &str) -> SendFn {
+    let peers = Arc::clone(peers);
     let controller = controller.to_string();
     Arc::new(move |stream: &str, data: &[u8]| {
-        let sent = slot
-            .lock()
-            .ok()
-            .and_then(|peer| {
-                peer.as_ref()
-                    .map(|peer| peer.send_reliable_to(&controller, stream, data))
-            })
-            .unwrap_or(false);
-        if sent {
+        if send_reliable(&peers, &controller, stream, data) {
             0
         } else {
             -1
@@ -1427,19 +2025,16 @@ fn file_feedback(slot: &Arc<Mutex<Option<Peer>>>, controller: &str) -> SendFn {
     })
 }
 
-fn send_reliable(
-    slot: &Arc<Mutex<Option<Peer>>>,
-    controller: &str,
-    stream: &str,
-    data: &[u8],
-) -> bool {
-    slot.lock()
-        .ok()
-        .and_then(|peer| {
-            peer.as_ref()
-                .map(|peer| peer.send_reliable_to(controller, stream, data))
-        })
-        .unwrap_or(false)
+fn send_reliable(peers: &Arc<Mutex<PeerSet>>, controller: &str, stream: &str, data: &[u8]) -> bool {
+    // Resolve under the lock, send outside it: a native send may report a
+    // connection edge, whose callback re-enters the peer set.
+    let peer = peers.lock().ok().and_then(|set| {
+        set.direct
+            .get(controller)
+            .cloned()
+            .or_else(|| set.cloud.clone())
+    });
+    peer.is_some_and(|peer| peer.send_reliable_to(controller, stream, data))
 }
 
 /// Locks the screen on platforms with a ported screen-lock backend.
@@ -1457,17 +2052,23 @@ fn request_screen_lock() {
 fn request_screen_lock() {}
 
 fn disconnect_controller(
-    slot: &Arc<Mutex<Option<Peer>>>,
+    peers: &Arc<Mutex<PeerSet>>,
     transmission_id: &str,
     controller: &str,
 ) -> bool {
-    slot.lock()
+    // Close outside the peer-set lock: native close may fire callbacks that
+    // re-enter the set. A direct controller is closed locally; anything else
+    // is the cloud peer's transmission.
+    let direct = peers
+        .lock()
         .ok()
-        .and_then(|peer| {
-            peer.as_ref()
-                .map(|peer| peer.disconnect_peer(transmission_id, controller))
-        })
-        .unwrap_or(false)
+        .and_then(|mut set| set.direct.remove(controller));
+    if let Some(peer) = direct {
+        peer.close_direct();
+        return true;
+    }
+    let cloud = peers.lock().ok().and_then(|set| set.cloud.clone());
+    cloud.is_some_and(|peer| peer.disconnect(transmission_id, controller))
 }
 
 /// One controller's outgoing browser downloads.
@@ -1478,14 +2079,14 @@ struct BrowserSend {
 
 /// Outgoing file sends a controller asked to download from this host.
 struct BrowserSends {
-    slot: Arc<Mutex<Option<Peer>>>,
+    peers: Arc<Mutex<PeerSet>>,
     sessions: Mutex<BTreeMap<String, Arc<BrowserSend>>>,
 }
 
 impl BrowserSends {
-    fn new(slot: Arc<Mutex<Option<Peer>>>) -> Self {
+    fn new(peers: Arc<Mutex<PeerSet>>) -> Self {
         Self {
-            slot,
+            peers,
             sessions: Mutex::new(BTreeMap::new()),
         }
     }
@@ -1495,10 +2096,10 @@ impl BrowserSends {
         if let Some(sender) = sessions.get(controller) {
             return Some(Arc::clone(sender));
         }
-        let slot = Arc::clone(&self.slot);
+        let peers = Arc::clone(&self.peers);
         let peer = controller.to_string();
         let send: SendFn = Arc::new(move |stream: &str, data: &[u8]| {
-            if send_reliable(&slot, &peer, stream, data) {
+            if send_reliable(&peers, &peer, stream, data) {
                 0
             } else {
                 -1
@@ -1575,7 +2176,7 @@ impl BrowserSends {
 /// stream. Returns false for messages host input handling should see.
 fn browser_message(
     browser: &FileBrowser,
-    slot: &Arc<Mutex<Option<Peer>>>,
+    peers: &Arc<Mutex<PeerSet>>,
     controller: &str,
     stream: &str,
     data: &[u8],
@@ -1614,7 +2215,7 @@ fn browser_message(
                 "result": { "files": true },
             });
             send_reliable(
-                slot,
+                peers,
                 controller,
                 CONTROL_STREAM,
                 reply.to_string().as_bytes(),
@@ -1625,14 +2226,14 @@ fn browser_message(
     }
 }
 
-fn create_peer(
+/// Creates a host peer with the host's streams but without connecting it.
+fn build_peer(
     config: &PeerConfig,
     announcement_cache: &str,
-    slot: &Arc<Mutex<Option<Peer>>>,
-    tx: Sender<Event>,
+    events: Arc<dyn PeerEvents>,
     displays: usize,
-) -> Result<(), String> {
-    let peer = Peer::new(config, Arc::new(Events { tx })).map_err(|error| error.to_string())?;
+) -> Result<Peer, String> {
+    let peer = Peer::new(config, events).map_err(|error| error.to_string())?;
     for display in 0..displays {
         peer.add_video_stream(&make_display_stream_id(display));
     }
@@ -1652,9 +2253,301 @@ fn create_peer(
     if !announcement_cache.is_empty() {
         peer.set_announcement_cache_directory(announcement_cache);
     }
+    Ok(peer)
+}
+
+fn create_peer(
+    config: &PeerConfig,
+    announcement_cache: &str,
+    peers: &Arc<Mutex<PeerSet>>,
+    tx: Sender<Event>,
+    displays: usize,
+) -> Result<(), String> {
+    let peer = build_peer(
+        config,
+        announcement_cache,
+        Arc::new(Events { tx }),
+        displays,
+    )?;
     peer.init().map_err(|error| error.to_string())?;
-    *slot.lock().map_err(|_| "Peer unavailable")? = Some(peer);
+    let handle = Arc::new(PeerHandle {
+        peer: Mutex::new(Some(peer)),
+    });
+    peers.lock().map_err(|_| "Peer unavailable")?.cloud = Some(handle);
     Ok(())
+}
+
+/// Builds the native peer for one accepted direct session. Runs on the
+/// manager's worker thread; the manager installs the callbacks afterwards.
+fn create_direct_peer(
+    info: &SessionInfo,
+    config: &PeerConfig,
+    announcement_cache: &str,
+    displays: usize,
+    peers: Arc<Mutex<PeerSet>>,
+    tx: Sender<Event>,
+) -> Option<Arc<dyn LanPeer>> {
+    let mut config = config.clone();
+    // Direct sessions carry the LAN identity the manager assigned, not this
+    // device's cloud identity.
+    config.user_id = info.local_id.clone();
+    config.turn_mode = TurnMode::Disabled;
+    let handle = Arc::new(PeerHandle::default());
+    let direct = Arc::new_cyclic(|weak| DirectPeer {
+        handle: Arc::clone(&handle),
+        controller: info.remote_id.clone(),
+        tx,
+        peers,
+        callbacks: Mutex::new(None),
+        self_ref: weak.clone(),
+    });
+    let peer = match build_peer(&config, announcement_cache, direct.clone(), displays) {
+        Ok(peer) => peer,
+        Err(error) => {
+            log_warn!("LAN direct peer creation failed: {error}");
+            return None;
+        }
+    };
+    let mut slot = handle.peer.lock().ok()?;
+    *slot = Some(peer);
+    drop(slot);
+    Some(direct)
+}
+
+/// Manager hooks that turn each accepted direct session into a host peer set
+/// member. The manager drives sessions and the host loop handles their events.
+fn lan_hooks(
+    peers: Arc<Mutex<PeerSet>>,
+    tx: Sender<Event>,
+    config: PeerConfig,
+    announcement_cache: String,
+    displays: usize,
+    error: Arc<Mutex<String>>,
+    history_directory: PathBuf,
+) -> Hooks {
+    let prepare_peers = Arc::clone(&peers);
+    let prepare_tx = tx;
+    let prepare = Box::new(move |info: &SessionInfo| {
+        let info = info.clone();
+        let config = config.clone();
+        let announcement_cache = announcement_cache.clone();
+        let peers = Arc::clone(&prepare_peers);
+        let tx = prepare_tx.clone();
+        let work: PrepareWork = Box::new(move || {
+            create_direct_peer(&info, &config, &announcement_cache, displays, peers, tx)
+        });
+        Some(work)
+    });
+    let closed_peers = Arc::clone(&peers);
+    Hooks {
+        prepare: Some(prepare),
+        connected: Some(Box::new(move |info: &SessionInfo| {
+            // Incoming sessions are accepted by this listener; record the
+            // controller address for the 被控 history.
+            if info.incoming {
+                record_incoming(&history_directory, &info.channel.remote_address(), true);
+            }
+        })),
+        closed: Some(Box::new(move |info| {
+            if let Ok(mut set) = closed_peers.lock() {
+                set.direct.remove(&info.remote_id);
+            }
+        })),
+        error: Some(Box::new(move |message| {
+            if let Ok(mut current) = error.lock() {
+                *current = message.to_string();
+            }
+        })),
+        ..Hooks::default()
+    }
+}
+
+/// Non-empty listener bind failure, wildcard first, for the status surface.
+fn lan_status_error(manager: &SessionManager) -> String {
+    let wildcard = manager
+        .identity()
+        .is_some_and(|identity| identity.listen_all());
+    if wildcard {
+        let error = manager.listener_error(ALL_INTERFACES);
+        if !error.is_empty() {
+            return error;
+        }
+    }
+    manager
+        .interfaces()
+        .iter()
+        .map(|interface| manager.listener_error(&interface.address))
+        .find(|error| !error.is_empty())
+        .unwrap_or_default()
+}
+
+fn build_lan_status(
+    manager: Option<&SessionManager>,
+    password: &str,
+    accepting: bool,
+    controllers: Vec<String>,
+) -> LanStatus {
+    let Some(manager) = manager else {
+        return LanStatus {
+            enabled: true,
+            accepting,
+            password: password.to_string(),
+            controllers,
+            ..LanStatus::default()
+        };
+    };
+    let identity = manager.identity();
+    let listen_all = identity.is_some_and(|identity| identity.listen_all());
+    let address = manager
+        .interfaces()
+        .first()
+        .map(|interface| interface.address.clone())
+        .or_else(|| {
+            identity
+                .and_then(|identity| identity.settings().get("address"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|address| !address.is_empty())
+                .map(str::to_string)
+        });
+    let port = address
+        .as_deref()
+        .map(|address| manager.port_for(address))
+        .unwrap_or(0);
+    LanStatus {
+        enabled: true,
+        listening: manager.listening(),
+        error: lan_status_error(manager),
+        identity: identity
+            .map(|identity| identity.id().to_string())
+            .unwrap_or_default(),
+        password: password.to_string(),
+        password_pending: manager.password_pending(),
+        port,
+        listen_all,
+        accepting,
+        addresses: manager
+            .interfaces()
+            .iter()
+            .map(|interface| LanAddress {
+                address: interface.address.clone(),
+                port: manager.port_for(&interface.address),
+            })
+            .collect(),
+        controllers,
+    }
+}
+
+/// Listener addresses a port change must be applied to.
+fn lan_configure_addresses(manager: &SessionManager) -> Vec<String> {
+    if manager
+        .identity()
+        .is_some_and(|identity| identity.listen_all())
+    {
+        return vec![ALL_INTERFACES.to_string()];
+    }
+    let mut addresses = Vec::new();
+    if let Some(address) = manager
+        .identity()
+        .and_then(|identity| identity.settings().get("address"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|address| !address.is_empty())
+    {
+        addresses.push(address.to_string());
+    }
+    for interface in manager.interfaces() {
+        if !addresses.contains(&interface.address) {
+            addresses.push(interface.address.clone());
+        }
+    }
+    if addresses.is_empty() {
+        // The command can arrive before the manager's first interface refresh.
+        addresses.extend(
+            local_ip_interfaces(true)
+                .into_iter()
+                .map(|interface| interface.address),
+        );
+    }
+    addresses
+}
+
+/// Applies one settings update on the manager thread. Persisting a port or
+/// listen mode needs a bound listener, so a stopped listener is restarted for
+/// the change and stopped again afterwards.
+fn apply_lan_update(
+    manager: &mut SessionManager,
+    accepting: &mut bool,
+    port: u32,
+    listen_all: bool,
+    next_accepting: bool,
+    password: Option<String>,
+) -> Result<(), String> {
+    let was_accepting = *accepting;
+    let mode_changed = manager
+        .identity()
+        .is_some_and(|identity| identity.listen_all() != listen_all);
+    let needs_bind = port > 0 || mode_changed;
+    if needs_bind && !was_accepting {
+        manager.set_accepting(true)?;
+    }
+    let result = (|| {
+        if let Some(password) = password.filter(|password| !password.is_empty()) {
+            manager.set_password(password)?;
+        }
+        if mode_changed {
+            manager.set_listen_all(listen_all)?;
+        }
+        if port > 0 {
+            for address in lan_configure_addresses(manager) {
+                manager.configure(&address, port)?;
+            }
+        }
+        manager.set_accepting(next_accepting)
+    })();
+    if result.is_err() && needs_bind && !was_accepting {
+        let _ = manager.set_accepting(false);
+    }
+    result?;
+    *accepting = next_accepting;
+    Ok(())
+}
+
+fn handle_lan_command(
+    manager: &mut Option<SessionManager>,
+    accepting: &mut bool,
+    peers: &Arc<Mutex<PeerSet>>,
+    stored_password: &str,
+    command: LanCommand,
+) -> (Sender<Result<LanStatus, String>>, Result<LanStatus, String>) {
+    let (reply, update) = match command {
+        LanCommand::Update {
+            port,
+            listen_all,
+            accepting,
+            password,
+            reply,
+        } => (reply, Some((port, listen_all, accepting, password))),
+        LanCommand::NewPassword { reply } => (reply, None),
+    };
+    let Some(manager) = manager.as_mut() else {
+        return (reply, Err("IP direct connections are unavailable".into()));
+    };
+    let result = match update {
+        Some((port, listen_all, next, password)) => {
+            apply_lan_update(manager, accepting, port, listen_all, next, password)
+        }
+        None => {
+            manager.reset_password();
+            Ok(())
+        }
+    };
+    let controllers = peers
+        .lock()
+        .map(|set| set.controllers())
+        .unwrap_or_default();
+    (
+        reply,
+        result.map(|()| build_lan_status(Some(manager), stored_password, *accepting, controllers)),
+    )
 }
 
 fn finish(
@@ -1683,6 +2576,27 @@ fn publish(app: &tauri::AppHandle, snapshot: &Arc<Mutex<HostSnapshot>>) {
     }
 }
 
+#[tauri::command]
+pub fn lan_status(state: tauri::State<'_, crate::AppState>) -> Result<LanStatus, String> {
+    Ok(state.host.lan_status())
+}
+
+#[tauri::command]
+pub fn lan_update(
+    state: tauri::State<'_, crate::AppState>,
+    port: u32,
+    listen_all: bool,
+    accepting: bool,
+    password: Option<String>,
+) -> Result<LanStatus, String> {
+    state.host.lan_update(port, listen_all, accepting, password)
+}
+
+#[tauri::command]
+pub fn lan_new_password(state: tauri::State<'_, crate::AppState>) -> Result<LanStatus, String> {
+    state.host.lan_new_password()
+}
+
 fn signal_name(status: SignalStatus) -> &'static str {
     match status {
         SignalStatus::Connecting => "connecting",
@@ -1709,6 +2623,36 @@ pub(crate) fn host_name() -> String {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn host_name() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
+}
+
+/// Records a controller connection for the incoming (被控) history.
+fn record_incoming(directory: &Path, controller_id: &str, lan: bool) {
+    use cacrremote_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
+    let remote_id = cacrremote_core::recent_connection_ids::incoming_record_id(controller_id, lan);
+    if remote_id.is_empty() {
+        return;
+    }
+    let connected_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or_default();
+    let record = HistoryRecord {
+        version: RECORD_VERSION,
+        remote_id,
+        kind: if lan {
+            RecordKind::IncomingLan
+        } else {
+            RecordKind::IncomingCloud
+        },
+        host_name: host_name(),
+        platform: host_platform(),
+        controller_id: controller_id.to_string(),
+        connected_at,
+        lan: LanTarget::default(),
+        credential_store: String::new(),
+        legacy_password_hex: String::new(),
+    };
+    let _ = recent_connections_store::save(directory, &record);
 }
 
 fn host_platform() -> HostPlatform {
@@ -2134,11 +3078,11 @@ mod tests {
             drop_directory: None,
             observe: None,
         });
-        let slot: Arc<Mutex<Option<Peer>>> = Arc::new(Mutex::new(None));
+        let peers: Arc<Mutex<PeerSet>> = Arc::new(Mutex::new(PeerSet::default()));
         let capabilities = br#"{"type":"automation","version":1,"id":3,"method":"capabilities"}"#;
         assert!(browser_message(
             &browser,
-            &slot,
+            &peers,
             "peer",
             CONTROL_STREAM,
             capabilities
@@ -2146,21 +3090,21 @@ mod tests {
         let listing = br#"{"type":"file_browser","version":1,"op":"list","id":1,"path":""}"#;
         assert!(browser_message(
             &browser,
-            &slot,
+            &peers,
             "peer",
             CONTROL_STREAM,
             listing
         ));
         assert!(browser_message(
             &browser,
-            &slot,
+            &peers,
             "peer",
             WEB_CONTROL_STREAM,
             listing
         ));
         assert!(!browser_message(
             &browser,
-            &slot,
+            &peers,
             "peer",
             MOUSE_STREAM,
             listing
@@ -2168,7 +3112,7 @@ mod tests {
         let unrelated = br#"{"type":"input","version":1}"#;
         assert!(!browser_message(
             &browser,
-            &slot,
+            &peers,
             "peer",
             CONTROL_STREAM,
             unrelated
@@ -2206,5 +3150,152 @@ mod tests {
             published_privacy_status(status, &policy).state,
             PrivacyState::Off
         );
+    }
+
+    struct FakePeer {
+        name: &'static str,
+        log: Arc<Mutex<Vec<(String, String, String)>>>,
+    }
+
+    impl FakePeer {
+        fn record(&self, kind: &str, detail: &str) {
+            if let Ok(mut log) = self.log.lock() {
+                log.push((kind.to_string(), self.name.to_string(), detail.to_string()));
+            }
+        }
+    }
+
+    impl PeerOps for FakePeer {
+        fn send_video(&self, stream: &str, _frame: &HostFrame) -> bool {
+            self.record("video", stream);
+            true
+        }
+
+        fn send_reliable(&self, stream: &str, _data: &[u8]) -> bool {
+            self.record("reliable", stream);
+            true
+        }
+
+        fn send_reliable_to(&self, remote: &str, stream: &str, _data: &[u8]) -> bool {
+            self.record("targeted", &format!("{remote}:{stream}"));
+            true
+        }
+
+        fn send_signal_message(&self, _message: &[u8]) -> bool {
+            self.record("signal", "");
+            true
+        }
+
+        fn disconnect(&self, transmission_id: &str, remote: &str) -> bool {
+            self.record("disconnect", &format!("{transmission_id}:{remote}"));
+            true
+        }
+
+        fn close_direct(&self) {
+            self.record("close", "");
+        }
+    }
+
+    #[test]
+    fn peer_set_targets_direct_first_and_fans_out_media() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let cloud: Arc<dyn PeerOps> = Arc::new(FakePeer {
+            name: "cloud",
+            log: Arc::clone(&log),
+        });
+        let direct: Arc<dyn PeerOps> = Arc::new(FakePeer {
+            name: "direct",
+            log: Arc::clone(&log),
+        });
+        let peers = Arc::new(Mutex::new(PeerSet {
+            cloud: Some(cloud),
+            direct: BTreeMap::from([("controller".to_string(), direct)]),
+        }));
+
+        assert!(send_reliable(&peers, "controller", "control", b"x"));
+        assert!(send_reliable(&peers, "other", "control", b"x"));
+        let set = peers.lock().expect("peers");
+        assert_eq!(set.controllers(), vec!["controller".to_string()]);
+        assert_eq!(set.targets().len(), 2);
+        drop(set);
+
+        let frame = HostFrame {
+            display: 0,
+            width: 2,
+            height: 2,
+            nv12: vec![0; 6],
+        };
+        assert!(HostPeers(Arc::clone(&peers)).send_video("Display1", &frame));
+        let entries = log.lock().expect("log");
+        assert!(entries.contains(&(
+            "targeted".to_string(),
+            "direct".to_string(),
+            "controller:control".to_string()
+        )));
+        assert!(entries.contains(&(
+            "targeted".to_string(),
+            "cloud".to_string(),
+            "other:control".to_string()
+        )));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|(kind, _, _)| kind == "video")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn lan_status_maps_the_manager_and_pending_password() {
+        let status = build_lan_status(None, "ABC123", false, vec!["peer".to_string()]);
+        assert!(status.enabled);
+        assert!(!status.listening);
+        assert!(!status.accepting);
+        assert_eq!(status.password, "ABC123");
+        assert_eq!(status.controllers, vec!["peer".to_string()]);
+        assert!(status.addresses.is_empty());
+
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-host-lan-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let manager = SessionManager::host(directory.clone(), Hooks::default()).expect("manager");
+        let status = build_lan_status(Some(&manager), "ABC123", true, Vec::new());
+        assert!(status.enabled);
+        assert!(!status.identity.is_empty());
+        assert!(status.listen_all);
+        assert_eq!(status.password, "ABC123");
+        assert!(status.error.is_empty());
+        assert!(status.addresses.is_empty());
+        drop(manager);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn incoming_records_store_the_controller_and_skip_unknown_ids() {
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-host-incoming-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        record_incoming(&directory, "123456789", false);
+        record_incoming(&directory, "192.168.1.5", true);
+        record_incoming(&directory, "not-a-controller", false);
+        let records = recent_connections_store::list(&directory);
+        assert_eq!(records.len(), 2);
+        let ids: Vec<_> = records
+            .iter()
+            .map(|stored| stored.record.remote_id.as_str())
+            .collect();
+        assert!(ids.iter().any(|id| id.starts_with("incoming-")));
+        let _ = std::fs::remove_dir_all(directory);
     }
 }

@@ -2,6 +2,10 @@
 
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
+    #[cfg(target_os = "windows")]
+    if let Some(code) = cacrremote_desktop::windows_drivers::run_helper(&arguments) {
+        std::process::exit(code);
+    }
     if matches!(
         arguments.get(1).map(String::as_str),
         Some("--install" | "--coordinate")

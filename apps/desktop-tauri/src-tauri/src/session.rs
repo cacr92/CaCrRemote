@@ -12,7 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cacrremote_controller::controller_session::{
-    ControllerSession, FilePushProgress, SessionOptions,
+    ConnectionStatus as SessionConnection, ControllerSession, FilePushProgress, NetStatus,
+    SessionCallbacks, SessionOptions, SignalStatus as SessionSignal, Transport,
+    TraversalMode as SessionTraversal,
 };
 use cacrremote_controller::device_trust::DeviceTrustIdentity;
 use cacrremote_controller::frame_image::nv12_to_rgba;
@@ -20,11 +22,23 @@ use cacrremote_controller::macos_modifier_swap;
 use cacrremote_core::clipboard_controller::ClipboardController;
 use cacrremote_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use cacrremote_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
-use cacrremote_core::recent_connection_ids::is_remote_id;
+use cacrremote_core::lan_manager::{
+    DirectCallbacks, DirectError as LanDirectError, DirectPeerOptions, Hooks, LanPeer,
+    PeerConnectionStatus, SessionId, SessionManager,
+};
+use cacrremote_core::recent_connection_ids::{is_remote_id, lan_record_id};
 use cacrremote_core::recent_connections_store;
 use cacrremote_core::remote_display_settings_store::RemoteDisplaySettingsStore;
 use cacrremote_core::scroll_accumulator::ScrollAccumulator;
 use cacrremote_core::thumbnail_image;
+use cacrremote_minirtc::{
+    ConnectionStatus, DirectError as MiniDirectError, DirectEvents, DirectOptions, NetTrafficStats,
+    Peer, PeerEvents, SignalStatus, TraversalMode, VideoFrame,
+};
+use cacrremote_wire::constants::{
+    AUDIO_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, DATA_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
+    KEYBOARD_STREAM, MOUSE_STREAM,
+};
 use cacrremote_wire::cursor::HostPlatform;
 use serde::Serialize;
 use serde_json::Value;
@@ -166,6 +180,8 @@ pub struct Session {
     viewer: Arc<ViewerState>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
     display_settings: Arc<Mutex<DisplaySettingsTarget>>,
+    /// Snapshot remote id override; the endpoint record id for direct sessions.
+    remote_id: Arc<Mutex<String>>,
     scroll: Mutex<ScrollAccumulator>,
 }
 
@@ -185,6 +201,10 @@ struct PreviewFrame {
 struct HistoryTarget {
     directory: PathBuf,
     save_previews: bool,
+    /// Set for LAN direct sessions, whose records are keyed by endpoint.
+    lan: Option<LanTarget>,
+    /// Host certificate fingerprint learned from the LAN manager, if any.
+    fingerprint: Arc<Mutex<String>>,
 }
 
 impl Default for Session {
@@ -219,6 +239,7 @@ impl Session {
                 store: RemoteDisplaySettingsStore::default(),
                 key: String::new(),
             })),
+            remote_id: Arc::new(Mutex::new(String::new())),
             scroll: Mutex::new(ScrollAccumulator::default()),
         }
     }
@@ -239,6 +260,9 @@ impl Session {
         };
         if device.is_empty() {
             return Err("Enter a remote device ID".into());
+        }
+        if let Ok(mut slot) = self.remote_id.lock() {
+            slot.clear();
         }
         let mut options = controller_options(config, log_directory);
         let ProxySettings { mode, .. } = config.proxy_settings();
@@ -279,12 +303,166 @@ impl Session {
         session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
         let peer_config = cacrremote_client::controller_peer_config(&options);
         cacrremote_client::connect(&mut session, options, device, credential, &peer_config)?;
-        let snapshot = snapshot_of(&session);
+        let snapshot = snapshot_with_remote_id(&session, &self.remote_id);
         drop(session);
 
+        self.start_runtime(
+            app,
+            config,
+            device,
+            HistoryTarget {
+                directory: history_directory.to_path_buf(),
+                save_previews: config.is_save_remote_previews(),
+                lan: None,
+                fingerprint: Arc::new(Mutex::new(String::new())),
+            },
+            None,
+        );
+        Ok(snapshot)
+    }
+
+    /// Connects to a LAN host by endpoint and six-character password.
+    ///
+    /// The LAN manager owns signaling and authentication; this side only
+    /// attaches a direct MiniRTC peer and hands the same controller session the
+    /// usual media and input streams.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the command surface mirrors the window's connect form"
+    )]
+    pub fn start_direct(
+        &self,
+        app: &tauri::AppHandle,
+        config: &ConfigCenter,
+        log_directory: &str,
+        history_directory: &Path,
+        address: &str,
+        port: u32,
+        password: String,
+        remember: bool,
+    ) -> Result<SessionSnapshot, String> {
+        let address = address.trim();
+        if address.is_empty() {
+            return Err("Enter a LAN address".into());
+        }
+        let mut options = controller_options(config, log_directory);
+        options.host = address.to_string();
+        options.port = port as i32;
+        let ProxySettings { mode, .. } = config.proxy_settings();
+        if *mode == ProxyMode::Off || *mode == ProxyMode::Invalid {
+            options.network_proxy.clear();
+            options.proxy_username.clear();
+            options.proxy_credential.clear();
+        }
+        let settings_path = history_directory
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("remote_display_resolutions.json");
+        let settings_key = serde_json::json!(["lan", address, port]).to_string();
+        let saved_video = self.display_settings.lock().ok().and_then(|mut target| {
+            target.store.load(&settings_path);
+            target.key = settings_key;
+            target.store.video_settings(&target.key)
+        });
+        if let Ok(mut scroll) = self.scroll.lock() {
+            *scroll = ScrollAccumulator::default();
+        }
+
+        let record_id = lan_record_id(address, port);
+        // DNS endpoints are pinned to the host key learned on the first
+        // connection; IP endpoints have no stored pin.
+        let saved_fingerprint = saved_lan_fingerprint(history_directory, &record_id);
+        let fingerprint = Arc::new(Mutex::new(String::new()));
+        let last_error = Arc::new(Mutex::new(String::new()));
+        let hooks = direct_hooks(Arc::clone(&fingerprint), Arc::clone(&last_error));
+
+        let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
+        let direct_callbacks = Arc::new(Mutex::new(None));
+        let peer_remote_id = Arc::new(Mutex::new(String::new()));
+        let adapter = Arc::new(DirectPeer::new(
+            Arc::clone(&direct_callbacks),
+            Arc::clone(&peer_remote_id),
+        ));
+        // The manager validates the endpoint and password before the peer exists.
+        let lan_peer: Arc<dyn LanPeer> = adapter.clone();
+        let mut manager = SessionManager::controller(lan_peer, hooks)?;
+        // A first DNS visit has no pin yet; remember only marks it for saving.
+        let saved_password = remember && !saved_fingerprint.is_empty();
+        let manager_session =
+            manager.connect(address, port, password, &saved_fingerprint, saved_password)?;
+
+        let peer_config = cacrremote_client::controller_peer_config(&options);
+        let events: Arc<dyn PeerEvents> = Arc::new(DirectEventsBridge {
+            callbacks: session.callbacks(),
+            direct: Arc::clone(&direct_callbacks),
+            remote_id: Arc::clone(&peer_remote_id),
+        });
+        let peer = Peer::new(&peer_config, events).map_err(|error| error.to_string())?;
+        peer.add_audio_stream(AUDIO_STREAM);
+        peer.add_data_stream(DATA_STREAM, false);
+        for stream in [
+            MOUSE_STREAM,
+            KEYBOARD_STREAM,
+            CONTROL_STREAM,
+            CLIPBOARD_STREAM,
+            FILE_STREAM,
+            FILE_FEEDBACK_STREAM,
+        ] {
+            peer.add_data_stream(stream, true);
+        }
+        adapter.attach(peer);
+        session.set_saved_video_settings(saved_video);
+        session.set_macos_modifier_swap(config.is_swap_macos_ctrl_cmd());
+        session.set_device_trust(None, "", "");
+        session.connect_direct(
+            options,
+            "lan-host".into(),
+            Box::new(DirectTransport {
+                peer: Arc::clone(&adapter),
+            }),
+        )?;
+        if let Ok(mut slot) = self.remote_id.lock() {
+            *slot = record_id.clone();
+        }
+        let snapshot = snapshot_with_remote_id(&session, &self.remote_id);
+        drop(session);
+
+        self.start_runtime(
+            app,
+            config,
+            &record_id,
+            HistoryTarget {
+                directory: history_directory.to_path_buf(),
+                save_previews: config.is_save_remote_previews(),
+                lan: Some(LanTarget {
+                    address: address.to_string(),
+                    port,
+                    fingerprint: String::new(),
+                }),
+                fingerprint: Arc::clone(&fingerprint),
+            },
+            Some(DirectRuntime {
+                manager,
+                session: manager_session,
+                peer: adapter,
+                last_error: Arc::clone(&last_error),
+            }),
+        );
+        Ok(snapshot)
+    }
+
+    /// Installs the viewer, clipboard and ticker after a session connected.
+    fn start_runtime(
+        &self,
+        app: &tauri::AppHandle,
+        config: &ConfigCenter,
+        viewer_remote: &str,
+        history: HistoryTarget,
+        direct: Option<DirectRuntime>,
+    ) {
         let ticket = self.ticket.fetch_add(1, Ordering::Relaxed) + 1;
         let sync = config.is_clipboard_sync_enabled();
-        self.viewer.started(device, ticket);
+        self.viewer.started(viewer_remote, ticket);
         self.viewer.set_sync_enabled(sync);
         let controller = ClipboardController::new(
             Arc::new(ViewerClipboard::new(Arc::clone(&self.viewer))),
@@ -303,10 +481,7 @@ impl Session {
             *slot = None;
         }
         if let Ok(mut slot) = self.history.lock() {
-            *slot = Some(HistoryTarget {
-                directory: history_directory.to_path_buf(),
-                save_previews: config.is_save_remote_previews(),
-            });
+            *slot = Some(history);
         }
         spawn_ticker(
             app.clone(),
@@ -322,9 +497,10 @@ impl Session {
             Arc::clone(&self.viewer),
             Arc::clone(&self.clipboard),
             Arc::clone(&self.display_settings),
+            direct,
+            Arc::clone(&self.remote_id),
             ticket,
         );
-        Ok(snapshot)
     }
 
     pub fn stop(&self, app: &tauri::AppHandle) {
@@ -339,7 +515,7 @@ impl Session {
         let snapshot = match self.inner.lock() {
             Ok(mut session) => {
                 session.disconnect();
-                snapshot_of(&session)
+                snapshot_with_remote_id(&session, &self.remote_id)
             }
             Err(_) => SessionSnapshot::default(),
         };
@@ -375,13 +551,13 @@ impl Session {
             ),
             Err(_) => return,
         };
-        let Some(record) = make_record(&remote_id, &host_name, platform) else {
+        let Some(record) = history_record(&target, &remote_id, &host_name, platform) else {
             return;
         };
         if recent_connections_store::save(&target.directory, &record).is_err() {
             return;
         }
-        let path = recent_connections_store::preview_path(&target.directory, &remote_id);
+        let path = recent_connections_store::preview_path(&target.directory, &record.remote_id);
         if target.save_previews {
             let preview = self.preview.lock().ok().and_then(|mut slot| slot.take());
             if let Some(preview) = preview {
@@ -439,7 +615,7 @@ impl Session {
     pub fn snapshot(&self) -> SessionSnapshot {
         self.inner
             .lock()
-            .map(|session| snapshot_of(&session))
+            .map(|session| snapshot_with_remote_id(&session, &self.remote_id))
             .unwrap_or_default()
     }
 
@@ -559,6 +735,373 @@ impl Session {
     }
 }
 
+/// The LAN manager, its dialed session and the peer it drives, owned by the
+/// ticker thread.
+struct DirectRuntime {
+    manager: SessionManager,
+    session: SessionId,
+    peer: Arc<DirectPeer>,
+    /// Filled by the manager hooks; the ticker reports it to the session.
+    last_error: Arc<Mutex<String>>,
+}
+
+impl DirectRuntime {
+    /// Returns a pending manager error once, so it is reported one time.
+    fn take_error(&self) -> Option<String> {
+        let mut slot = self.last_error.lock().ok()?;
+        if slot.is_empty() {
+            None
+        } else {
+            Some(std::mem::take(&mut *slot))
+        }
+    }
+}
+
+/// MiniRTC callbacks for a direct peer.
+///
+/// Kept separate from [`DirectPeer`] so the peer's callback context does not
+/// own the peer itself; that would be an `Arc` cycle and leak the native peer.
+struct DirectEventsBridge {
+    callbacks: SessionCallbacks,
+    direct: Arc<Mutex<Option<Arc<dyn DirectCallbacks>>>>,
+    remote_id: Arc<Mutex<String>>,
+}
+
+impl PeerEvents for DirectEventsBridge {
+    fn signal_status(&self, status: SignalStatus, peer_id: &str) {
+        self.callbacks.signal(session_signal(status), peer_id);
+    }
+
+    fn signal_message(&self, message: &[u8]) {
+        self.callbacks.signal_message(message);
+    }
+
+    fn connection_status(&self, status: ConnectionStatus, remote_id: &str) {
+        self.callbacks.connection(session_connection(status));
+        if !remote_id.is_empty() {
+            if let Ok(mut slot) = self.remote_id.lock() {
+                *slot = remote_id.to_string();
+            }
+        }
+        let callbacks = self
+            .direct
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned());
+        if let Some(callbacks) = callbacks {
+            callbacks.connection_status(manager_connection(status));
+        }
+    }
+
+    fn net_status(
+        &self,
+        _peer_id: &str,
+        mode: TraversalMode,
+        stats: &NetTrafficStats,
+        _remote_id: &str,
+    ) {
+        self.callbacks.network(
+            NetStatus {
+                video_inbound_bitrate: stats.video_inbound_bitrate,
+                total_inbound_bitrate: stats.total_inbound_bitrate,
+                total_outbound_bitrate: stats.total_outbound_bitrate,
+                rtt_ms: stats.rtt_ms,
+                srtp: stats.srtp_active,
+                video_decoder: stats.video_decoder.clone(),
+                local_endpoint: stats.local_endpoint.clone(),
+                remote_endpoint: stats.remote_endpoint.clone(),
+            },
+            session_traversal(mode),
+        );
+    }
+
+    fn video_frame(&self, frame: &VideoFrame<'_>, _remote_id: &str, source_id: &str) {
+        self.callbacks
+            .video(frame.width, frame.height, frame.data, source_id);
+    }
+
+    fn audio(&self, data: &[u8], _remote_id: &str, source_id: &str) {
+        self.callbacks.audio(data, source_id);
+    }
+
+    fn data(&self, data: &[u8], _remote_id: &str, source_id: &str) {
+        self.callbacks.data(data, source_id);
+    }
+
+    fn encoded_video(&self, data: &[u8], source_id: &str) -> bool {
+        self.callbacks
+            .encoded_video(data, source_id, Instant::now())
+    }
+}
+
+/// [`LanPeer`] over the controller's direct MiniRTC peer.
+struct DirectPeer {
+    peer: Mutex<Option<Arc<Mutex<Peer>>>>,
+    direct: Arc<Mutex<Option<Arc<dyn DirectCallbacks>>>>,
+    remote_id: Arc<Mutex<String>>,
+}
+
+impl DirectPeer {
+    fn new(
+        direct: Arc<Mutex<Option<Arc<dyn DirectCallbacks>>>>,
+        remote_id: Arc<Mutex<String>>,
+    ) -> Self {
+        Self {
+            peer: Mutex::new(None),
+            direct,
+            remote_id,
+        }
+    }
+
+    fn attach(&self, peer: Peer) {
+        if let Ok(mut slot) = self.peer.lock() {
+            *slot = Some(Arc::new(Mutex::new(peer)));
+        }
+    }
+
+    fn peer(&self) -> Option<Arc<Mutex<Peer>>> {
+        self.peer
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned())
+    }
+
+    fn current_remote_id(&self) -> String {
+        self.remote_id
+            .lock()
+            .map(|remote_id| remote_id.to_string())
+            .unwrap_or_default()
+    }
+
+    fn send_reliable(&self, stream: &str, payload: &[u8]) -> bool {
+        self.peer().is_some_and(|peer| {
+            peer.lock()
+                .map(|peer| peer.send_reliable(stream, payload))
+                .unwrap_or(false)
+        })
+    }
+}
+
+impl LanPeer for DirectPeer {
+    fn init_direct(
+        &self,
+        options: &DirectPeerOptions,
+        callbacks: Arc<dyn DirectCallbacks>,
+    ) -> bool {
+        if let Ok(mut slot) = self.direct.lock() {
+            *slot = Some(callbacks);
+        }
+        if let Ok(mut slot) = self.remote_id.lock() {
+            *slot = options.remote_id.clone();
+        }
+        let direct = DirectOptions {
+            local_id: options.local_id.clone(),
+            remote_id: options.remote_id.clone(),
+            session_id: options.session_id.clone(),
+            local_address: options.local_address.clone(),
+            remote_address: options.remote_address.clone(),
+            offerer: options.offerer,
+            events: Arc::new(DirectSignalBridge {
+                callbacks: Arc::clone(&self.direct),
+            }),
+        };
+        self.peer().is_some_and(|peer| {
+            peer.lock()
+                .map(|peer| peer.init_direct(&direct))
+                .unwrap_or(false)
+        })
+    }
+
+    fn start_direct_session(&self, offerer: bool) -> bool {
+        self.peer().is_some_and(|peer| {
+            peer.lock()
+                .map(|peer| peer.start_direct_session(offerer))
+                .unwrap_or(false)
+        })
+    }
+
+    fn receive_direct_signal(&self, message: &str) -> bool {
+        self.peer().is_some_and(|peer| {
+            peer.lock()
+                .map(|peer| peer.receive_direct_signal(message.as_bytes()))
+                .unwrap_or(false)
+        })
+    }
+
+    fn close_direct_session(&self) {
+        if let Some(peer) = self.peer() {
+            if let Ok(peer) = peer.lock() {
+                peer.close_direct_session();
+            }
+        }
+        if let Ok(mut slot) = self.direct.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.remote_id.lock() {
+            slot.clear();
+        }
+    }
+}
+
+/// Bridges MiniRTC's direct-session signals into the LAN manager callbacks.
+struct DirectSignalBridge {
+    callbacks: Arc<Mutex<Option<Arc<dyn DirectCallbacks>>>>,
+}
+
+impl DirectEvents for DirectSignalBridge {
+    fn send_signal(&self, message: &[u8]) -> bool {
+        let callbacks = self
+            .callbacks
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned());
+        callbacks.is_some_and(|callbacks| callbacks.send_signal(message))
+    }
+
+    fn error(&self, error: MiniDirectError) {
+        let callbacks = self
+            .callbacks
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned());
+        if let Some(callbacks) = callbacks {
+            callbacks.on_error(manager_error(error));
+        }
+    }
+}
+
+/// [`Transport`] over the direct peer: no signaling login and no cloud join.
+struct DirectTransport {
+    peer: Arc<DirectPeer>,
+}
+
+impl Transport for DirectTransport {
+    fn join(&self, _transmission_id: &str) -> bool {
+        true
+    }
+
+    fn leave(&self, _transmission_id: &str) {}
+
+    fn send(&self, stream: &str, payload: &[u8]) -> bool {
+        self.peer.send_reliable(stream, payload)
+    }
+
+    fn request_video_keyframe(&self, _device: &str, stream: &str) {
+        let remote_id = self.peer.current_remote_id();
+        if remote_id.is_empty() {
+            return;
+        }
+        if let Some(peer) = self.peer.peer() {
+            if let Ok(peer) = peer.lock() {
+                peer.request_remote_video_key_frame(&remote_id, stream);
+            }
+        }
+    }
+
+    fn signal(&self, _message: &[u8]) -> bool {
+        false
+    }
+}
+
+/// The host key pinned by an earlier connection to the same endpoint.
+fn saved_lan_fingerprint(directory: &Path, record_id: &str) -> String {
+    recent_connections_store::list(directory)
+        .into_iter()
+        .find(|stored| stored.record.remote_id == record_id)
+        .map(|stored| stored.record.lan.fingerprint)
+        .unwrap_or_default()
+}
+
+/// Records the manager's error and the host fingerprint for the history.
+fn direct_hooks(fingerprint: Arc<Mutex<String>>, last_error: Arc<Mutex<String>>) -> Hooks {
+    let closed_error = Arc::clone(&last_error);
+    Hooks {
+        connected: Some(Box::new(move |info| {
+            if let Ok(mut slot) = fingerprint.lock() {
+                *slot = info.channel.peer_fingerprint().to_string();
+            }
+        })),
+        closed: Some(Box::new(move |info| {
+            if !info.error.is_empty() {
+                if let Ok(mut slot) = closed_error.lock() {
+                    *slot = info.error.clone();
+                }
+            }
+        })),
+        error: Some(Box::new(move |message| {
+            if let Ok(mut slot) = last_error.lock() {
+                *slot = message.to_string();
+            }
+        })),
+        ..Hooks::default()
+    }
+}
+
+fn session_signal(status: SignalStatus) -> SessionSignal {
+    match status {
+        SignalStatus::Connecting => SessionSignal::Connecting,
+        SignalStatus::Connected => SessionSignal::Connected,
+        SignalStatus::Failed => SessionSignal::Failed,
+        SignalStatus::Closed => SessionSignal::Closed,
+        SignalStatus::Reconnecting => SessionSignal::Reconnecting,
+        SignalStatus::ServerClosed => SessionSignal::ServerClosed,
+        SignalStatus::TlsCertError => SessionSignal::TlsCertError,
+        SignalStatus::ServerRestarting => SessionSignal::ServerRestarting,
+    }
+}
+
+fn session_connection(status: ConnectionStatus) -> SessionConnection {
+    match status {
+        ConnectionStatus::Connecting => SessionConnection::Connecting,
+        ConnectionStatus::Connected => SessionConnection::Connected,
+        ConnectionStatus::Gathering => SessionConnection::Gathering,
+        ConnectionStatus::Disconnected => SessionConnection::Disconnected,
+        ConnectionStatus::Failed => SessionConnection::Failed,
+        ConnectionStatus::Closed => SessionConnection::Closed,
+        ConnectionStatus::IncorrectPassword => SessionConnection::IncorrectPassword,
+        ConnectionStatus::NoSuchTransmissionId => SessionConnection::NoSuchTransmissionId,
+        ConnectionStatus::RemoteUnavailable => SessionConnection::RemoteUnavailable,
+        ConnectionStatus::ProxyRelayUnavailable => SessionConnection::ProxyRelayUnavailable,
+    }
+}
+
+fn manager_connection(status: ConnectionStatus) -> PeerConnectionStatus {
+    match status {
+        ConnectionStatus::Connecting => PeerConnectionStatus::Connecting,
+        ConnectionStatus::Connected => PeerConnectionStatus::Connected,
+        ConnectionStatus::Gathering => PeerConnectionStatus::Gathering,
+        ConnectionStatus::Disconnected => PeerConnectionStatus::Disconnected,
+        ConnectionStatus::Failed => PeerConnectionStatus::Failed,
+        ConnectionStatus::Closed => PeerConnectionStatus::Closed,
+        ConnectionStatus::IncorrectPassword
+        | ConnectionStatus::NoSuchTransmissionId
+        | ConnectionStatus::RemoteUnavailable
+        | ConnectionStatus::ProxyRelayUnavailable => PeerConnectionStatus::Other,
+    }
+}
+
+fn session_traversal(mode: TraversalMode) -> SessionTraversal {
+    match mode {
+        TraversalMode::Unknown => SessionTraversal::Unknown,
+        TraversalMode::P2p => SessionTraversal::Direct,
+        TraversalMode::Relay => SessionTraversal::Relay,
+    }
+}
+
+fn manager_error(error: MiniDirectError) -> LanDirectError {
+    match error {
+        MiniDirectError::InvalidSignal => LanDirectError::InvalidSignal,
+        MiniDirectError::SignalSendFailed => LanDirectError::SignalSendFailed,
+        MiniDirectError::DtlsHandshakeFailed => LanDirectError::DtlsHandshakeFailed,
+        MiniDirectError::RequiredCryptoUnsupported => LanDirectError::RequiredCryptoUnsupported,
+        MiniDirectError::SrtpInstallFailed => LanDirectError::SrtpInstallFailed,
+        MiniDirectError::NetworkPolicyFailed => LanDirectError::NetworkPolicyFailed,
+        MiniDirectError::FingerprintMissing => LanDirectError::FingerprintMissing,
+        MiniDirectError::FingerprintMismatch => LanDirectError::FingerprintMismatch,
+        MiniDirectError::SrtpKeyExportFailed => LanDirectError::SrtpKeyExportFailed,
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "the ticker owns every session handle it must outlive"
@@ -577,9 +1120,12 @@ fn spawn_ticker(
     viewer: Arc<ViewerState>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
     display_settings: Arc<Mutex<DisplaySettingsTarget>>,
+    direct: Option<DirectRuntime>,
+    remote_id: Arc<Mutex<String>>,
     mine: u64,
 ) {
     thread::spawn(move || {
+        let mut direct = direct;
         let mut last_status = Instant::now() - STATUS_INTERVAL;
         let mut last_push = FilePushSnapshot::default();
         loop {
@@ -587,6 +1133,11 @@ fn spawn_ticker(
                 break;
             }
             let now = Instant::now();
+            if let Some(runtime) = direct.as_mut() {
+                // The manager drives the dial; tick it before the session
+                // consumes the callback events it produced.
+                runtime.manager.tick();
+            }
             let want_audio = audio_enabled.load(Ordering::Relaxed);
             let (
                 frame,
@@ -603,6 +1154,13 @@ fn spawn_ticker(
                 let Ok(mut session) = inner.lock() else {
                     break;
                 };
+                // An authentication or listener failure surfaces only through
+                // the manager; report it instead of waiting for the timeout.
+                if let Some(error) = direct.as_ref().and_then(DirectRuntime::take_error) {
+                    if !session.connected() {
+                        session.abort(&error);
+                    }
+                }
                 session.tick(now);
                 if let Some(preference) = session.take_resolution_preference() {
                     if let Ok(mut target) = display_settings.lock() {
@@ -660,7 +1218,7 @@ fn spawn_ticker(
                         },
                     ))
                 });
-                let snapshot = snapshot_of(&session);
+                let snapshot = snapshot_with_remote_id(&session, &remote_id);
                 let changed = now.duration_since(last_status) >= STATUS_INTERVAL;
                 (
                     frame,
@@ -680,9 +1238,10 @@ fn spawn_ticker(
                 viewer.pump(&controller, &packets, chunked, now);
             }
             if let Some((remote_id, host_name, platform)) = first_connection {
-                if let Some(record) = make_record(&remote_id, &host_name, platform) {
-                    let target = history.lock().ok().and_then(|slot| slot.as_ref().cloned());
-                    if let Some(target) = target {
+                let target = history.lock().ok().and_then(|slot| slot.as_ref().cloned());
+                if let Some(target) = target {
+                    if let Some(record) = history_record(&target, &remote_id, &host_name, platform)
+                    {
                         let _ = recent_connections_store::save(&target.directory, &record);
                     }
                 }
@@ -723,6 +1282,17 @@ fn spawn_ticker(
             }
             thread::sleep(TICK);
         }
+        if let Some(mut runtime) = direct {
+            runtime.manager.close(runtime.session, "");
+            runtime.manager.stop();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !runtime.manager.quiescent() && Instant::now() < deadline {
+                runtime.manager.tick();
+                thread::sleep(Duration::from_millis(2));
+            }
+            // A controller owns its peer; the manager never closes it.
+            runtime.peer.close_direct_session();
+        }
     });
 }
 
@@ -730,10 +1300,6 @@ fn make_record(remote_id: &str, host_name: &str, platform: HostPlatform) -> Opti
     if !is_remote_id(remote_id) {
         return None;
     }
-    let connected_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs() as i64)
-        .unwrap_or(0);
     Some(HistoryRecord {
         version: RECORD_VERSION,
         remote_id: remote_id.to_string(),
@@ -741,11 +1307,68 @@ fn make_record(remote_id: &str, host_name: &str, platform: HostPlatform) -> Opti
         host_name: host_name.to_string(),
         platform,
         controller_id: String::new(),
-        connected_at,
+        connected_at: now_seconds(),
         lan: LanTarget::default(),
         credential_store: String::new(),
         legacy_password_hex: String::new(),
     })
+}
+
+/// Builds the record shape for this session: a LAN endpoint record or a cloud
+/// device record.
+fn history_record(
+    target: &HistoryTarget,
+    remote_id: &str,
+    host_name: &str,
+    platform: HostPlatform,
+) -> Option<HistoryRecord> {
+    let Some(lan) = &target.lan else {
+        return make_record(remote_id, host_name, platform);
+    };
+    let mut lan = lan.clone();
+    if lan.fingerprint.is_empty() {
+        if let Ok(fingerprint) = target.fingerprint.lock() {
+            lan.fingerprint = fingerprint.clone();
+        }
+    }
+    Some(make_lan_record(&lan, host_name, platform))
+}
+
+/// A direct-LAN record; the id is derived from the endpoint, never the cloud id.
+fn make_lan_record(lan: &LanTarget, host_name: &str, platform: HostPlatform) -> HistoryRecord {
+    HistoryRecord {
+        version: RECORD_VERSION,
+        remote_id: lan_record_id(&lan.address, lan.port),
+        kind: RecordKind::LanDirect,
+        host_name: host_name.to_string(),
+        platform,
+        controller_id: String::new(),
+        connected_at: now_seconds(),
+        lan: lan.clone(),
+        credential_store: String::new(),
+        legacy_password_hex: String::new(),
+    }
+}
+
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Applies the direct session's endpoint record id to the controller snapshot.
+fn snapshot_with_remote_id(
+    session: &ControllerSession,
+    remote_id: &Mutex<String>,
+) -> SessionSnapshot {
+    let mut snapshot = snapshot_of(session);
+    if let Ok(remote_id) = remote_id.lock() {
+        if !remote_id.is_empty() {
+            snapshot.remote_id.clone_from(&remote_id);
+        }
+    }
+    snapshot
 }
 
 fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
@@ -889,6 +1512,36 @@ pub fn controller_options(config: &ConfigCenter, log_directory: &str) -> Session
     }
 }
 
+/// Connects to a LAN host by address and six-character password.
+#[tauri::command]
+pub fn connect_lan(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    address: String,
+    port: u16,
+    password: String,
+    remember: bool,
+) -> Result<SessionSnapshot, String> {
+    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    if !config.is_ip_direct_enabled() {
+        return Err("LAN direct connections are disabled".into());
+    }
+    let address = address.trim();
+    if address.is_empty() {
+        return Err("Enter a LAN address".into());
+    }
+    state.session.start_direct(
+        &app,
+        &config,
+        &state.paths.log_dir.to_string_lossy(),
+        &state.paths.cache_dir.join("thumbnails"),
+        address,
+        u32::from(port),
+        password,
+        remember,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -903,5 +1556,123 @@ mod tests {
         assert!(record.connected_at > 0);
         assert!(make_record("lan/192.168.1.2:21118", "Desk", HostPlatform::MacOS).is_none());
         assert!(make_record("", "Desk", HostPlatform::Unknown).is_none());
+    }
+
+    #[test]
+    fn direct_statuses_map_to_the_session_and_manager() {
+        use cacrremote_minirtc::ConnectionStatus as Mini;
+        assert_eq!(
+            manager_connection(Mini::Connecting),
+            PeerConnectionStatus::Connecting
+        );
+        assert_eq!(
+            manager_connection(Mini::Connected),
+            PeerConnectionStatus::Connected
+        );
+        assert_eq!(
+            manager_connection(Mini::Gathering),
+            PeerConnectionStatus::Gathering
+        );
+        assert_eq!(
+            manager_connection(Mini::Disconnected),
+            PeerConnectionStatus::Disconnected
+        );
+        assert_eq!(
+            manager_connection(Mini::Failed),
+            PeerConnectionStatus::Failed
+        );
+        assert_eq!(
+            manager_connection(Mini::Closed),
+            PeerConnectionStatus::Closed
+        );
+        for other in [
+            Mini::IncorrectPassword,
+            Mini::NoSuchTransmissionId,
+            Mini::RemoteUnavailable,
+            Mini::ProxyRelayUnavailable,
+        ] {
+            assert_eq!(manager_connection(other), PeerConnectionStatus::Other);
+        }
+        assert_eq!(
+            session_connection(Mini::Connected),
+            SessionConnection::Connected
+        );
+        assert_eq!(
+            session_connection(Mini::IncorrectPassword),
+            SessionConnection::IncorrectPassword
+        );
+        assert_eq!(
+            manager_error(MiniDirectError::FingerprintMismatch),
+            LanDirectError::FingerprintMismatch
+        );
+    }
+
+    #[test]
+    fn direct_history_records_use_the_endpoint_key() {
+        let lan = LanTarget {
+            address: "192.168.1.5".into(),
+            port: 52888,
+            fingerprint: String::new(),
+        };
+        let record = make_lan_record(&lan, "Desk", HostPlatform::MacOS);
+        assert_eq!(record.kind, RecordKind::LanDirect);
+        assert_eq!(record.remote_id, lan_record_id("192.168.1.5", 52888));
+        assert_eq!(record.lan, lan);
+        assert_eq!(record.host_name, "Desk");
+        assert!(record.connected_at > 0);
+
+        let fingerprint = "a".repeat(64);
+        let target = HistoryTarget {
+            directory: PathBuf::new(),
+            save_previews: false,
+            lan: Some(lan.clone()),
+            fingerprint: Arc::new(Mutex::new(fingerprint.clone())),
+        };
+        let resolved =
+            history_record(&target, "lan-host", "Desk", HostPlatform::MacOS).expect("LAN record");
+        assert_eq!(resolved.kind, RecordKind::LanDirect);
+        assert_eq!(resolved.lan.fingerprint, fingerprint);
+        assert_eq!(resolved.remote_id, lan_record_id("192.168.1.5", 52888));
+
+        let cloud = HistoryTarget {
+            directory: PathBuf::new(),
+            save_previews: false,
+            lan: None,
+            fingerprint: Arc::new(Mutex::new(String::new())),
+        };
+        assert_eq!(
+            history_record(&cloud, "123456789", "Desk", HostPlatform::MacOS)
+                .expect("cloud record")
+                .kind,
+            RecordKind::CloudId
+        );
+        assert!(history_record(&cloud, "lan-host", "Desk", HostPlatform::MacOS).is_none());
+    }
+
+    #[test]
+    fn a_saved_dns_record_pins_the_host_key_for_the_next_connection() {
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-session-pin-{}-{}",
+            std::process::id(),
+            now_seconds()
+        ));
+        let fingerprint = "b".repeat(64);
+        let lan = LanTarget {
+            address: "host.example".into(),
+            port: 52888,
+            fingerprint: fingerprint.clone(),
+        };
+        recent_connections_store::save(
+            &directory,
+            &make_lan_record(&lan, "Desk", HostPlatform::MacOS),
+        )
+        .expect("save");
+        let id = lan_record_id("host.example", 52888);
+        assert_eq!(saved_lan_fingerprint(&directory, &id), fingerprint);
+        assert_eq!(
+            saved_lan_fingerprint(&directory, "lan-192.168.1.5-52888"),
+            ""
+        );
+        let _ = std::fs::remove_dir_all(directory);
     }
 }

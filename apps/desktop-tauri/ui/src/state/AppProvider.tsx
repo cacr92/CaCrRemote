@@ -4,6 +4,7 @@ import { i18n, languageIndexFromSetting } from "../lib/i18n";
 import { createTauriApi } from "../lib/tauri";
 import type { TauriApi, TauriChannel } from "../lib/tauri";
 import { fileStateLabel, toArrayBuffer } from "../lib/format";
+import { isValidLanPassword, normalizeLanPassword, parseLanPort } from "../lib/lan";
 import { diagnosticsErrorMessage, describeUpdate, updateStateView } from "../lib/update";
 import type {
   AnnouncementItem,
@@ -18,6 +19,7 @@ import type {
   GallerySnapshot,
   HostSnapshot,
   IdentityDto,
+  LanStatus,
   LocalIdentity,
   RecentConnection,
   SessionSnapshot,
@@ -72,6 +74,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     remoteIdRef.current = value;
     setRemoteIdState(value);
   }, []);
+  const [idPassword, setIdPassword] = useState("");
+  const idPasswordRef = useSyncedRefInternal(idPassword);
 
   const [session, setSession] = useState<SessionSnapshot | null>(null);
   const [connectBusy, setConnectBusy] = useState(false);
@@ -90,6 +94,17 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const wheelLoadedRef = useRef(false);
 
   const [host, setHost] = useState<HostSnapshot | null>(null);
+  const [connectionMode, setConnectionMode] = useState<"id" | "lan">("id");
+  const [lanAddress, setLanAddress] = useState("");
+  const [lanPort, setLanPort] = useState("");
+  const [lanPassword, setLanPassword] = useState("");
+  const [lan, setLan] = useState<LanStatus | null>(null);
+  const [lanError, setLanError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (settings && !settings.enableIpDirect) setConnectionMode("id");
+  }, [settings]);
+
   const [transfers, setTransfers] = useState<FileTransferDto[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementSnapshot | null>(null);
   const [announcementSelection, setAnnouncementSelection] =
@@ -300,11 +315,16 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
       showToast(i18n.t("设备 ID"), true);
       return;
     }
+    const credential = idPasswordRef.current.trim();
     setConnectBusy(true);
     try {
       await subscribeFrames();
       await subscribeAudio();
-      applySessionSnapshot(await api.invoke<SessionSnapshot>("start_session", { remoteId: id }));
+      applySessionSnapshot(
+        await api.invoke<SessionSnapshot>("start_session", {
+          remoteId: credential ? `${id}@${credential}` : id,
+        }),
+      );
       await api.invoke("session_set_control", { enabled: controlRef.current });
       await api.invoke("session_set_audio", { enabled: audioRef.current });
       canvasRef.current?.focus();
@@ -434,6 +454,116 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
       showToast(String(error), true);
     }
   }, [api, showToast]);
+
+  // ---- LAN / IP direct ----------------------------------------------------
+
+  const lanStatus = useCallback(async () => {
+    try {
+      setLan(await api.invoke<LanStatus>("lan_status"));
+      setLanError(null);
+    } catch (error) {
+      setLanError(String(error));
+    }
+  }, [api]);
+
+  const lanUpdate = useCallback(
+    async (
+      port: number,
+      listenAll: boolean,
+      accepting: boolean,
+      password: string | null,
+    ): Promise<boolean> => {
+      try {
+        setLan(
+          await api.invoke<LanStatus>("lan_update", {
+            port,
+            listenAll,
+            accepting,
+            password,
+          }),
+        );
+        setLanError(null);
+        return true;
+      } catch (error) {
+        setLanError(String(error));
+        showToast(String(error), true);
+        return false;
+      }
+    },
+    [api, showToast],
+  );
+
+  const lanNewpassword = useCallback(async () => {
+    try {
+      setLan(await api.invoke<LanStatus>("lan_new_password"));
+      setLanError(null);
+      // The password may take a moment to become active; poll until it is ready.
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const snapshot = await api.invoke<LanStatus>("lan_status");
+        setLan(snapshot);
+        if (!snapshot.passwordPending) return;
+        await delay(500);
+      }
+    } catch (error) {
+      setLanError(String(error));
+      showToast(String(error), true);
+    }
+  }, [api, showToast]);
+
+  const connectLan = useCallback(async () => {
+    const address = lanAddress.trim();
+    if (!address) {
+      showToast(i18n.t("填写主机名或 IPv4 地址，不含协议和路径"), true);
+      return;
+    }
+    const port = parseLanPort(lanPort);
+    if (port === null) {
+      showToast(i18n.t("请输入 1–65535 之间的整数端口。"), true);
+      return;
+    }
+    const password = normalizeLanPassword(lanPassword);
+    if (!isValidLanPassword(password)) {
+      showToast(i18n.t("密码必须为 6 位英文字母或数字。"), true);
+      return;
+    }
+    setConnectBusy(true);
+    try {
+      await subscribeFrames();
+      await subscribeAudio();
+      applySessionSnapshot(
+        await api.invoke<SessionSnapshot>("connect_lan", {
+          address,
+          port,
+          password,
+          remember: false,
+        }),
+      );
+      await api.invoke("session_set_control", { enabled: controlRef.current });
+      await api.invoke("session_set_audio", { enabled: audioRef.current });
+      canvasRef.current?.focus();
+    } catch (error) {
+      showToast(String(error), true);
+    } finally {
+      setConnectBusy(false);
+    }
+  }, [
+    api,
+    applySessionSnapshot,
+    audioRef,
+    controlRef,
+    lanAddress,
+    lanPassword,
+    lanPort,
+    showToast,
+    subscribeAudio,
+    subscribeFrames,
+  ]);
+
+  const selectLanRecent = useCallback((address: string, port: number) => {
+    setLanAddress(address);
+    setLanPort(String(port));
+    setConnectionMode("lan");
+  }, []);
 
   // ---- announcements ------------------------------------------------------
 
@@ -1142,6 +1272,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
 
         setSettings(loadedSettings);
         setLanguageSelection(loadedSettings.languageSetting);
+        setConnectionMode(loadedSettings.directIpMode ? "lan" : "id");
         const languageIndex = languageIndexFromSetting(loadedSettings.languageSetting);
         if (languageIndex >= 0) i18n.setLanguage(languageIndex);
         else i18n.followSystem();
@@ -1254,6 +1385,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     buildInfo,
     remoteId,
     setRemoteId,
+    idPassword,
+    setIdPassword,
     session,
     connectBusy,
     controlEnabled,
@@ -1274,6 +1407,21 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     host,
     startHost,
     stopHost,
+    connectionMode,
+    setConnectionMode,
+    lanAddress,
+    setLanAddress,
+    lanPort,
+    setLanPort,
+    lanPassword,
+    setLanPassword,
+    selectLanRecent,
+    connectLan,
+    lan,
+    lanError,
+    lanStatus,
+    lanUpdate,
+    lanNewpassword,
     transfers,
     announcements,
     announcementSelection,

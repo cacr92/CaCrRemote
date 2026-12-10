@@ -17,7 +17,6 @@ def run(args):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--desktop', action='store_true', help='Also test the Slint desktop keyboard adapter')
 parser.add_argument('--mobile', action='store_true', help='Test mobile controller models, lifecycle and shared Android protocol')
 args = parser.parse_args()
 
@@ -27,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='cacrremote-harmony-test-') as temporary
         (work / directory).symlink_to(HEADERS / directory, target_is_directory=True)
     common = ['c++', '-std=c++17', '-Wno-availability', '-Wno-unknown-attributes',
               '-I' + str(work), '-I' + str(ROOT / 'libs/wire/include'), '-I' + str(APP / 'native'),
-              '-I' + str(ROOT / 'apps/desktop/src/platform/common/input')]
+              '-I' + str(ROOT / 'libs/shared/platform/common/input')]
     run(common + [APP / 'tests/input_test.cpp', APP / 'native/input.cpp', '-o', work / 'input_test'])
     run([work / 'input_test'])
     packages = APP / '.native/packages'
@@ -62,38 +61,4 @@ with tempfile.TemporaryDirectory(prefix='cacrremote-harmony-test-') as temporary
              APP / 'tests/mobile_file_transfer_test.cpp', ROOT / 'libs/wire/src/file_transfer.cpp',
              '-o', work / 'mobile_file_transfer_test'])
         run([work / 'mobile_file_transfer_test'])
-    if args.desktop:
-        studio = Path(os.environ.get('DEVECO_STUDIO_HOME', '/Applications/DevEco-Studio.app/Contents'))
-        run([studio / 'tools/node/bin/node', APP / 'tests/text_input_host_test.cjs',
-             studio / 'tools/ohpm/node_modules/typescript/lib/typescript.js',
-             APP / 'desktop-port/TextInputHost.ets', APP / 'desktop-port/KeyboardHost.ets',
-             APP / 'desktop-port/DesktopHost.ets', APP / 'desktop-port/DesktopAccess.ets'])
-        run([studio / 'tools/node/bin/node', APP / 'tests/desktop_window_host_test.cjs',
-             studio / 'tools/ohpm/node_modules/typescript/lib/typescript.js',
-             APP / 'desktop-port/DesktopHost.ets'])
-        run([studio / 'tools/node/bin/node', APP / 'tests/autostart_host_test.cjs',
-             studio / 'tools/ohpm/node_modules/typescript/lib/typescript.js',
-             APP / 'desktop-port/AutostartHost.ets'])
-        cache = APP / '.native/slint-poc'
-        run(['c++', '-std=c++20', '-I' + str(APP / 'desktop-port'),
-             '-I' + str(cache / 'slint-1.19.1/api/cpp/include'), '-I' + str(cache / 'include'),
-             APP / 'tests/desktop_keyboard_test.cpp', '-o', work / 'desktop_keyboard_test'])
-        run([work / 'desktop_keyboard_test'])
-        run(['c++', '-std=c++20', '-I' + str(APP / 'desktop-port'), '-I' + str(headers[0]),
-             APP / 'tests/desktop_platform_test.cpp', '-o', work / 'desktop_platform_test'])
-        run([work / 'desktop_platform_test'])
-        desktop = ROOT / 'apps/desktop/src'
-        includes = [APP / 'desktop-port', headers[0], desktop, desktop / 'screen_capturer',
-                    desktop / 'speaker_capturer', desktop / 'device_controller',
-                    desktop / 'common', desktop / 'gui', ROOT / 'deps/minirtc/src/api']
-        run([*common, '-std=c++20', *['-I' + str(p) for p in includes],
-             APP / 'tests/desktop_devices_test.cpp', APP / 'desktop-port/devices.cpp',
-             APP / 'desktop-port/keyboard_hook.cpp', *sources,
-             '-o', work / 'desktop_devices_test'])
-        run([work / 'desktop_devices_test'])
-        run([*common, '-std=c++20', *['-I' + str(p) for p in includes],
-             APP / 'tests/keyboard_hook_test.cpp', APP / 'desktop-port/keyboard_hook.cpp',
-             '-o', work / 'keyboard_hook_test'])
-        run([work / 'keyboard_hook_test'])
-        print('Slint displays, cursor shapes/position/wire/presentation, pointer cancellation, capture switching/rollback and authorization tests passed.')
     print('HarmonyOS input adapter and shared wire tests passed.')

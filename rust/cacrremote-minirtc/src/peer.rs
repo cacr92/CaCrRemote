@@ -12,25 +12,86 @@
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use cacrremote_minirtc_sys::{
     MiniRtcAddAudioStream, MiniRtcAddDataStream, MiniRtcAddVideoStream, MiniRtcAudioFrame,
-    MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
+    MiniRtcCloseDirectSession, MiniRtcConnectionStatus, MiniRtcCreatePeerWithNetworkProxy,
     MiniRtcCreatePeerWithSignalingProxy, MiniRtcCreatePeerWithVideoCodec,
     MiniRtcDesktopEncodingMode_EncoderDefault, MiniRtcDesktopEncodingMode_LowLoad,
-    MiniRtcDestroyPeer, MiniRtcDisconnectPeerConnection, MiniRtcInit, MiniRtcJoinConnection,
-    MiniRtcLeaveConnection, MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams,
-    MiniRtcPeerPtr, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame, MiniRtcSendDataFrame,
-    MiniRtcSendReliableDataFrame, MiniRtcSendReliableDataFrameToPeer, MiniRtcSendSignalMessage,
-    MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory, MiniRtcSetDiagnosticDirectory,
-    MiniRtcSignalExchangeStage, MiniRtcSignalStatus, MiniRtcTraversalMode,
-    MiniRtcVideoContentType_ScreenContent, MiniRtcVideoDegradationPreference_MaintainResolution,
-    MiniRtcVideoFrame, MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
+    MiniRtcDestroyPeer, MiniRtcDirectError, MiniRtcDirectOptions, MiniRtcDisconnectPeerConnection,
+    MiniRtcInit, MiniRtcInitDirectPeer, MiniRtcJoinConnection, MiniRtcLeaveConnection,
+    MiniRtcNetTrafficStats, MiniRtcNetworkProxy, MiniRtcParams, MiniRtcPeerPtr,
+    MiniRtcReceiveDirectSignal, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame,
+    MiniRtcSendDataFrame, MiniRtcSendReliableDataFrame, MiniRtcSendReliableDataFrameToPeer,
+    MiniRtcSendSignalMessage, MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory,
+    MiniRtcSetDiagnosticDirectory, MiniRtcSignalExchangeStage, MiniRtcSignalStatus,
+    MiniRtcStartDirectSession, MiniRtcTraversalMode, MiniRtcVideoContentType_ScreenContent,
+    MiniRtcVideoDegradationPreference_MaintainResolution, MiniRtcVideoFrame,
+    MiniRtcVideoQuality_MiniRtcVideoQualityHigh,
 };
 
 /// One 10 ms frame of 48 kHz mono signed 16-bit PCM.
 pub const AUDIO_FRAME_BYTES: usize = 960;
+
+/// Error reported by an authenticated IP direct session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectError {
+    InvalidSignal,
+    SignalSendFailed,
+    DtlsHandshakeFailed,
+    RequiredCryptoUnsupported,
+    SrtpInstallFailed,
+    NetworkPolicyFailed,
+    FingerprintMissing,
+    FingerprintMismatch,
+    SrtpKeyExportFailed,
+}
+
+impl DirectError {
+    fn from_raw(raw: MiniRtcDirectError) -> Option<Self> {
+        use cacrremote_minirtc_sys::*;
+        Some(match raw {
+            MiniRtcDirectError_MiniRtcDirectInvalidSignal => Self::InvalidSignal,
+            MiniRtcDirectError_MiniRtcDirectSignalSendFailed => Self::SignalSendFailed,
+            MiniRtcDirectError_MiniRtcDirectDtlsHandshakeFailed => Self::DtlsHandshakeFailed,
+            MiniRtcDirectError_MiniRtcDirectRequiredCryptoUnsupported => {
+                Self::RequiredCryptoUnsupported
+            }
+            MiniRtcDirectError_MiniRtcDirectSrtpInstallFailed => Self::SrtpInstallFailed,
+            MiniRtcDirectError_MiniRtcDirectNetworkPolicyFailed => Self::NetworkPolicyFailed,
+            MiniRtcDirectError_MiniRtcDirectFingerprintMissing => Self::FingerprintMissing,
+            MiniRtcDirectError_MiniRtcDirectFingerprintMismatch => Self::FingerprintMismatch,
+            MiniRtcDirectError_MiniRtcDirectSrtpKeyExportFailed => Self::SrtpKeyExportFailed,
+            _ => return None,
+        })
+    }
+}
+
+/// Direct-session callbacks. `send_signal` runs on MiniRTC worker threads and
+/// must copy or enqueue the borrowed JSON before returning; `false` reports a
+/// signaling send failure to MiniRTC. Connection status keeps arriving through
+/// [`PeerEvents::connection_status`].
+pub trait DirectEvents: Send + Sync + 'static {
+    fn send_signal(&self, _message: &[u8]) -> bool {
+        false
+    }
+    fn error(&self, _error: DirectError) {}
+}
+
+/// Configuration for one authenticated direct session. The strings are copied
+/// by MiniRTC during [`Peer::init_direct`]; the events are kept until
+/// `close_direct_session`/peer destruction returns.
+#[derive(Clone)]
+pub struct DirectOptions {
+    pub local_id: String,
+    pub remote_id: String,
+    pub session_id: String,
+    pub local_address: String,
+    pub remote_address: String,
+    pub offerer: bool,
+    pub events: Arc<dyn DirectEvents>,
+}
 
 /// Signaling/login event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -321,10 +382,17 @@ struct Callbacks {
     events: Arc<dyn PeerEvents>,
 }
 
+struct DirectContext {
+    events: Arc<dyn DirectEvents>,
+}
+
 struct PeerContext {
     params: MiniRtcParams,
     _user_id: CString,
     callbacks: Callbacks,
+    /// Stable heap address for the direct callback context; released only
+    /// after `MiniRtcCloseDirectSession` returns.
+    direct: Mutex<Option<Box<DirectContext>>>,
 }
 
 /// An owned native peer. Calls are brief FFI calls; wrap it in a `Mutex` when
@@ -378,6 +446,7 @@ impl Peer {
             params,
             _user_id: user_id,
             callbacks: Callbacks { events },
+            direct: Mutex::new(None),
         });
         context.params.user_id = context._user_id.as_ptr();
         context.params.user_data = (&context.callbacks as *const Callbacks).cast_mut().cast();
@@ -396,6 +465,76 @@ impl Peer {
         (unsafe { MiniRtcInit(self.handle) } == 0)
             .then_some(())
             .ok_or(PeerError::InitFailed)
+    }
+
+    /// Initialize an authenticated direct session. The caller authenticates
+    /// its signaling channel first; MiniRTC then produces native offer/answer
+    /// and candidate JSON through [`DirectEvents::send_signal`].
+    pub fn init_direct(&self, options: &DirectOptions) -> bool {
+        let (Ok(local_id), Ok(remote_id), Ok(session_id), Ok(local_address), Ok(remote_address)) = (
+            CString::new(options.local_id.as_str()),
+            CString::new(options.remote_id.as_str()),
+            CString::new(options.session_id.as_str()),
+            CString::new(options.local_address.as_str()),
+            CString::new(options.remote_address.as_str()),
+        ) else {
+            return false;
+        };
+        let mut slot = lock(&self._context.direct);
+        if slot.is_some() {
+            return false;
+        }
+        let mut context = Box::new(DirectContext {
+            events: options.events.clone(),
+        });
+        let context_ptr = (&mut *context as *mut DirectContext).cast::<c_void>();
+        *slot = Some(context);
+        // The box lives in the peer context, so the pointer stays valid until
+        // close/destroy even without the lock.
+        drop(slot);
+        let raw = MiniRtcDirectOptions {
+            struct_size: std::mem::size_of::<MiniRtcDirectOptions>() as u32,
+            version: 1,
+            local_id: local_id.as_ptr(),
+            remote_id: remote_id.as_ptr(),
+            session_id: session_id.as_ptr(),
+            local_address: local_address.as_ptr(),
+            remote_address: remote_address.as_ptr(),
+            offerer: options.offerer,
+            send_signal: Some(on_direct_signal),
+            on_error: Some(on_direct_error),
+            context: context_ptr,
+        };
+        // SAFETY: the handle comes from MiniRtcCreatePeer; the borrowed
+        // strings and `raw` live for the call.
+        unsafe { MiniRtcInitDirectPeer(self.handle, &raw) == 0 }
+    }
+
+    /// Begin direct offer/answer negotiation; `offerer` must match the value
+    /// passed to [`Peer::init_direct`].
+    pub fn start_direct_session(&self, offerer: bool) -> bool {
+        // SAFETY: the handle came from MiniRtcCreatePeer and is not destroyed.
+        unsafe { MiniRtcStartDirectSession(self.handle, offerer) == 0 }
+    }
+
+    /// Deliver one JSON payload from the authenticated direct signaling
+    /// channel.
+    pub fn receive_direct_signal(&self, message: &[u8]) -> bool {
+        !message.is_empty()
+            && unsafe {
+                // SAFETY: the slice is readable for `message.len()` bytes.
+                MiniRtcReceiveDirectSignal(self.handle, message.as_ptr().cast(), message.len()) == 0
+            }
+    }
+
+    /// Close the direct session. Callbacks may run until this returns; the
+    /// callback context is released afterwards.
+    pub fn close_direct_session(&self) -> bool {
+        // SAFETY: the handle came from MiniRtcCreatePeer and is not destroyed.
+        let closed = unsafe { MiniRtcCloseDirectSession(self.handle) == 0 };
+        let context = lock(&self._context.direct).take();
+        drop(context);
+        closed
     }
 
     /// Join a remote transmission; the callback reports acceptance or failure.
@@ -646,6 +785,45 @@ fn with_callbacks(user_data: *mut c_void, body: impl FnOnce(&Callbacks)) {
             body(callbacks);
         }
     }));
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Direct-session trampolines share the same panic containment.
+fn with_direct(user_data: *mut c_void, body: impl FnOnce(&DirectContext)) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: user_data is the `DirectContext` pointer installed by
+        // `Peer::init_direct`; it stays valid until close/destroy returns.
+        if let Some(context) = unsafe { (user_data as *const DirectContext).as_ref() } {
+            body(context);
+        }
+    }));
+}
+
+unsafe extern "C" fn on_direct_signal(
+    message: *const c_char,
+    size: usize,
+    context: *mut c_void,
+) -> std::os::raw::c_int {
+    let mut result = -1;
+    with_direct(context, |direct| {
+        // SAFETY: MiniRTC borrows the payload for this call only.
+        if direct.events.send_signal(unsafe { bytes(message, size) }) {
+            result = 0;
+        }
+    });
+    result
+}
+
+unsafe extern "C" fn on_direct_error(error: MiniRtcDirectError, context: *mut c_void) {
+    let Some(error) = DirectError::from_raw(error) else {
+        return;
+    };
+    with_direct(context, |direct| direct.events.error(error));
 }
 
 unsafe fn bytes<'a>(data: *const c_char, size: usize) -> &'a [u8] {
@@ -1132,5 +1310,79 @@ mod tests {
             ..PeerConfig::default()
         };
         let _peer = Peer::new(&config, Arc::new(Recorder::default())).expect("peer");
+    }
+
+    #[derive(Default)]
+    struct DirectRecorder {
+        signals: Mutex<Vec<Vec<u8>>>,
+        errors: Mutex<Vec<DirectError>>,
+    }
+
+    impl DirectEvents for DirectRecorder {
+        fn send_signal(&self, message: &[u8]) -> bool {
+            self.signals.lock().unwrap().push(message.to_vec());
+            true
+        }
+
+        fn error(&self, error: DirectError) {
+            self.errors.lock().unwrap().push(error);
+        }
+    }
+
+    fn direct_options(events: Arc<dyn DirectEvents>) -> DirectOptions {
+        DirectOptions {
+            local_id: "a".repeat(16),
+            remote_id: "b".repeat(16),
+            session_id: "c".repeat(16),
+            local_address: "192.0.2.10".to_string(),
+            remote_address: "198.51.100.7".to_string(),
+            offerer: true,
+            events,
+        }
+    }
+
+    #[test]
+    fn direct_trampolines_forward_and_map_errors() {
+        let recorder = Arc::new(DirectRecorder::default());
+        let context = Box::new(DirectContext {
+            events: recorder.clone(),
+        });
+        let pointer = (&*context as *const DirectContext)
+            .cast_mut()
+            .cast::<c_void>();
+        let payload = b"{\"type\":\"offer\"}";
+        let accepted = unsafe { on_direct_signal(payload.as_ptr().cast(), payload.len(), pointer) };
+        assert_eq!(accepted, 0);
+        assert_eq!(
+            recorder.signals.lock().unwrap().as_slice(),
+            [payload.to_vec()]
+        );
+        unsafe {
+            on_direct_error(
+                cacrremote_minirtc_sys::MiniRtcDirectError_MiniRtcDirectFingerprintMismatch,
+                pointer,
+            );
+        }
+        assert_eq!(
+            recorder.errors.lock().unwrap().as_slice(),
+            [DirectError::FingerprintMismatch]
+        );
+        drop(context);
+    }
+
+    #[test]
+    fn direct_sessions_initialize_and_reject_a_second_init() {
+        let config = PeerConfig {
+            signal_server: "127.0.0.1".to_string(),
+            signal_server_port: 443,
+            user_id: "123456789".to_string(),
+            ..PeerConfig::default()
+        };
+        let peer = Peer::new(&config, Arc::new(Recorder::default())).expect("peer");
+        let recorder = Arc::new(DirectRecorder::default());
+        assert!(peer.init_direct(&direct_options(recorder)));
+        assert!(!peer.init_direct(&direct_options(Arc::new(DirectRecorder::default()))));
+        assert!(peer.close_direct_session());
+        assert!(!peer.receive_direct_signal(b""));
     }
 }

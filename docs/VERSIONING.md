@@ -33,7 +33,7 @@ python3 scripts/version.py check
 | 组件参数 | 版本来源及同步范围 |
 | --- | --- |
 | `client` | 统一管理所有客户端版本，分别保留 Android、iOS、HarmonyOS 的构建号；`mobile` 是同一分组的别名，也会同步桌面版本 |
-| `desktop` | 修改版本时同步全部客户端；版本写入 `apps/desktop/xmake/options.lua` 的 `CACRREMOTE_VERSION` 默认值，供 Windows、macOS 共用 |
+| `desktop` | 修改版本时同步全部客户端；版本写入 `apps/desktop-tauri/src-tauri/tauri.conf.json` 与 `apps/desktop-tauri/src-tauri/Cargo.toml` |
 | `android` | 修改版本时同步全部客户端；`--build` 和 `bump android build` 只指定 Gradle 的 `cacrremoteVersionCode` |
 | `ios` | 修改版本时同步全部客户端；`--build` 和 `bump ios build` 只指定 `CURRENT_PROJECT_VERSION`，同步 Debug 和 Release |
 | `harmony` | 修改版本时同步全部客户端；`--build` 和 `bump harmony build` 只指定 `AppScope/app.json5` 的 `versionCode` |
@@ -76,9 +76,9 @@ python3 scripts/version.py bump android build
 
 ## 与构建和发布配合
 
-每次发布桌面版本或补丁时，在 `apps/desktop/resources/release-notes.json` 中填写该版本面向用户的变更，每条一项。全新安装或升级后首次打开客户端时，同一个「更新内容」弹窗会展示当前版本的变更和赞助信息。同一版本只展示一次。更新内容随安装包提供，按界面语言展示，缺少译文时使用英文。发布流程也从同一文件生成 GitHub Release 和更新清单中的中英文摘要。
+每次发布桌面版本或补丁时，在 `packaging/release-notes.json` 中填写该版本面向用户的变更，每条一项。全新安装或升级后首次打开客户端时，同一个「更新内容」弹窗会展示当前版本的变更和赞助信息。同一版本只展示一次。更新内容随安装包提供，按界面语言展示，缺少译文时使用英文。发布流程也从同一文件生成 GitHub Release 和更新清单中的中英文摘要。
 
-客户端版本同时控制本地 Xmake 默认值，以及 GitHub Actions 分支构建未填写 `desktop_version` 时的默认版本。已有 Xmake 配置可能保留缓存，应重新配置；显式 `--CACRREMOTE_VERSION`、Actions 的 `desktop_version` 和发布标签继续按原流程覆盖默认值。正式发布时应使标签的基础版本与客户端源码版本一致。日期和热修订后缀仍由发布流程处理，本脚本不修改既有标签格式。各端可分开构建和发布，但共用同一个源码发布版本。
+桌面版本同时控制 Tauri/Cargo 源码版本，以及 GitHub Actions 分支构建未填写 `desktop_version` 时的默认版本。发布构建通过 `CACRREMOTE_VERSION` 环境变量把完整版本传给 Cargo，Actions 的 `desktop_version` 和发布标签继续按原流程覆盖默认值。正式发布时应使标签的基础版本与客户端源码版本一致。日期和热修订后缀仍由发布流程处理，本脚本不修改既有标签格式。各端可分开构建和发布，但共用同一个源码发布版本。
 
 修改并检查后，审阅、提交和推送源码，再按实际版本创建对应标签：移动端沿用 `android-v<版本>-YYYYMMDD`、`ios-v<版本>-YYYYMMDD`。已发布版本不能用不同内容覆盖；版本修改脚本不会替你判断某个版本是否已在注册表中使用。
 

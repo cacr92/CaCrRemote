@@ -45,15 +45,11 @@ tccutil reset Accessibility com.cacr92.cacrremote
 - **有图标，但录不到声音。** 在控制端开启麦克风共享，确认系统默认麦克风有输入，并允许 CaCrRemote 访问它。然后在被控端的会议或录音应用中选对应的虚拟麦克风。[各系统的输入设备名称](USER_GUIDE.md#microphone-forwarding)
 - **被控 Mac 提示虚拟麦克风不可用。** 先到 macOS **系统设置 → 声音 → 输入** 查找 `CaCrRemote Microphone`。如果缺少设备，按安装状态处理。[检查被控 Mac 的虚拟麦克风](USER_GUIDE.md#macos-virtual-microphone)
 
-## Windows 锁屏后无法操作
+## Windows 锁屏或登录界面无法操作
 
-在被控电脑检查 CaCrRemote Service 是否安装、是否运行，并保持 CaCrRemote 客户端运行。便携版可在“设置 → 锁屏控制服务”安装。服务状态检查命令见 [Windows 服务说明](../README_ZH.md#windows-service)。
+当前 Rust 桌面版尚未提供 Windows 服务、登录前远控和安全桌面控制，因此无法在锁屏、登录界面或安全桌面上远控 Windows，也不能用系统账号密码自动解锁。请在被控电脑完成用户登录并运行 CaCrRemote 后连接。普通桌面连接不受影响。
 
-“断开连接后自动锁屏”可用不代表锁屏控制服务可用：锁屏由客户端调用系统功能，输入登录密码则需要服务。若 Android 手机能看到登录界面但输入法无法输入，可在远程键盘中切换到 **电脑键盘**，对比数字、字母与回车是否有效；反馈时注明两端版本、安装版或便携版，以及两种键盘的表现。
-
-若电脑键盘可用而手机系统输入法不可用，请用完整 Windows 安装包更新被控电脑，使客户端、服务和会话辅助程序来自同一版本。只更新手机端或替换 `CaCrRemote.exe` 可能仍使用旧服务。
-
-若日志出现 `Secure desktop text injection failed: error=unknown_command`，通常表示服务与主程序版本不匹配。安装版请用完整安装包修复；自行部署构建的用户按 [Windows 服务更新步骤](USER_GUIDE.md#windows-service-development-update) 更新服务后重连。
+“断开连接后自动锁屏”由客户端调用本机锁屏，仍然可用；它不代表可以在锁屏界面输入密码。
 
 ## Windows 被控端用百度输入法时，中文双引号打不出来
 
@@ -63,17 +59,15 @@ tccutil reset Accessibility com.cacr92.cacrremote
 
 ## 移动端连接后没有进入隐私屏
 
-Android 和鸿蒙原生移动端可在悬浮菜单直接开关“隐私屏”，按钮显示电脑确认的状态。开启时会遮住电脑画面并屏蔽本地键鼠。自动开启还需电脑勾选“被连接时开启隐私屏”，并处于支持遮罩的桌面；锁屏、登录界面及尚未附加用户界面的无人值守模式不提供遮罩。
+Android 和鸿蒙原生移动端可在悬浮菜单直接开关“隐私屏”，按钮显示电脑确认的状态。开启时会遮住电脑画面并屏蔽本地键鼠。自动开启还需电脑勾选“被连接时开启隐私屏”，并处于支持遮罩的桌面；锁屏、登录界面不提供遮罩。
 
 旧客户端可能不提供隐私屏控制，请确认两端已更新且移动端有该入口。若提示失败，查看电脑返回的原因；旧版或 Web 控制端同时在线时可能阻止开启。“断开连接后自动锁屏”是独立功能。Windows 被控端可通过 Ctrl+Alt+Shift+F12 应急恢复本地显示与输入。
 
 ## 被控 Windows 电脑没有接显示器
 
-CaCrRemote 会自动选择可用的采集方式，并尝试使用随 Windows 安装包或便携包提供的虚拟显示器。请确认 CaCrRemote Service 已安装且可运行；未安装服务时，普通权限下可能无法准备虚拟显示器。
+CaCrRemote 会自动使用 GDI 采集，无实体显示器时会尝试使用随 Windows 安装包或便携包提供的虚拟显示器。虚拟显示驱动位于 `usbmmidd_v2`，由安装包准备；驱动不可用时，可能进入系统提供的兼容画面，分辨率和帧率会降低。接入真实显示器后重新连接，检查是否恢复正常画面。
 
-无人值守模式会优先恢复已记录的显示分辨率，没有记录时使用 1920×1080。驱动不可用时，仍可能进入系统提供的兼容画面，分辨率和帧率会降低。接入真实显示器后重新连接，也可以检查是否恢复正常画面。
-
-安装包附带的驱动位于 `usbmmidd_v2`，许可文件随包提供。卸载安装版会移除由 CaCrRemote 安装的驱动，原先为其他软件安装的驱动保持不动。便携版需要手动移除时，可在设备管理器中卸载“USB Mobile Monitor Virtual Display”。
+安装包附带的驱动许可文件随包提供。卸载安装版会移除由 CaCrRemote 安装的驱动，原先为其他软件安装的驱动保持不动。便携版需要手动移除时，可在设备管理器中卸载“USB Mobile Monitor Virtual Display”。当前版本不提供服务或登录前远控。
 
 ## 修改密码后连接失败
 
@@ -116,12 +110,11 @@ iOS 客户端需自行构建并签名后才能装到设备上，可通过 Xcode 
 | Microphone icon missing | Open the session toolbar or the mobile floating menu and turn off view-only mode. Both the controller and the desktop host need a version that supports microphone forwarding. |
 | Host app receives no microphone audio | Enable microphone sharing on the controller and check its default input and microphone permission. Select the virtual microphone in the host app. [Device names by platform](USER_GUIDE_EN.md#microphone-forwarding) |
 | Virtual microphone unavailable on a Mac host | Look for `CaCrRemote Microphone` in **System Settings → Sound → Input** on that Mac. [Check the Mac host’s virtual microphone](USER_GUIDE_EN.md#macos-virtual-microphone) |
-| Cannot control a Windows lock screen | Install/start CaCrRemote Service and keep the host client running. See [service commands](../README.md#windows-service). |
-| Android can connect but cannot type a Windows login password | Locking on disconnect does not verify service availability. Check CaCrRemote Service, then compare the phone IME with **Computer keyboard** in the remote keyboard panel. Include both client versions, installer/portable edition, and both keyboard results in the report. |
+| Cannot control a Windows lock screen or sign-in screen | Not available in the current Rust desktop build: there is no Windows service, pre-sign-in access, or secure-desktop control. Connect after the host user has signed in and CaCrRemote is running. Locking on disconnect uses the local lock API and still works. |
 | Chinese double quotes disappear with Baidu Pinyin on a Windows host | Check whether the privacy screen is on. Its local input guard blocks the keystrokes Baidu Pinyin 6.1.13.13 generates to complete paired quotes. To keep the screen private, switch to Microsoft Pinyin on the host or paste the quotes if clipboard sync is already enabled. If the privacy screen was off, report which computer switched input methods, the affected app, and both CaCrRemote versions. |
 | Privacy screen does not activate for a mobile connection | Use **Privacy screen** in the native mobile floating menu. Update both clients if the entry is missing. Automatic activation also requires the host setting and a supported user desktop; older or Web controllers connected at the same time may prevent it. Locking on disconnect is separate. |
 | Mac host has no monitor attached | In a signed-in session with Screen Recording permission, **Create a virtual display when no monitor is connected** is on by default. When only the macOS placeholder or no output is available, CaCrRemote creates a virtual display at 1920×1080. During a connection, select **Settings → Resolution** in the control bar to switch to 2560×1440 or 3840×2160 (4K). CaCrRemote reuses existing displays, including Snug. The managed display remains available between connections and is released when idle after a monitor is attached or the setting is disabled. |
-| Windows host has no monitor attached | CaCrRemote automatically selects a capture method and tries the bundled virtual display. Check that CaCrRemote Service is installed and running. Unattended mode prefers a saved resolution, otherwise 1920×1080. If the driver is unavailable, resolution and frame rate may be limited. Reconnect after attaching a physical monitor to check recovery. |
+| Windows host has no monitor attached | CaCrRemote captures with GDI automatically and tries the bundled virtual display driver. If the driver is unavailable, resolution and frame rate may be limited. Reconnect after attaching a physical monitor to check recovery. The current version provides no Windows service or pre-sign-in access. |
 | Removing the bundled virtual display driver | The installer removes a driver installed by CaCrRemote. For a portable build, uninstall “USB Mobile Monitor Virtual Display” in Device Manager when it is no longer needed. |
 | Saved password no longer works | Use six case-sensitive ASCII letters or digits. ID password changes require a server connection; wait for confirmation. Direct IP has a separate password that applies immediately after a successful change. Enter the new password on the controller. |
 | Correct password but device is not trusted | Copy the controller’s pairing information, add it to the host’s trusted list, and compare fingerprints. Mobile: Settings → This device’s pairing info. Older clients cannot complete this pairing. |

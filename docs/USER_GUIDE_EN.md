@@ -4,7 +4,7 @@
 
 Start with [download and installation](../README.md#download). This guide covers connections and everyday controls. Some new features may not be included in released packages; check the notes for your version.
 
-[Installation and permissions](#installation) · [Quick start](#quick-start) · [Direct IP](#lan-direct) · [Trusted devices](#trusted-devices) · [DeskHub](#deskhub) · [Session controls](#session) · [Settings and updates](#settings) · [Mobile touch controls](#mobile-input) · [Android](#android) · [HarmonyOS](#harmonyos) · [Windows unattended access](#windows-service) · [Self-hosting](#self-hosting)
+[Installation and permissions](#installation) · [Quick start](#quick-start) · [Direct IP](#lan-direct) · [Trusted devices](#trusted-devices) · [DeskHub](#deskhub) · [Session controls](#session) · [Settings and updates](#settings) · [Mobile touch controls](#mobile-input) · [Android](#android) · [HarmonyOS](#harmonyos) · [Windows headless hosts](#windows-service) · [Self-hosting](#self-hosting)
 
 <a id="installation"></a>
 
@@ -26,18 +26,18 @@ The same dialog shows whether the built-in virtual microphone is installed on th
 
 1. **Prepare the host.** Install and run CaCrRemote on the computer to control and select ID mode. Wait for the bottom status bar to show that the server is connected. Share the **Local ID** and **Password** shown under **Local Desktop** with the controller.
 2. **Enter the remote ID.** On the controlling computer, enter the host's **9-digit ID** in **Remote Desktop → Remote ID**, then click **Connect**.
-3. **Verify the password.** Enter the host's current connection password when prompted and confirm. Select **Remember password** if you want to save it.
+3. **Verify the password.** Enter the host's current connection password in the **Password** field beside **Remote desktop**, then click **Connect** and wait for the desktop to appear.
 4. **View recent connections.** Use the buttons beside **Recent Connections** to switch between outgoing and incoming connections. The outgoing list opens by default and lets you reconnect, rename devices, edit groups, or remove records. The incoming list shows who connected to this computer and when. Each card shows the controller’s ID or, for direct IP connections, the source IP address. A new connection from the same source updates its card. Use **…** to rename or delete the record.
 
-The eye button shows or hides the local password, the refresh button generates a new random password, and the pencil button lets you edit it. Passwords use **6 ASCII letters or digits**. Stay connected to the server when editing or refreshing a password. Wait for the change to succeed and the client to reconnect, then copy the current password. Controllers that saved the old password must enter it again.
+The eye button shows or hides the local password, the refresh button generates a new random password, and the pencil button lets you edit it. Passwords use **6 ASCII letters or digits**. Stay connected to the server when editing or refreshing a password. Wait for the change to succeed and the client to reconnect, then copy the current password. Controllers using the old password must enter it again.
 
-The desktop controller saves remembered connection passwords in the current user’s system credential store. After an upgrade, opening a server’s recent connections migrates its saved passwords one device at a time. CaCrRemote removes the old ciphertext after reading back and verifying the stored password. If the store is unavailable, it keeps the old record and retries when history is loaded again. An older client may ask for the password again after a downgrade. Saving a lock-screen password requires a separate choice in the unlock dialog.
+The current Rust desktop build does not write connection passwords to disk; a password is used only for the session. After disconnecting or restarting, enter it again.
 
-On macOS, CaCrRemote prepares a shared Keychain item named `CaCrRemote Saved Passwords` the first time you open the main window. If macOS requests access, choose **Always Allow** to reuse that approval when saving connection or lock-screen passwords and adding devices. When CaCrRemote starts in the menu bar, it waits until you open the main window. A change in the app’s signing identity can prompt macOS to request access again.
+On macOS, CaCrRemote prepares a shared Keychain item named `CaCrRemote Saved Passwords` the first time you open the main window. If macOS requests access, choose **Always Allow** to reuse that approval when saving connection passwords and adding devices. When CaCrRemote starts in the menu bar, it waits until you open the main window. A change in the app’s signing identity can prompt macOS to request access again.
 
 Connection passwords cached by older releases migrate directly into the shared item. If you used a development build with per-device Keychain items, CaCrRemote also migrates readable connection passwords for the current server on first opening the window. It keeps individually protected items until you manually connect to that device, when macOS can request access.
 
-To update a password remembered on the controller, open **…** on the device’s outgoing recent connection card and choose **Edit connection password** or **Edit lock-screen password**. If the remote system account is not yet linked, confirm the password on the next locked connection. Select **Sign in automatically next time** to link the account after a successful unlock.
+To update a password remembered on the controller, open **…** on the device’s outgoing recent connection card and choose **Edit connection password**. Enter the new password and save it for the next connection to that device.
 
 <a id="lan-direct"></a>
 
@@ -50,12 +50,12 @@ The regular Windows and macOS desktop clients can initiate and accept direct IP 
 1. **Choose a connection mode.** In **Settings → General → Network**, select **IP direct only** or **ID and direct IP**. In dual mode, use the top-left button to open the Direct IP view.
 2. **Get the host address.** Read **Local IP / Port** on the host. The copy button copies the full `IP:port`. If several addresses are available, choose one reachable from the controller.
 3. **Connect and verify.** Enter an address such as `192.168.1.20:52888` or `[2001:db8::20]:52888` under **Remote IP or hostname**, click **Connect**, and enter the host's six-character password for this mode. Omitting the port uses **52888**. You can also enter a hostname such as `home.example.net` or `home.example.net:55001`. An IPv6-only DDNS name needs an AAAA record and reachable TCP negotiation and UDP media paths. On the same LAN, enter a name advertised by the host, such as `mini.local`. Windows desktop controllers can also look up these names using multicast DNS.
-4. **Save and reconnect.** Select **Remember password** in the password dialog if needed. Desktop clients show separate recent connections for ID and IP modes. Device records are kept even without a saved password; you will be prompted next time. Cards let you reconnect, rename devices, or remove records.
+4. **Reconnect.** Desktop clients show separate recent connections for ID and IP modes. Records never contain the password, so you enter it again on the next connection. Cards let you reconnect, rename devices, or remove records.
 
-For hostname connections, recent entries retain the hostname and port and bind a saved password to the host’s TLS public key. If the address changes, reconnect through the same entry. If the key changes, verify the fingerprints before entering the password again. On the host, run `openssl x509 -in certificate.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256` in the direct connection configuration directory to verify the fingerprint.
+For hostname connections, recent entries retain the hostname and port and record the host’s TLS public key after a successful connection. If the address changes, reconnect through the same entry. If the key changes, verify the fingerprints before entering the password again. On the host, run `openssl x509 -in certificate.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256` in the direct connection configuration directory to verify the fingerprint.
 
 <p align="center">
-  <img src="images/desktop-lan-password-en.png" width="720" alt="Direct IP password dialog with Remember password and demonstration LAN devices in the background" />
+  <img src="images/desktop-lan-password-en.png" width="720" alt="Direct IP password field and connect button with demonstration LAN devices in the background" />
 </p>
 
 **Addresses and ports:** use **Switch IP** to choose the displayed address and **Edit port** to change its port. By default all interfaces share one port. When **Listen on all IP interfaces** is disabled, the app listens on available physical-interface IPv4 and IPv6 addresses simultaneously and saves a separate port for each IP. Selecting a displayed address keeps the others listening. The first port assignment for an IP tries **52888**; if busy, it allocates and saves an available port. A conflict on an already saved port is reported and requires a manual change. Valid ports are **1–65535**; failed changes preserve the previous settings. Connect using the actual port displayed on the host. The LAN firewall must allow CaCrRemote's TCP negotiation connection and UDP remote-control traffic.
@@ -68,13 +68,13 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 
 **IPv6 addresses:** use `2001:db8::20` with the default port, or `[2001:db8::20]:52888` with an explicit port. Link-local addresses need the controller’s interface zone, for example `[fe80::1234%14]:52888` or a supported name such as `%en0`. Replace a copied host zone with the controller’s interface index or name for that network.
 
-**Passwords:** direct IP has its own **six-character, case-sensitive ASCII letter/digit password**. A missing password is generated automatically. Use the eye, refresh, and pencil buttons to show/hide, randomly generate, or customize it. A successful change applies immediately without restarting or connecting to a server. Controllers that saved the old password must enter the new one.
+**Passwords:** direct IP has its own **six-character, case-sensitive ASCII letter/digit password**. A missing password is generated automatically. Use the eye, refresh, and pencil buttons to show/hide, randomly generate, or customize it. A successful change applies immediately without restarting or connecting to a server. Controllers using the old password must enter the new one.
 
 **ID connections only** closes IP sessions and releases their listening ports. Switching back to **ID and direct IP** restores the saved IP password and ports. In dual mode the top-left button selects the connection view.
 
 **IP direct only** closes active ID sessions and stops public and self-hosted ID signaling. IP sessions keep using the direct password and the configured trusted-device policy. Choose another mode to resume ID access.
 
-- On **Windows**, to reach an offline PC before sign-in, select **IP direct only**, enable **Auto Start** in the installed Release client and save. Use the host’s LAN address, port and direct IP password. The persistent host accepts connections before the desktop client starts. Wait for the main window to confirm the mode when changing an existing host.
+- On **Windows**, select **IP direct only** in the installed Release client and save to keep using the host’s LAN address, port and direct IP password after a restart. Without a physical monitor, the virtual display driver prepared by the installer provides a capture surface. Windows service, pre-sign-in access and Auto Start are not available in the current Rust desktop build.
 - **This is not a network firewall.** ID password changes, device presence, and announcements require signaling and are unavailable in IP-only mode. IP passwords and trusted-device authentication still work locally. Independent app update checks and links can still use the network.
 
 ### Connect from a browser
@@ -95,7 +95,7 @@ For self-hosting, connect both sides to the same service. A web client must be d
 
 Click **DeskHub** at the top left of the main window to open a separate window. The connection window remains available for ordinary remote sessions and global settings. DeskHub saves its device membership, groups, order, and window layout; connections must be started manually after relaunching.
 
-1. **Add devices.** Choose **Add → Add by device ID**, enter an ID, password, and optional group, then click **Add and connect**. Credentials are saved only when you select **Remember password**. For a direct connection, choose **Add → Add by IP**, enter an IP address or hostname with an optional port, and use the remote computer’s direct IP password. Alternatively, choose **Add from recent** and import multiple records; use **Select → Connect** to connect after importing.
+1. **Add devices.** Choose **Add → Add by device ID**, enter an ID, password, and optional group, then click **Add and connect**. Connection records do not store passwords. For a direct connection, choose **Add → Add by IP**, enter an IP address or hostname with an optional port, and use the remote computer’s direct IP password. Alternatively, choose **Add from recent** and import multiple records; use **Select → Connect** to connect after importing.
 2. **Arrange the view.** Switch from **All devices** to a group, drag grid dividers to resize all previews, or drag a device onto another to swap positions. **Compact** hides device names and management controls; fullscreen provides more viewing space. Changing pages keeps connections open.
 3. **Enlarge and control.** Click a preview to open a read-only enlarged view. Switch devices with the thumbnails above it, and drag the divider to resize the two areas. Click **Control** to send keyboard and mouse input. Click **Release** or press **Ctrl / ⌘ + Shift + Esc** to release; switching devices or losing window focus also releases control.
 4. **Apply batch actions.** Click **Select**, choose devices or **Select all**, and connect, disconnect with **Close**, or use **More** to mute / unmute or send a file. **Select all** includes every page in the current group; switching groups clears the selection.
@@ -130,7 +130,7 @@ Each connection opens its own control window. The first connection uses the defa
 | Fullscreen | Toggle the current session window with `Globe+F` on macOS or `Ctrl+Alt+F` on Windows, including in view-only mode. During Windows remote control, Ctrl and Alt are forwarded normally and F is handled locally. |
 | Disconnect | End the current remote session |
 
-**Physical keyboards and local shortcuts.** Click the remote picture and keep the session window in front. While capture is active, Windows, macOS with Accessibility permission, and HarmonyOS PCs with keyboard interception permission can intercept and forward standard F1–F12 keys, navigation keys, and shortcuts delivered to the app. If the top row on a Mac controls brightness or volume, hold Fn or Globe to send a standard function key.
+**Physical keyboards and local shortcuts.** Click the remote picture and keep the session window in front. While capture is active, Windows and macOS with Accessibility permission can intercept and forward standard F1–F12 keys, navigation keys, and shortcuts delivered to the app. If the top row on a Mac controls brightness or volume, hold Fn or Globe to send a standard function key.
 
 On macOS, fullscreen moves the session into its own Space. Swipe left or right with three fingers on the trackpad to switch between that Space and the desktop.
 
@@ -162,18 +162,17 @@ On a Windows 11 host, turn on the speaker in the session toolbar to hear apps, i
 
 ### Microphone forwarding
 
-Use your microphone in a call, recording, or browser app on the remote computer. The host needs a Windows or macOS desktop version of CaCrRemote that supports microphone forwarding. You can also share from an Android or HarmonyOS phone or tablet.
+Use your microphone in a call, recording, or browser app on the remote computer. The host currently needs a macOS desktop version of CaCrRemote that supports microphone forwarding; microphone capture on a Windows host is not implemented. You can also share from an Android or HarmonyOS phone or tablet.
 
 1. **On the controller**, connect and click the microphone icon in the session toolbar. On mobile, open the floating session menu and tap **Share microphone**. Allow CaCrRemote to use the microphone if prompted. CaCrRemote uses the controller’s default audio input.
-2. **On the host**, open the app you want to use. When the first controller connects to a Windows host, CaCrRemote selects `CABLE Output` as the default recording and communications microphone. Apps can use the system default. In apps configured for a specific microphone, select the device listed below. After enabling sharing on the controller, speak into its microphone and check that the host app’s input meter moves.
+2. **On the host**, open the app you want to use and select `CaCrRemote Microphone` in its microphone list. After enabling sharing on the controller, speak into its microphone and check that the host app’s input meter moves.
 3. **To stop sharing**, click the microphone icon again or disconnect. On mobile, entering the background or switching to view-only mode also stops sharing. Tap the microphone control to share again. Sharing starts off in every new session. One controller at a time can share a microphone with a host. The speaker button separately controls the audio you hear from the host.
 
-When the last controller disconnects, CaCrRemote restores the Windows host’s previous default microphones. If you chose a different default microphone during the session, CaCrRemote keeps your selection.
+When the last controller disconnects, CaCrRemote removes the virtual microphone it created.
 
 | Host | Microphone to select in the host app | First-time setup |
 | --- | --- | --- |
 | macOS | `CaCrRemote Microphone` | The CaCrRemote installer includes the virtual microphone. |
-| Windows | `CABLE Output (VB-Audio Virtual Cable)` | Windows Setup prepares the driver. You can share the microphone as soon as its audio endpoints are ready. The portable edition installs a missing driver on first use. To install ahead of time or retry, open **Settings → General → Privacy → Receive a remote microphone**. If you just removed VB-CABLE, restart before reinstalling. VB-CABLE is donationware from VB-Audio. [Support the author or buy a license](https://vb-audio.com/Cable/). |
 
 <a id="macos-virtual-microphone"></a>
 
@@ -254,13 +253,13 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 | Lock screen on disconnect | Off by default. When enabled, CaCrRemote requests a desktop lock after the last controller disconnects, on desktops that support locking. |
 | Network proxy | In Network settings, select the system proxy or enter a manual HTTP or SOCKS5 endpoint. Enter credentials separately if needed. Check tests the draft against the ID signaling service. Save applies it to incoming and outgoing ID sessions on this computer. Select No proxy to restore your previous connection policy. |
 | Self-Hosted Config | Click Edit to set the server address and signaling port, then enable the switch on the right |
-| Auto Start | Installed Windows Release builds use the same ID and password before and after sign-in, with the GUI attaching to the background service after login. Unavailable in portable and Debug Windows builds. With Auto Start enabled, CaCrRemote starts in the system tray at desktop login. Open the main window from the tray. |
-| Enable Daemon | On Windows / macOS desktops, saving immediately enables or disables restart after an abnormal exit. Normal exit or logoff does not relaunch the app |
+| Auto Start and pre-sign-in access | Not available in the current Rust desktop build. Windows service, pre-sign-in access and Auto Start are not implemented. On macOS you can save the “login item” setting to start the client after the user signs in. |
+| Restart after abnormal exit (daemon) | Not available in the current Rust desktop build. |
 | File Save Path | Choose where received files are saved |
 
 With a network proxy enabled, the computer connects to both signaling and the TURN/TCP or TURN/TLS relay through that proxy. The proxy must permit both destinations. A successful check confirms ID signaling connectivity. Relay connectivity is verified when a session starts. HTTP 403 means the proxy refused the displayed target. HTTP 407 means it requires authentication. The default public signaling port is TCP 9099. Self-hosted connections use the configured port.
 
-An existing HTTP proxy keeps its signaling-only behavior after upgrading. To route video, audio, input and files through the proxy, select manual mode and save. System mode reads a fixed proxy endpoint. Networks that require PAC/WPAD or per-destination exceptions need a manual endpoint suitable for both services. A Windows host running before sign-in needs access to the saved endpoint. HTTP Basic and SOCKS5 username/password credentials travel over the client-to-proxy TCP connection. Use these modes over a trusted network.
+An existing HTTP proxy keeps its signaling-only behavior after upgrading. To route video, audio, input and files through the proxy, select manual mode and save. System mode reads a fixed proxy endpoint. Networks that require PAC/WPAD or per-destination exceptions need a manual endpoint suitable for both services. HTTP Basic and SOCKS5 username/password credentials travel over the client-to-proxy TCP connection. Use these modes over a trusted network.
 
 On Android and HarmonyOS phones and tablets, open **Settings → Server → Network proxy**. Existing HTTP addresses initially apply only to signaling. To route a remote session, enable **Use proxy for remote sessions**, enter an HTTP or SOCKS5 proxy that permits unauthenticated access, and tap **Done**. Clear the address to restore direct access.
 
@@ -288,9 +287,9 @@ Both values are in bps and set the local native media sender's initial congestio
 
 The file is in `~/.cache/CaCrRemote/` on macOS (`CaCrRemote/` under `XDG_CACHE_HOME` when set), and `%LOCALAPPDATA%\CaCrRemote\cache\` for installed Windows Release builds. Windows Debug builds use `cache/` under the working directory; portable builds use `data/` beside the executable.
 
-With a Windows background host configured, the INI string in `host_config` inside `%ProgramData%\CaCrRemoteUnattended\shared-identity.json` is authoritative. An administrator must stop both the GUI and background service before editing these entries there, then restart both. Editing only the user cache or `host/config.ini` is overwritten by the shared configuration on startup.
+The current Rust desktop build does not provide a Windows background host or unattended service, so these settings come from the current user's cache directory; restart the client after editing them.
 
-The desktop default for `disable_receiver_padding_probing` is `true`, suppressing padding probes on connections that have not yet sent local video. Set it to `false` to restore receiver-side padding probes. After local video starts, normal probing and bandwidth recovery during static content remain available. Missing or invalid values use the default; existing explicit settings are preserved. It applies to native direct and relay connections, uses the configuration locations and restart procedure above, and is included in the Windows background host's shared configuration.
+The desktop default for `disable_receiver_padding_probing` is `true`, suppressing padding probes on connections that have not yet sent local video. Set it to `false` to restore receiver-side padding probes. After local video starts, normal probing and bandwidth recovery during static content remain available. Missing or invalid values use the default; existing explicit settings are preserved. It applies to native direct and relay connections and uses the configuration locations and restart procedure above.
 
 </details>
 
@@ -318,7 +317,7 @@ CaCrRemote checks for new versions on startup. You can also open **Menu → Abou
 
 ### Feedback and diagnostic logs
 
-Open **☰ → Feedback & suggestions → Export diagnostic logs** in the main window and open the ZIP at the path shown. For Windows capture issues, start with `cacrremote-wgc.log`. Service and session helper logs are under `service/` and `session_helper/`. Logs from a background host with a separate log directory are under `host/`. If the host disconnects during the current GUI session, the exporter checks its last reported directories and notes this in the manifest. If a portable session helper uses its account profile, look under `profile/session_helper/`.
+Open **☰ → Feedback & suggestions → Export diagnostic logs** in the main window and open the ZIP at the path shown. For Windows capture issues, start with the application log. The archive currently contains the application's current log and rotated backups.
 
 The archive includes current logs and up to three rotated files per log. The newest backup ends in `.1.log`. Log contents are limited to 24 MiB in total. Larger collections retain the end of each file, with more space for current logs and newer backups. `environment.txt` lists the version, source revisions, each exported log’s time range, and any truncation or read failures.
 
@@ -356,7 +355,7 @@ On Android and HarmonyOS phones and tablets, open **Settings → Session setting
 
 **Settings → Enter Picture in Picture when switching apps** is on by default for all remote devices. Turn it off to hide the remote screen when you leave CaCrRemote.
 
-**Native touch** appears when the host reports support. Windows requires a regular user desktop with touch injection support. HarmonyOS PCs require input injection permission. For a Mac host, use relative or absolute mouse mode.
+**Native touch** appears when the host reports support. Windows requires a regular user desktop with touch injection support. For a Mac host, use relative or absolute mouse mode.
 
 <a id="android"></a>
 
@@ -375,103 +374,31 @@ Android can receive H.264 and AV1 video. Devices with hardware HEVC decoding can
 
 ## HarmonyOS support
 
-HarmonyOS PC, phone, and tablet clients are development builds that need building and signing before installation. Select the package for your device type.
+HarmonyOS controllers are development builds for phones and tablets only and need building and signing before installation. HarmonyOS PC controllers and hosts are not provided.
 
 | Client | System and architecture | Features |
 | --- | --- | --- |
-| HarmonyOS PC (`2in1`) | API 26, arm64 | Controller and host roles, with the desktop UI, session management, DeskHub, and file transfer |
 | HarmonyOS phones / tablets | API 20+, arm64 | Native mobile controller with remote video/audio, touch and external keyboard/mouse input, display switching, text clipboard, and bidirectional file transfer |
 
-Mobile clients use the system file picker to send and export files; PC users can choose the receiving directory in Settings.
+Mobile clients use the system file picker to send and export files.
 
-These are development builds. Follow the [HarmonyOS build guide](../apps/harmony/README.md) to build and sign them with DevEco before installation. PC screen capture and input control require system authorization, and physical-device and long-session validation are ongoing. See the [PC guide](../apps/harmony/desktop-port/README.md) and [mobile feature guide](../apps/harmony/MOBILE_PARITY.md) for permissions, platform differences, and validation coverage (Chinese).
+These are development builds. Follow the [HarmonyOS build guide](../apps/harmony/README.md) to build and sign them with DevEco before installation. Physical-device and long-session validation are ongoing. See the [mobile feature guide](../apps/harmony/MOBILE_PARITY.md) for platform differences and validation coverage (Chinese).
 
 <a id="windows-service"></a>
 
-## Windows lock screens and sign-in
+## Windows capture and headless hosts
 
-Windows selects the screen capture method automatically. When no monitor is attached, CaCrRemote tries to prepare a virtual display. See the [Windows headless troubleshooting entry](FAQ.md#english) if resolution or frame rate is limited.
+The Windows desktop client captures with GDI automatically; no manual setting is required. Without a physical monitor, the Amyuni `usbmmidd_v2` virtual display driver prepared by the installer provides a capture surface. If the driver is unavailable, resolution or frame rate may be limited.
 
-**CaCrRemote Service** (`CaCrRemoteService`) reports protected desktop states and forwards `Ctrl+Alt+Del`, keyboard, and mouse input on lock screens, sign-in screens, credential prompts, and secure desktops.
+### Not available in the current build
 
-The installer registers an on-demand service by default. CaCrRemote tries to start it on launch. Unless unattended mode is enabled, the service exits when no local CaCrRemote client is running. Portable builds offer service installation in the prompt or **Settings → Lock Screen Service**, with administrator privileges.
+The current Rust desktop build does **not** provide a Windows service, pre-sign-in access, secure-desktop control, Auto Start, or automatic restart after an abnormal exit (daemon). Remote control of the Windows sign-in screen, lock screen, or secure desktop, and automatic unlock with the Windows account password, are therefore unavailable. Connect after the host user has signed in and CaCrRemote is running.
 
-In installed Windows Release builds, **Auto Start** enables remote access before sign-in using the selected connection mode. After sign-in, the client starts in the system tray. Existing connections stay active. Turning this off disables unattended startup. **Enable Daemon** separately controls recovery after an interface crash. Portable and Debug builds do not offer unattended Auto Start.
+Microphone capture on a Windows host is also not implemented; microphone forwarding currently depends on a macOS host.
 
-If Auto Start was enabled in the old version, the upgrade configures unattended access with the existing device ID, password, and paired devices. If the old credentials need conversion, the client finishes setup the next time it runs. A newer setting that explicitly disabled unattended startup takes precedence.
+The optional data removal checkbox in the Windows uninstaller deletes the machine device ID and its local access password, trusted devices, and the current user's settings and connection history. Remote connection passwords saved in Windows Credential Manager may remain. After a clean uninstall, a fresh registration assigns a new device ID and password.
 
-### Unlock Windows when connecting
-
-Update both desktop clients and use the installer matching the Windows host’s system architecture. Select **Remember password** when connecting from the controller. If the Windows desktop is locked, the control window asks for the remote Windows account password. If the host has a Windows Hello PIN, select **Use PIN on the Windows sign-in screen**. Enter the PIN on the remote sign-in screen. If Windows is asking for a password, choose **Sign-in options → PIN** first.
-
-Select **Sign in automatically next time** to save the password in the controller’s system credential store after Windows accepts it. Future foreground connections can unlock the same device and Windows account automatically. Saving the CaCrRemote connection password alone does not save the Windows password. Unlocked desktops, view-only sessions and background DeskHub connections do not show the prompt. Pairing is only required when the host has enabled its trusted-devices-only connection policy.
-
-<a id="windows-service-development-update"></a>
-
-### Updating the service in a manual deployment
-
-After moving the complete application folder, open `CaCrRemote.exe` from its new location. If the installed build uses a shared device ID and the service still points to the old folder, the client shows the new service path. Confirm the repair to continue using the same ID and pairings. For a portable build, move the `data` folder with the executables. If you use its lock-screen service, select **Repair** when prompted.
-
-You can also update the service manually if lock-screen input fails and the log shows `Secure desktop text injection failed: error=unknown_command`. Open an **administrator PowerShell** in the complete new build directory containing `CaCrRemote.exe`, `cacrremote_service.exe` and `cacrremote_session_helper.exe`, then run:
-
-```powershell
-$repair = Start-Process .\CaCrRemote.exe -ArgumentList '--service-repair' -Wait -PassThru
-if ($repair.ExitCode -ne 0) {
-    throw "CaCrRemote service repair failed ($($repair.ExitCode))"
-}
-```
-
-Remote control may briefly disconnect while the service restarts. Reconnect and test text input on both the ordinary desktop and lock screen. Keep this build directory in place because the service now uses its binaries. Reinstall the complete installer package to return to the installed release's service registration.
-
-If Auto Start is enabled, open the installed client from the new folder after repairing the service to update the current user's existing login task.
-
-### Remote access before Windows sign-in
-
-Enable **Settings → Auto Start** and save to use your selected connection mode before and after sign-in. The same feature can be enabled from an **administrator PowerShell** in the complete installation directory. Close the ordinary client before first enabling it through the CLI, or use the running client's settings switch:
-
-```powershell
-.\CaCrRemote.exe --unattended-enable
-# Show the shared device ID, password, online state, and current hosting mode
-.\CaCrRemote.exe --unattended-status
-```
-
-For ID access, use the returned `device_id` and `password`. For direct IP access, use the IP address, port and direct IP password shown in the client. Password changes, device identity keys, and trusted-device records are shared between hosting modes. Re-enabling reuses this identity instead of creating a new ID. Self-hosted server root certificates must be trusted in the Local Computer certificate store.
-
-Once enabled, the service starts with Windows without automatic sign-in or saved Windows login passwords. Closing the CaCrRemote interface leaves remote viewing and input available. Signing out, switching users, restarting the service, or losing the network can interrupt the connection.
-
-Incoming connections appear in the current Windows user’s recent history. A connection established before sign-in is recorded with its original start time if it is still active when the desktop client starts.
-
-Before sign-in, video, input, monitor switching, and secure-desktop controls are available. Audio, files, clipboard, and privacy screen require the user to sign in and run the CaCrRemote interface. Shared identity is in `%ProgramData%\CaCrRemoteUnattended`, accessible to administrators and SYSTEM. The unattended host writes logs to `CaCrRemote\logs\unattended` under the SYSTEM account’s local AppData directory.
-
-Without a physical monitor, the unattended host attempts to prepare a virtual display before accepting connections, preferring a previously recorded resolution and using 1920 × 1080 when no valid record exists. These temporary modes do not overwrite persistent Windows display configuration. Once a physical display is stable, the temporary virtual display is released while preserving the remote stream index.
-
-```powershell
-# Stop the unattended host and restore on-demand service startup
-.\CaCrRemote.exe --unattended-disable
-```
-
-Turning off **Auto Start** disables unattended mode; CLI enable/disable operations are also reflected in the switch. Disabling or uninstalling the service alone retains the machine identity. The optional data removal checkbox in the Windows uninstaller deletes the machine device ID and its local access password, trusted devices, settings and connection history for the current user, and application and service logs. Remote connection and lock-screen passwords saved in Windows Credential Manager may remain. After a clean uninstall, a fresh registration assigns a new device ID and password. The checkbox is clear by default. Silent uninstalls also retain this data.
-
-If your self-hosted server rejects the saved device ID, select **Reconnect** in the status bar. You can retry the saved ID or select **Register a new device ID**. After registration succeeds, the client saves the new ID and password assigned by that server. Controllers must use them for subsequent connections. When the background host owns signaling, it processes the request.
-
-<details>
-<summary>Manual deployment and service commands</summary>
-
-Keep the complete installation directory. For manual deployment, place `CaCrRemote.exe`, `cacrremote_service.exe`, `cacrremote_session_helper.exe`, and all `.dll` files from the same build together. Open an administrator PowerShell in that directory and run the commands you need:
-
-```powershell
-.\CaCrRemote.exe --service-install
-.\CaCrRemote.exe --service-start
-.\CaCrRemote.exe --service-status
-.\CaCrRemote.exe --service-ping
-# Stop or uninstall the service
-.\CaCrRemote.exe --service-stop
-.\CaCrRemote.exe --service-uninstall
-```
-
-</details>
-
-If **Remote Windows service unavailable** appears, check installation and service status on the host. Ordinary desktop connections remain available, while control of protected screens is limited.
+If your self-hosted server rejects the saved device ID, select **Reconnect** in the status bar. You can retry the saved ID or select **Register a new device ID**. After registration succeeds, the client saves the new ID and password assigned by that server. Controllers must use them for subsequent connections.
 
 <a id="self-hosting"></a>
 

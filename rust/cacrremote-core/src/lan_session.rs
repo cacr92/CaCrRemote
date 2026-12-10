@@ -23,7 +23,7 @@ pub const OFFER_TIMEOUT: Duration = Duration::from_secs(5);
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 pub const NEGOTIATE_TIMEOUT: Duration = Duration::from_secs(15);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Phase {
     Connecting,
     AwaitAuth,
@@ -191,6 +191,11 @@ impl LanSession {
         self.pending_receive.drain(..).collect()
     }
 
+    /// Pops one queued signal so early close/byes stop the replay.
+    pub fn pop_pending(&mut self) -> Option<String> {
+        self.pending_receive.pop_front()
+    }
+
     /// Peer reports connected. Only a negotiating session may become ready.
     pub fn mark_ready(&mut self) -> Result<(), &'static str> {
         self.ready = true;
@@ -235,7 +240,7 @@ impl LanSession {
         if kind == "error"
             && (self.session_id.is_empty() || (self.incoming && before_offer(self.phase)))
         {
-            let error = parse_auth_error(&value, &self.auth_request)?;
+            let error = parse_auth_error(&value, &self.auth_request, !self.incoming)?;
             self.close(&error.error);
             return Ok(vec![Action::Close {
                 reason: error.error,
@@ -451,6 +456,35 @@ mod tests {
         assert_eq!(
             session.on_text(&message.to_string(), Instant::now()),
             Err(INVALID_MESSAGE)
+        );
+    }
+
+    #[test]
+    fn incoming_auth_errors_ignore_retry_after() {
+        let mut session = incoming_awaiting_auth();
+        let auth = json!({
+            "version": 2,
+            "type": "auth",
+            "request_id": REQUEST,
+            "password": "Ab3d9Z",
+            "capabilities": CAPABILITIES,
+        });
+        session
+            .on_text(&auth.to_string(), Instant::now())
+            .expect("auth request");
+        let error = json!({
+            "version": 2,
+            "type": "error",
+            "request_id": REQUEST,
+            "error": "AuthenticationRateLimited",
+            "retry_after": "invalid",
+        });
+        assert_eq!(
+            session.on_text(&error.to_string(), Instant::now()),
+            Ok(vec![Action::Close {
+                reason: "AuthenticationRateLimited".into(),
+                retry_after: None,
+            }])
         );
     }
 

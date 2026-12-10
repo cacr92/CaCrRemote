@@ -330,6 +330,58 @@ input[type="radio"] {
   flex: 1;
 }
 
+.connection-modes {
+  margin: 0 0 8px;
+}
+
+.lan-form {
+  display: grid;
+  gap: 6px;
+}
+
+.lan-form-grid {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.6fr) 1fr;
+  gap: 12px;
+}
+
+.lan-form .field,
+.lan-form .row {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.lan-address-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.lan-address-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 10px;
+}
+
+.lan-address-row code {
+  overflow-wrap: anywhere;
+}
+
+.error-text {
+  margin: 0 0 10px;
+  color: var(--danger);
+}
+
+.lan-panel h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+
 .save-bar {
   grid-column: 1 / -1;
   display: flex;

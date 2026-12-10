@@ -2,15 +2,15 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 APP_NAME="cacrremote"
 APP_NAME_UPPER="CaCrRemote"
-EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/cacrremote"
+APP_SOURCE="${CACRREMOTE_APP_BUNDLE:-${CARGO_TARGET_DIR:-${PROJECT_ROOT}/apps/desktop-tauri/src-tauri/target}/release/bundle/macos/CaCrRemote.app}"
 PLATFORM="macos"
 ARCH="arm64"
 BINARY_ARCH="arm64"
 IDENTIFIER="com.cacr92.cacrremote"
-ICON_PATH="${PROJECT_ROOT}/apps/desktop/resources/macos/cacrremote.icns"
+ICON_PATH="${PROJECT_ROOT}/packaging/macos/cacrremote.icns"
 MACOS_MIN_VERSION="14.0"
 
 if [[ $# -ne 1 ]]; then
@@ -73,56 +73,18 @@ echo "delete old files"
 rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts CaCrRemote_dmg_temp
 
 mkdir -p build_pkg_temp
-mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
-cp "${EXECUTABLE_PATH}" "${MACOS_DIR}/${APP_NAME_UPPER}"
-cp "$(dirname "${EXECUTABLE_PATH}")/cacrremote_updater" "${MACOS_DIR}/cacrremote_updater"
-chmod +x "${MACOS_DIR}/cacrremote_updater"
-chmod +x "${MACOS_DIR}/${APP_NAME_UPPER}"
-
-if [ -f "${ICON_PATH}" ]; then
-    cp "${ICON_PATH}" "${RESOURCES_DIR}/crossedesk.icns"
-    ICON_KEY="<key>CFBundleIconFile</key><string>crossedesk.icns</string>"
-else
-    ICON_KEY=""
+if [[ ! -d "${APP_SOURCE}" ]]; then
+    echo "Missing Tauri application bundle: ${APP_SOURCE}" >&2
+    exit 1
 fi
-
-echo "generate Info.plist"
-cat > "${CONTENTS_DIR}/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key>
-    <string>${APP_NAME_UPPER}</string>
-    <key>CFBundleDisplayName</key>
-    <string>${APP_NAME_UPPER}</string>
-    <key>CFBundleIdentifier</key>
-    <string>${IDENTIFIER}</string>
-    <key>CFBundleVersion</key>
-    <string>${APP_VERSION}</string>
-    <key>CFBundleShortVersionString</key>
-    <string>${APP_VERSION}</string>
-    <key>CFBundleExecutable</key>
-    <string>${APP_NAME_UPPER}</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    ${ICON_KEY}
-    <key>LSMinimumSystemVersion</key>
-    <string>${MACOS_MIN_VERSION}</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSScreenCaptureUsageDescription</key>
-    <string>应用需要录屏权限以捕获屏幕内容</string>
-</dict>
-</plist>
-EOF
-/usr/libexec/PlistBuddy -c "Merge '${PROJECT_ROOT}/apps/desktop/resources/macos/microphone_usage.plist'" "${CONTENTS_DIR}/Info.plist"
+ditto "${APP_SOURCE}" "${APP_BUNDLE}"
+chmod +x "${MACOS_DIR}/${APP_NAME_UPPER}"
 
 xattr -cr "${APP_BUNDLE}" 2>/dev/null || true
 find "${APP_BUNDLE}" -name '._*' -delete
 
-"${SCRIPT_DIR}/bundle_app.sh" "${APP_BUNDLE}" "${BINARY_ARCH}" "$(dirname "${EXECUTABLE_PATH}")/libslint_cpp.dylib"
+"${SCRIPT_DIR}/bundle_app.sh" "${APP_BUNDLE}" "${BINARY_ARCH}"
 "${SCRIPT_DIR}/verify_app.sh" "${APP_BUNDLE}" "${BINARY_ARCH}"
 
 echo ".app created successfully."

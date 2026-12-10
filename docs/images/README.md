@@ -20,9 +20,3 @@
 | `desktop-files-*.png` | 双栏文件传输 / Dual-pane file transfer | 1920 × 1304 |
 | `desktop-feedback-*.png` | 反馈与诊断日志入口 / Feedback and diagnostic log export | 1280 × 1008 |
 | `web-client.png`（中文） | Web 连接首页 / Web connection page | 2560 × 1440 |
-| `cli-ansi-overview.png` | CLI ANSI 四象限全景 / ANSI quadrant overview | 1280 × 800 |
-| `cli-kitty-overview.png` | CLI Kitty 协议像素全景 / Kitty protocol pixel overview | 1280 × 800 |
-
-## 重新生成 / Regenerate
-
-[更新文档配图](REGENERATE.md)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Slint PC client (default), or the ArkUI phone/tablet client (--mobile)."""
+"""Build the ArkUI phone/tablet client (--mobile) native core or HAP."""
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -98,16 +98,16 @@ def mobile_project():
     return project
 
 
-def build_native(native, xmake, env, *, mobile=False):
+def build_native(native, xmake, env):
     if not (ROOT / 'deps/minirtc/src/api/minirtc.h').exists():
         raise SystemExit('The vendored MiniRTC source is missing; clone the repository again.')
     bootstrap(env)
     run([xmake, 'f', '-P', APP / 'native', '-y', '-p', 'harmony', '-a', 'arm64-v8a',
          '-m', 'release', '--toolchain=hdk', '--sdk=' + str(native),
-         '--policies=package.precompiled:n', '--harmony_desktop_network=' + ('n' if mobile else 'y'),
+         '--policies=package.precompiled:n',
          '-o', CACHE / 'build'], cwd=APP / 'native', env=env)
-    # The PC client links MiniRTC directly; it has no separate session core.
-    run([xmake, '-P', APP / 'native', '-y', 'cacrremote_harmony_mobile' if mobile else 'minirtc'],
+    # The mobile core links MiniRTC directly; there is no separate session core.
+    run([xmake, '-P', APP / 'native', '-y', 'cacrremote_harmony_mobile'],
         cwd=APP / 'native', env=env)
 
 
@@ -120,23 +120,21 @@ def build_lock():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__,
-        epilog='PC options (including permissions/install): python3 apps/harmony/scripts/build_desktop.py --help')
+    parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--native-only', action='store_true')
     group.add_argument('--hap-only', action='store_true', help='Use an already built native library')
     parser.add_argument('--release', action='store_true')
     parser.add_argument('--mobile', action='store_true', help='Build a controller-only phone/tablet HAP without PC permissions or signing material')
     args, desktop_args = parser.parse_known_args()
-    if not args.mobile and not args.native_only:
-        run([sys.executable, APP / 'scripts/build_desktop.py', *sys.argv[1:]], cwd=ROOT)
-        return
+    if not args.mobile:
+        parser.error('--mobile is required; the HarmonyOS PC Slint port has been removed')
     if desktop_args:
         parser.error('unrecognized arguments: ' + ' '.join(desktop_args))
     with build_lock():
         studio, native, xmake, env = environment()
         if not args.hap_only:
-            build_native(native, xmake, env, mobile=args.mobile)
+            build_native(native, xmake, env)
         if not args.native_only:
             if not (CACHE / 'mobile-libs/arm64-v8a/libcacrremote_harmony_core.so').is_file():
                 raise SystemExit('Build the mobile core first: python3 apps/harmony/scripts/build.py --mobile --native-only')

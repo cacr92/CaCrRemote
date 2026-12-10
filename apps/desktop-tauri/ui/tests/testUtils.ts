@@ -3,6 +3,8 @@ import type {
   AnnouncementSnapshot,
   BuildInfo,
   GallerySnapshot,
+  HostSnapshot,
+  LanStatus,
   SessionSnapshot,
   SettingsDto,
 } from "../src/lib/types";
@@ -185,6 +187,29 @@ export const sampleBuildInfo: BuildInfo = {
   minirtcState: "clean",
 };
 
+export const sampleLanStatus: LanStatus = {
+  enabled: true,
+  listening: true,
+  error: "",
+  identity: "123456789",
+  password: "ABC123",
+  passwordPending: false,
+  port: 52888,
+  listenAll: false,
+  accepting: true,
+  addresses: [{ address: "192.168.1.10", port: 52888 }],
+  controllers: [],
+};
+
+export const runningHost: HostSnapshot = {
+  running: true,
+  signal: "listening",
+  peerId: "123456789",
+  controllers: [],
+  displays: 1,
+  error: "",
+};
+
 type MockResponse = unknown | ((args?: Record<string, unknown>) => unknown);
 
 export interface MockCall {
@@ -258,6 +283,10 @@ export function createMockApi(responses: Record<string, MockResponse> = {}): Moc
     },
     trusted_devices: [],
     recent_connections: [],
+    connect_lan: idleSession,
+    lan_status: sampleLanStatus,
+    lan_update: sampleLanStatus,
+    lan_new_password: sampleLanStatus,
     wheel_sensitivity: 100,
     start_session: idleSession,
     stop_session: undefined,

@@ -76,7 +76,7 @@ sequenceDiagram
     end
 ```
 
-1. `GuiRuntime::CreateConnectionPeer()` 创建本机的常驻 MiniRTC Peer，`MiniRtcInit()` 连接信令服务并登录。控制另一个设备时，`ConnectTo()` 创建或复用对应的 `RemoteSession` 和控制端 Peer；该会话 Peer 以 `C-<本机ID>` 作为登录身份，使用独立的信令连接。
+1. 控制端由 `apps/desktop-tauri/src-tauri/src/session.rs` 包装 `cacrremote-client` 的 MiniRTC 传输，`cacrremote-controller` 的 `ControllerSession` 创建本机的常驻 Peer，登录信令服务。控制另一个设备时，创建或复用对应会话和控制端 Peer；该会话 Peer 以 `C-<本机ID>` 作为登录身份，使用独立的信令连接。
 2. 普通交互连接在需要时进行在线探测；桌面墙后台连接可以直接由 Join 结果判定可用性。没有密码时先在本地弹窗收集，不先发送一次空密码请求。
 3. 当前桌面调用为 `MiniRtcJoinConnection(peer, "目标ID@密码")`，MiniRTC 将其放入 `join_transmission` 的 `transmission_id`，经 WSS 提交给信令服务。登录尚未完成时，Join 会等待登录结果。
 4. 服务端的加入通知驱动被控端发起 offer，控制端回复 answer；双方通过服务端转发 ICE 候选。支持新版协议的服务端提供每次连接的 ICE 配置及有效期，客户端仍保留旧服务端兼容路径。
@@ -84,7 +84,7 @@ sequenceDiagram
 
 所有服务采用同一路径，区别是服务地址、证书信任和部署配置。两端必须接入同一服务。ID 登录状态和远控数据连接是分别管理的，信令存在重连与会话恢复处理，不能把每次信令重连都视为新建远控会话。
 
-对应代码：[桌面连接流程](../apps/desktop/src/gui/runtime/connection_runtime.cpp)、[本机 Peer 初始化](../apps/desktop/src/gui/runtime/gui_runtime.cpp)、[MiniRTC 登录与 Join](../deps/minirtc/src/pc/peer_connection.cpp)、[信令 TLS 与重连](../deps/minirtc/src/ws/ws_client.cpp)。
+对应代码：[控制端会话](../rust/cacrremote-controller/src/controller_session.rs)、[MiniRTC 传输](../rust/cacrremote-client/src/lib.rs)、[MiniRTC 登录与 Join](../deps/minirtc/src/pc/peer_connection.cpp)、[信令 TLS 与重连](../deps/minirtc/src/ws/ws_client.cpp)。
 
 ## 3. IP 直连模式
 
@@ -114,7 +114,7 @@ LAN 协商通道使用 TLS 1.3、路径 `/cacrremote/lan/v2` 和 WebSocket 子�
 
 ### 3.2 初始化与多地址监听
 
-`GuiRuntime::InitializeLan()` 在功能启用且运行宿主支持时创建 `lan::SessionManager`。管理器加载本地 LAN 身份、证书、密码和端口配置；尚无密码时先异步生成六位英文字母或数字密码，准备完成后开始接受连接。
+功能启用且运行宿主支持时，运行时创建 LAN 会话管理器（`rust/cacrremote-core` 的 `lan_manager`/`lan_session`，传输在 `lan_transport`）。管理器加载本地 LAN 身份、证书、密码和端口配置；尚无密码时先异步生成六位英文字母或数字密码，准备完成后开始接受连接。
 
 - `LocalIpInterfaces()` 枚举已启用接口上的非回环单播 IPv4/IPv6，包含 VPN 和虚拟接口；关闭所有接口监听后的独立监听模式使用 `physical_only` 筛选物理网卡。监听配置使用数字 IP。IPv6 规范化为压缩形式，链路本地地址保留本机 scope ID。
 - 管理器约每 2 秒刷新接口快照。默认使用单个 `::` 双栈监听（关闭 `IPV6_V6ONLY`），IPv6 不可用时退回 `0.0.0.0`，界面可选择包括 VPN 在内的实际 IPv4/IPv6 分享；在“设置 → 常规 → 网络连接”中关闭“监听所有 IP 接口”并保存后，改为按物理网卡地址分别监听，界面也只列出这些地址。通配地址只用于绑定，不作为连接目标或 ICE 候选。
@@ -180,7 +180,7 @@ IPv6 候选按地址字节比较，允许等价压缩写法；线上候选不携
 
 WSS 在连接成功后继续承担心跳和会话关闭消息。当前心跳约每 5 秒发送一次，等待响应超过 15 秒时关闭通道；WSS 关闭会驱动对应的 MiniRTC 会话清理。
 
-对应代码：[LAN 传输层](../apps/desktop/src/network/lan/lan_transport.cpp)、[LAN 会话管理](../apps/desktop/src/network/lan/lan_session_manager.cpp)、[MiniRTC Direct Peer](../deps/minirtc/src/pc/direct_peer.cpp)、[候选策略](../deps/minirtc/src/ice/direct_ice_policy.h)、[libnice 补丁](../deps/minirtc/thirdparty/libnice/patches/direct_peer_0.1.24.patch)。
+对应代码：[LAN 传输层](../rust/cacrremote-core/src/lan_transport.rs)、[LAN 会话管理](../rust/cacrremote-core/src/lan_manager.rs)、[MiniRTC Direct Peer](../deps/minirtc/src/pc/direct_peer.cpp)、[候选策略](../deps/minirtc/src/ice/direct_ice_policy.h)、[libnice 补丁](../deps/minirtc/thirdparty/libnice/patches/direct_peer_0.1.24.patch)。
 
 ## 4. 密码、加密与身份的职责
 
@@ -214,7 +214,7 @@ MiniRTC 的可选 `MiniRtcOnSignalExchange` 回调提供登录请求替换、入
 
 该表适用于 `MiniRtcConnection` 原生传输。浏览器使用 `DataChannelConnection` 的 WebRTC 适配路径，不按此表推断其加密行为。
 
-对应代码：[应用层登录认证](../apps/desktop/src/gui/runtime/device_login.cpp)、[常驻身份初始化](../apps/desktop/src/gui/runtime/gui_runtime.cpp)、[控制端会话登录与 Join](../apps/desktop/src/gui/runtime/connection_runtime.cpp)、[通用信令回调](../deps/minirtc/src/api/minirtc.h)、[SRTP 能力协商](../deps/minirtc/src/transport/ice_transport.cpp)。
+对应代码：[应用层登录认证](../rust/cacrremote-core/src/device_login.rs)、[常驻身份与信令](../rust/cacrremote-client/src/lib.rs)、[控制端会话登录与 Join](../rust/cacrremote-controller/src/controller_session.rs)、[通用信令回调](../deps/minirtc/src/api/minirtc.h)、[SRTP 能力协商](../deps/minirtc/src/transport/ice_transport.cpp)。
 
 ### 4.2 IP 模式
 
@@ -222,7 +222,7 @@ IP 直连采用 **TLS 内提交密码，由被控端本地验证**：
 
 - 密码为 6 位 ASCII 字母或数字，区分大小写。验证记录使用随机盐和 Argon2id，当前参数为 `m=19456 KiB, t=2, p=1`；不使用 SPAKE2+ 或额外的密码证明交换。
 - 为支持主窗口显示和重启恢复密码，本地还保存 AES-256-GCM 加密的密码副本；密钥及凭据文件受本机用户权限保护。能读取该用户密钥和凭据文件的进程仍能恢复密码。
-- LAN WSS 校验证书有效期、自签名及证书用途。为域名保存密码时，把目标、密码和已授权会话的 TLS 公钥指纹关联。对有绑定的域名先校验公钥，再发送密码；用户确认更换设备后只向指定新公钥发送手输的密码。
+- LAN WSS 校验证书有效期、自签名及证书用途。使用域名时，成功连接后把目标与 TLS 公钥指纹写入近期记录；再次连接时以该指纹作为期望公钥，先校验公钥再发送密码，指纹不匹配则拒绝连接。密码本身不写入磁盘。
 - DTLS 仍核对本次 SDP 中协商的证书指纹。直连要求视频、音频及数据的 SRTP 能力成功协商，密钥导出和加密会话安装成功后才发送 `secure_ready`；桌面运行时随后设置 `authorized`，开放业务回调。
 
 首次连接时由用户核对目标。数字 IP 记录沿用原有密码验证方式。
@@ -233,7 +233,7 @@ IP 直连采用 **TLS 内提交密码，由被控端本地验证**：
 
 **限流记录属于 SessionManager 的内存状态**，没有持久化到磁盘。退出程序或关闭功能并销毁管理器后，再创建管理器会获得新的限流状态；当前实现不提供跨重启的永久累计失败次数限制。
 
-对应代码：[密码验证](../apps/desktop/src/network/lan/lan_password.cpp)、[本地身份和凭据存储](../apps/desktop/src/network/lan/lan_identity.cpp)、[认证限流](../apps/desktop/src/network/lan/lan_auth_limiter.cpp)、[DTLS/SRTP 就绪处理](../deps/minirtc/src/transport/ice_transport.cpp)。
+对应代码：[密码验证](../rust/cacrremote-core/src/lan_identity.rs)、[本地身份和凭据存储](../rust/cacrremote-core/src/lan_identity_store.rs)、[认证限流](../rust/cacrremote-core/src/lan_auth_limiter.rs)、[DTLS/SRTP 就绪处理](../deps/minirtc/src/transport/ice_transport.cpp)。
 
 ### 4.3 可选可信设备认证
 
@@ -249,40 +249,40 @@ MiniRTC 仅通过现有可靠数据通道收发这些应用消息，不提供可
 
 设备私钥保存在缓存目录中的 `identity.json`，服务器登录与可信设备认证复用这一份密钥，通过不同协议域区分签名用途。macOS 文件权限为 `0600`，Windows 使用当前用户 ACL；身份存储通过 `identity.json.lock` 保护读写，并基于最新内容原子更新。锁文件不含凭据，无需备份。
 
-可信列表保存在配置目录的 `trusted-devices/devices.json`，新版格式只含可信设备的公钥、名称和 ID，可包含本机。旧格式中的本机私钥会自动迁入 `identity.json`，持久写入成功后才从列表文件移除，因此原有指纹和配对关系保持不变。迁移中断可重试；发现两处密钥冲突时停止加载，不自动覆盖。Windows 无人值守服务使用其独立资料目录中的同一布局。
+可信列表保存在配置目录的 `trusted-devices/devices.json`，新版格式只含可信设备的公钥、名称和 ID，可包含本机。旧格式中的本机私钥会自动迁入 `identity.json`，持久写入成功后才从列表文件移除，因此原有指纹和配对关系保持不变。迁移中断可重试；发现两处密钥冲突时停止加载，不自动覆盖。当前 Rust 桌面版不提供 Windows 无人值守服务，身份与可信名单按普通桌面目录保存。
 
 只删除普通 ID/密码缓存不会删除私钥，但单凭私钥不能找回已分配的 ID，客户端会请求新 ID。保留旧 ID 而丢失私钥后无法登录已绑定的身份，需要恢复原私钥备份，或清理旧 ID 缓存重新登记。复制 ID 缓存及私钥会复制登录身份，不具备硬件绑定；备份时应一起保护这些文件。清空整个缓存目录还会改变配对指纹，需要其他设备重新信任本机。保留允许控制本机的设备名单还应备份可信列表。身份文件损坏或权限不安全时停止加载和设备登录；已开启的可信设备限制不会自动关闭。
 
-对应代码：[设备签名与名单存储](../apps/desktop/src/gui/runtime/trusted_devices.cpp)、[应用层认证及授权](../apps/desktop/src/gui/runtime/device_trust_runtime.cpp)、[连接状态与认证生命周期](../apps/desktop/src/gui/runtime/peer_event_handler.cpp)。
+对应代码：[设备签名与名单存储](../rust/cacrremote-core/src/trusted_devices.rs)、[应用层认证及授权](../rust/cacrremote-core/src/controller_trust.rs)、[连接状态与认证生命周期](../rust/cacrremote-controller/src/controller_session.rs)。
 
 ## 5. 运行时复用、线程与关闭
 
 ```mermaid
 flowchart TD
-    UI["MainWindow / GuiApplication"] --> ID["GuiRuntime::ConnectTo"]
-    UI --> IP["GuiRuntime::ConnectLan"]
+    UI["SessionView / HostView（React）"] --> ID["ControllerSession / cacrremote-client"]
+    UI --> IP["LAN 会话管理器"]
     ID --> Managed["MiniRtcInit / MiniRtcJoinConnection"]
-    IP --> LAN["LAN SessionManager / Transport"]
+    IP --> LAN["LAN 传输 / 会话管理器"]
     LAN --> Direct["MiniRTC InitDirectPeer / StartDirectSession"]
     Managed --> Common["MiniRtcConnection / IceTransport / IceAgent"]
     Direct --> Common
-    Common --> Events["PeerEventHandler"]
+    Common --> Events["ControllerSession / 主机回调"]
     Events --> Features["视频与音频、输入、文件、剪贴板、隐私屏"]
-    Features --> Session["RemoteSession / 串流窗口"]
+    Features --> Session["LatestFrame / 会话视图"]
 ```
 
 图中的共享传输层针对原生桌面会话。ID 模式中的 WebRTC 客户端走独立适配实现，共用上层业务接口。
 
-- **会话隔离：** ID 模式保留本机常驻 Peer 和控制端会话 Peer。每个 LAN 会话拥有独立 Direct Peer，内部使用 `lan/` 前缀的随机键，避免与设备 ID 冲突；`lan_controllers_` 管理被控方向的 LAN 会话。
-- **业务复用：** `ControllerEvents()`、`WithController()` 等根据会话类型路由到正确 Peer。视频、音频、键鼠、文件、剪贴板仍交给原有回调和功能模块；采集设备按整体连接需求管理。
-- **线程分工：** SessionManager 的公开操作和 `Tick()` 在 GUI 管理线程运行；Transport 使用一个共享 Asio 网络线程，回调仅提交有界事件。密码计算、Peer 准备与销毁在后台任务执行，MiniRTC 自身处理 ICE 和媒体工作。
+- **会话隔离：** ID 模式保留本机常驻 Peer 和控制端会话 Peer。每个 LAN 会话拥有独立 Direct Peer，内部使用 `lan/` 前缀的随机键，避免与设备 ID 冲突；被控方向的 LAN 会话由控制器表管理。
+- **业务复用：** 控制器回调根据会话类型路由到正确 Peer。视频、音频、键鼠、文件、剪贴板仍交给原有回调和功能模块；采集设备按整体连接需求管理。
+- **线程分工：** LAN 会话管理器的公开操作在命令调用线程运行，传输使用独立网络线程，回调仅提交有界事件。密码计算、Peer 准备与销毁在后台任务执行，MiniRTC 自身处理 ICE 和媒体工作。
 - **数据放行：** LAN 业务回调检查会话授权和关闭状态。加密就绪通知与数据到达可能交错，少量早期控制消息会在有界队列中暂存，授权后按序处理；其他业务数据不因排队而提前获得授权。
 - **关闭顺序：** 标记关闭并停止新回调，取消会话相关传输，关闭 WSS；后台排空已有回调，再执行 `MiniRtcCloseDirectSession()` 和 `MiniRtcDestroyPeer()`。网络回调中不直接销毁 Peer。
 - **资源边界：** 当前管理器最多保留 24 个通道，未认证接入最多 16 个，异步密码验证与 Peer 准备各最多 2 个任务，同时准入的准备中/已认证会话最多 8 个。协商还设有消息数量、字节和阶段超时限制，防止无限队列或等待。
 
 关闭 IP 功能时，运行时等待会话、密码任务、准备任务及清理任务全部结束，再释放 LAN 管理器和网络线程。快速关闭后重新开启会等待旧实例排空；应用退出时不会重新创建监听。
 
-对应代码：[LAN 与桌面运行时的衔接](../apps/desktop/src/gui/runtime/lan_runtime.cpp)、[回调生命周期](../apps/desktop/src/gui/runtime/session_lifecycle.cpp)、[控制消息处理](../apps/desktop/src/gui/runtime/peer_data_callbacks.cpp)。
+对应代码：[LAN 与桌面运行时的衔接](../rust/cacrremote-core/src/lan_manager.rs)、[回调生命周期](../rust/cacrremote-core/src/session_lifecycle.rs)、[控制消息处理](../rust/cacrremote-controller/src/controller_session.rs)。
 
 ## 6. 配置、模式切换与近期记录
 
@@ -305,11 +305,11 @@ LAN 近期记录的设备 ID 用于归档，不用于确认对端身份。重连
 
 同一台被控电脑的不同 LAN IP 共用一份 LAN 密码，各地址的端口单独保存。密码热更新会终止使用旧凭据的未完成认证，已经授权的会话继续运行；后续连接需使用新密码。
 
-对应代码：[全局配置](../apps/desktop/src/config_center/config_center.cpp)、[模式与界面绑定](../apps/desktop/src/gui/application/gui_application.cpp)、[近期记录存储](../apps/desktop/src/thumbnail/thumbnail.cpp)。
+对应代码：[全局配置](../rust/cacrremote-core/src/config_center.rs)、[模式与界面绑定](../apps/desktop-tauri/src-tauri/src/lib.rs)、[近期记录存储](../rust/cacrremote-core/src/recent_connections_store.rs)。
 
 ## 7. 支持范围与排查入口
 
-Windows、macOS 普通桌面客户端可发起和接受 IP 直连。Android、鸿蒙移动端通过共享的控制端会话管理器发起连接，沿用桌面端的 TLS 认证、MiniRTC 协商和设备配对流程。移动端不会开启局域网监听。浏览器和 Windows 登录前服务使用 ID 入口。直连域名可解析为 IPv4 或 IPv6，媒体使用 UDP host 候选。所有接口模式可接受 VPN 或虚拟网卡上的连接，控制端也允许通过这些接口发起连接，但仍要求双方 TCP、UDP 路径可达；回环远控和公网 NAT 穿透不在直连模式的能力范围内。
+Windows、macOS 普通桌面客户端可发起和接受 IP 直连。Android、鸿蒙手机和平板通过共享的控制端会话管理器发起连接，沿用桌面端的 TLS 认证、MiniRTC 协商和设备配对流程。移动端不会开启局域网监听。浏览器通过 ID 入口接入；Windows 桌面客户端当前不提供登录前服务。鸿蒙只保留手机/平板控制端，不提供被控端。直连域名可解析为 IPv4 或 IPv6，媒体使用 UDP host 候选。所有接口模式可接受 VPN 或虚拟网卡上的连接，控制端也允许通过这些接口发起连接，但仍要求双方 TCP、UDP 路径可达；回环远控和公网 NAT 穿透不在直连模式的能力范围内。
 
 | 现象 | 首先检查的层 |
 | --- | --- |

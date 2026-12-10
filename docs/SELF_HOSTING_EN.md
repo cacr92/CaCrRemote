@@ -21,7 +21,7 @@ For a self-signed deployment, complete the [certificate trust steps](#3-trust-th
 5. Configure both the controller and host this way. Once both report a server connection, connect using the host's currently displayed ID.
 
 <p align="center">
-  <img src="images/desktop-self-hosted-en.png" width="720" alt="Current Slint self-hosting dialog for server address and signaling port" />
+  <img src="images/desktop-self-hosted-en.png" width="720" alt="Current desktop self-hosting dialog for server address and signaling port" />
 </p>
 
 Recheck the device ID after changing servers. Device identities belong to their server; do not assume an old ID carries over.

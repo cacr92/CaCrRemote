@@ -4,107 +4,104 @@
 
 Build dependencies, configuration, packaging, and signing are organized by platform below. Prebuilt packages are available from [downloads](../README.md#download).
 
-After cloning, run build and packaging commands from the repository root. The [Xmake options](../apps/desktop/xmake/options.lua) and [CI workflow](../.github/workflows/build.yml) define the build configuration. `1.4.3` is an example version for local builds; change both the configuration value and packaging argument together so the app and package versions match.
+After cloning, run build and packaging commands from the repository root. The [root Xmake project](../xmake.lua) and [CI workflow](../.github/workflows/build.yml) define the build configuration. `1.7.9` is an example version for local builds; change both the embedded version and the packaging argument together so the app and package versions match.
 
 ## Build requirements
 
 The default configuration builds the desktop client.
 
 - Git, [Xmake](https://xmake.io/guide/quick-start.html) (3.1.1 or newer for both desktop and mobile), and the platform toolchain listed below.
-- The build scripts use Xmake to manage **CMake 3.x (≥ 3.21, < 4.0)**, **Rust 1.95.0**, and other dependencies. The first build downloads tools and source archives. See the [Slint package configuration](../deps/thirdparty/slint/xmake.lua) for the constraints.
-
-The HarmonyOS Slint desktop port compiles the shared desktop UI and application logic; see its [PC installation and permission guide (Chinese)](../apps/harmony/desktop-port/README.md) (API 26). The separate ArkUI phone / tablet project is documented in the [HarmonyOS guide (Chinese)](../apps/harmony/README.md). Use the respective scripts instead of reconfiguring the desktop root project.
+- The desktop uses Rust 1.90+, Node.js 20+ and Tauri CLI 2.x; MiniRTC's C++ dependencies (libnice, OpenSSL, libdatachannel, openh264, dav1d, SVT-AV1, and others) are still fetched and built by Xmake. The first build downloads tools and source archives.
+- Generating the Rust bindings needs libclang (provided by Xcode on macOS; install LLVM on Windows).
 
 ## Rust / Tauri desktop
 
-`apps/desktop-tauri` is the desktop client rewritten in Rust + Tauri 2; its business layer and platform backends live under `rust/`, with progress tracked in [`rust/MAP.md`](../rust/MAP.md). It links the same MiniRTC static library, so build that once:
+`apps/desktop-tauri` is the Rust + Tauri 2 desktop client (React + TypeScript frontend); its business layer and platform backends live under `rust/`, with progress tracked in [`rust/MAP.md`](../rust/MAP.md). MiniRTC is linked as a static library (a DLL on Windows), so build it first; the root project already includes `deps/minirtc`:
 
 ```bash
-cd deps/minirtc
-xmake config -P . -m release
-xmake build -P . minirtc
-cd -
+xmake f -p macosx -a arm64 -m release --USE_CUDA=false -y
+xmake b -vy minirtc
 ```
 
-Then build and run the desktop shell (the React + TypeScript + Vite frontend must be installed and built first):
+Then build the frontend and the desktop shell:
 
 ```bash
+cargo install tauri-cli --version "^2" --locked   # first time only
 cd apps/desktop-tauri/ui
 npm ci
 npm run build
 cd ../src-tauri
-cargo build
-cargo run
+cargo tauri build --bundles app
 ```
 
-Frontend tests: `npm test` (Vitest) and `npm run test:e2e` (Playwright).
+For development, run `npm run dev` (Vite on 127.0.0.1:1420) and `cargo tauri dev` in two terminals. Frontend tests: `npm test` (Vitest) and `npm run test:e2e` (Playwright).
 
-Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the vendored MiniRTC source or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and the C++ build ships `cacrremote_updater` beside the main executable; the Tauri build's main executable doubles as the helper when started with `--coordinate` / `--install`, so the signed update check and installer work. Windows backends, the Windows privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen, inject input and run the privacy screen (cover, black screen, display off), and the updater can download and run the system installer.
+When running `cargo build` / `cargo test` directly, point `MINIRTC_BUILD_DIR` at the MiniRTC output directory (`build/macosx/<arch>/release` for the root project, `deps/minirtc/build/macosx/<arch>/release` for a standalone build); `MINIRTC_DIR` overrides the source location. Release builds set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY`; the main executable doubles as the macOS installer helper when started with `--coordinate` / `--install`, so the signed update check and installer work. Windows host backends already capture through GDI and inject input through SendInput; the Windows service, lock-screen/secure-desktop control, virtual display and microphone capture remain in the platform units.
 
 ## Windows
 
-Install Visual Studio 2022 with the **Desktop development with C++** workload, Windows SDK, and **C++ Clang Compiler for Windows** component, plus Xmake. Windows x64 builds use clang-cl for libyuv to enable SIMD conversion and scaling; the application still uses MSVC. In a developer PowerShell, run:
+Install Visual Studio 2022 with the **Desktop development with C++** workload, Windows SDK, LLVM (libclang for bindgen), Node.js 20+, Rust 1.90+ and Xmake. Windows x64 builds use clang-cl for libyuv to enable SIMD conversion and scaling; the Rust application still uses MSVC. In a developer PowerShell, run:
 
 ```powershell
 git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
-xmake f -c -p windows -a x64 -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy cacrremote
-xmake r cacrremote
+rustup target add x86_64-pc-windows-msvc
+xmake f -p windows -a x64 -m release --USE_CUDA=false -y
+xmake b -vy minirtc
+$env:MINIRTC_BUILD_DIR = "$PWD\build\windows\x64\release"
+$env:CARGO_TARGET_DIR = "$PWD\build\rust-target"
+$env:CACRREMOTE_VERSION = "1.7.9"
+cd apps\desktop-tauri\ui
+npm ci
+npm run build
+cd ..\src-tauri
+cargo tauri build --no-bundle --target x86_64-pc-windows-msvc
+cd ..\..\..
 ```
 
-Use `release` for performance measurements; `debug` keeps symbols and disables application compiler optimizations.
+The output is `build\rust-target\x86_64-pc-windows-msvc\release\CaCrRemote.exe` plus `minirtc.dll`. Windows builds MiniRTC as a DLL, so its dependencies stay off Rust's final link line. For 32-bit builds, replace `x86_64-pc-windows-msvc` with `i686-pc-windows-msvc`, `-a x64` with `-a x86`, and run `rustup target add i686-pc-windows-msvc` first.
 
-To build the x86 portable client for 32-bit Windows 10 on an x64 build machine:
+Installer packaging requires NSIS with `makensis` on `PATH`. Driver and script resources live in [packaging/windows/resources](../packaging/windows/resources):
 
 ```powershell
-xmake f -c -p windows -a x86 -m release --CACRREMOTE_PORTABLE=true --USE_CUDA=false -y
-xmake b cacrremote
-.\build\windows\x86\release\cacrremote.exe
+.\packaging\windows\pkg.ps1 -Version 1.7.9 -Arch x64 -ReleaseDir build\rust-target\x86_64-pc-windows-msvc\release
+.\packaging\windows\pkg.ps1 -Version 1.7.9 -Arch x64 -ReleaseDir build\rust-target\x86_64-pc-windows-msvc\release -Portable
 ```
 
-Distribute the EXEs, DLLs and `usbmmidd_v2` folder from that output directory together. High-band privacy masking requires an x64 process.
+The outputs are `packaging\windows\cacrremote-win-x64-1.7.9.exe` and `cacrremote-win-x64-portable-1.7.9.zip`. The installer reuses an existing Amyuni virtual display driver and VB-CABLE and prepares drivers through `CaCrRemote.exe --install-display-driver` / `--install-audio-driver`; only a usbmmidd driver CaCrRemote installed is removed on uninstall. The uninstall page can delete `%APPDATA%\CaCrRemote` (settings, identity, trusted devices) and `%LOCALAPPDATA%\CaCrRemote` (cache, logs). The portable build runs after extraction; install the drivers yourself. The Tauri interface needs the Microsoft Edge WebView2 Runtime, included in Windows 11 and required as a separate install on some Windows 10 systems.
 
-Installer packaging requires NSIS with `makensis` on `PATH`. To build the x86 installer with the updater and Windows service, use a separate output directory for the non-portable build:
+The build workflow uploads installers and portable ZIPs for both x86 and x64. Desktop version tags publish the artifacts to GitHub Releases and commit the updated `version.json` back to the default branch.
 
-```powershell
-xmake f -c -p windows -a x86 -m release -o build/installer --CACRREMOTE_VERSION=1.7.8 --CACRREMOTE_PORTABLE=false --USE_CUDA=false -y
-xmake b cacrremote
-.\apps\desktop\scripts\windows\pkg.ps1 -Arch x86 -Version v1.7.8 -BuildRoot build/installer
-```
-
-The installer is written to `apps/desktop/scripts/windows/cacrremote-win-x86-v1.7.8.exe`. For the x64 installer, use `x64` in both architecture arguments. See the [Windows packaging script](../apps/desktop/scripts/windows/pkg.ps1) and [CI workflow](../.github/workflows/build.yml) for the full process. Manual deployment must retain the runtime libraries, both service helpers and the `usbmmidd_v2` driver folder (copied into the output directory by xmake after the build); see [Windows Service](../README.md#windows-service).
-
-After a portable build, use `pkg.ps1 -Arch x86 -Version v1.7.8 -Portable` to create the ZIP. The build workflow uploads installers and portable ZIPs for both x86 and x64. Only x64 enables CUDA. Desktop version tags publish all four files to GitHub Releases and commit the updated `version.json` back to the default branch.
-
-The manual `sign_windows_test` option submits both installers for test signing. Before using it for both architectures, sync the SignPath project's artifact configuration with the [repository XML](../apps/desktop/scripts/windows/signpath-installer.xml) so it accepts the `arch` and `version` parameters.
+The manual `sign_windows_test` option submits both installers for test signing. Before using it for both architectures, sync the SignPath project's artifact configuration with the [repository XML](../packaging/windows/signpath-installer.xml) so it accepts the `arch` and `version` parameters.
 
 ## macOS
 
-Install Xcode and its command-line tools, plus Xmake, then run:
+Install Xcode and its command-line tools, Node.js 20+, Rust 1.90+, Tauri CLI and Xmake, then run:
 
 ```bash
 git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
-xmake f -c -m release --target_minver=14.0 --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false -y
-xmake b -vy cacrremote
-xmake r cacrremote
+xmake f -p macosx -a arm64 -m release --target_minver=14.0 --USE_CUDA=false -y
+xmake b -vy minirtc
+export MINIRTC_BUILD_DIR="$PWD/build/macosx/arm64/release"
+export CARGO_TARGET_DIR="$PWD/build/rust-target"
+export CACRREMOTE_VERSION=1.7.9
+(cd apps/desktop-tauri/ui && npm ci && npm run build)
+(cd apps/desktop-tauri/src-tauri && cargo tauri build --bundles app)
 ```
 
-The current CI sets macOS 14.0 as the minimum target for both Intel and Apple Silicon. Check the [workflow](../.github/workflows/build.yml) for its Xcode/SDK versions. Package with the script matching your architecture:
+For Intel, use `-a x86_64` and the matching output path. The current CI sets macOS 14.0 as the minimum target for both architectures. Check the [workflow](../.github/workflows/build.yml) for its Xcode/SDK versions. Package with the script matching your architecture:
 
 ```bash
 # Apple Silicon
-./apps/desktop/scripts/macos/pkg_arm64.sh 1.4.3
+./packaging/macos/pkg_arm64.sh 1.7.9
 # Intel
-./apps/desktop/scripts/macos/pkg_x64.sh 1.4.3
+./packaging/macos/pkg_x64.sh 1.7.9
 ```
 
-The scripts create an `.app` and `.pkg` containing the Slint runtime. Release updates can normally retain Screen Recording, Accessibility and other grants when they use Developer ID signing from the same team, the same bundle ID and compatible code signing requirements. Use a consistent application path when testing host functionality.
+The scripts read the Tauri bundle from `${CARGO_TARGET_DIR:-apps/desktop-tauri/src-tauri/target}/release/bundle/macos/CaCrRemote.app` (override with `CACRREMOTE_APP_BUNDLE`) and create an `.app` and `.pkg` with the virtual microphone. Release updates can normally retain Screen Recording, Accessibility and other grants when they use Developer ID signing from the same team, the same bundle ID and compatible code signing requirements. Use a consistent application path when testing host functionality.
 
-Developer ID installers inspect the old app in `preinstall`. For unsigned or ad-hoc builds, they atomically record a migration marker at `/Library/Application Support/CaCrRemote/permission-migration.json` on the target volume. After installation, quit the old app and launch the new version. The Developer ID app migrates Accessibility and Screen Recording in the background for the current user. The marker also supports offline target volumes and users who log in later.
-
-Per-service progress is stored in `~/Library/Application Support/com.cacr92.cacrremote/PermissionMigration/progress.json` for each user. On first use of this path, the app imports existing progress from the old directory. Completed services and valid grants are preserved. Failed or interrupted services can be retried from **Settings → System permissions → Retry migration**. Choose **Later** to continue using the app while migration is running or needs attention. Affected host features become available after authorization. Failure to record the installer marker is logged and installation continues. For stale grants from earlier installations or changes between certificate signing identities, see [macOS permission repair](FAQ.md#repair-macos-permissions).
+Developer ID installers inspect the old app in `preinstall`. For unsigned or ad-hoc builds, they atomically record a migration marker at `/Library/Application Support/CaCrRemote/permission-migration.json` on the target volume; the marker supports offline target volumes and users who log in later, and a failure to record it never blocks installation. The Rust build does not consume the marker yet, so upgrades from earlier builds may need Screen Recording and Accessibility to be granted again in System Settings. For stale grants from earlier installations or changes between certificate signing identities, see [macOS permission repair](FAQ.md#repair-macos-permissions).
 
 ### Developer ID signing and notarization
 
@@ -119,16 +116,16 @@ xcrun notarytool store-credentials cacrremote-notary --team-id TEAMID
 export CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary
 
 # Build in release mode first, as above. Use pkg_x64.sh for Intel.
-./apps/desktop/scripts/macos/pkg_arm64.sh 1.4.3
+./packaging/macos/pkg_arm64.sh 1.7.9
 ```
 
-The scripts sign the Slint runtime, updater and app, enable Hardened Runtime with secure timestamps and required resource entitlements, and sign the `.pkg` using the Installer certificate. When a notary profile is configured, they submit to Apple, staple only an `Accepted` result, and verify Gatekeeper assessment. Without a profile, the result is signed but not notarized. Signing and notarization do not replace user consent for Screen Recording, Accessibility or other protected resources.
+The scripts sign the app bundle (and any bundled Frameworks), enable Hardened Runtime with secure timestamps and required resource entitlements, and sign the `.pkg` using the Installer certificate. When a notary profile is configured, they submit to Apple, staple only an `Accepted` result, and verify Gatekeeper assessment. Without a profile, the result is signed but not notarized. Signing and notarization do not replace user consent for Screen Recording, Accessibility or other protected resources.
 
 To notarize an existing signed installer separately:
 
 ```bash
 CACRREMOTE_MACOS_NOTARY_PROFILE=cacrremote-notary \
-  bash apps/desktop/scripts/macos/notarize_pkg.sh cacrremote-macos-arm64-1.4.3.pkg
+  bash packaging/macos/notarize_pkg.sh cacrremote-macos-arm64-1.7.9.pkg
 ```
 
 After a successful upload, the submission ID is printed immediately and saved in `.notary-submit.json`. The result and log are saved next to the installer as `.notary.json` and `.notary-log.json`. Failure or timeout stops packaging and preserves the artifact and submission ID. The default wait is 30 minutes; override it with `CACRREMOTE_MACOS_NOTARY_TIMEOUT`. After a timeout, resume waiting with `xcrun notarytool wait <submission-id> --keychain-profile cacrremote-notary`; after confirming `Accepted`, run `xcrun stapler staple <package>`, `xcrun stapler validate <package>` and `spctl --assess --type install --verbose=2 <package>`.
@@ -169,21 +166,26 @@ CI waits up to 60 minutes for notarization. If Apple is still processing, the jo
 
 ## Common build options
 
+MiniRTC's C++ options are passed to `xmake f`:
+
 ```text
 --USE_CUDA=true/false: Enable CUDA hardware codec acceleration, disabled by default
---CACRREMOTE_PORTABLE=true/false: Build the portable variant, disabled by default
---CACRREMOTE_VERSION=xxx: Set the CaCrRemote version
---CACRREMOTE_UPDATE_PUBLIC_KEY=xxx: Optional Ed25519 update verification key, 64 lowercase hex characters; empty by default, disabling in-app update installation
 --MINIRTC_ENABLE_AOM=true/false: Build the optional libaom backend, disabled by default. AV1 software fallback uses SVT-AV1 and dav1d.
 
 # Example
-xmake f --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true
+xmake f -p macosx -a arm64 -m release --USE_CUDA=true -y
+xmake b -vy minirtc
 ```
 
-Run:
+The Rust / Tauri desktop shell reads these environment variables at build and packaging time:
 
-```bash
-xmake r cacrremote
+```text
+MINIRTC_DIR: MiniRTC source directory, default deps/minirtc
+MINIRTC_BUILD_DIR: directory containing libminirtc.a / minirtc.dll
+CARGO_TARGET_DIR: Rust build output directory
+CACRREMOTE_VERSION: version embedded in the app, default 0.0.0
+CACRREMOTE_UPDATE_PUBLIC_KEY: optional Ed25519 update verification key, 64 lowercase hex characters; empty by default, disabling in-app update installation
+CACRREMOTE_MACOS_SIGN_IDENTITY / CACRREMOTE_MACOS_INSTALLER_IDENTITY / CACRREMOTE_MACOS_NOTARY_PROFILE: macOS packaging, signing and notarization
 ```
 
 <a id="update-public-key"></a>
@@ -192,14 +194,14 @@ xmake r cacrremote
 
 `CACRREMOTE_UPDATE_PUBLIC_KEY` is embedded in the desktop client at build time to verify Ed25519 signatures on update manifests. Your own builds can omit it: the app still builds, runs, and checks for new versions, but only offers manual downloads without in-app update installation.
 
-For in-app update installation, add this option to your platform's `xmake f` configuration command before building. For example, after configuring the platform, run the following with the placeholder replaced by your actual public key:
+For in-app update installation, export the variable before building the Tauri shell, with the placeholder replaced by your actual public key:
 
 ```sh
-xmake f --CACRREMOTE_UPDATE_PUBLIC_KEY="<64 lowercase hex characters>"
-xmake b cacrremote
+export CACRREMOTE_UPDATE_PUBLIC_KEY="<64 lowercase hex characters>"
+(cd apps/desktop-tauri/src-tauri && cargo tauri build)
 ```
 
-You can also set the environment variable with the same name before building; the Xmake configuration value takes precedence. The value must encode a 32-byte Ed25519 public key as 64 lowercase hexadecimal characters. A nonempty value with an invalid format fails build configuration. Update manifests must be signed with the matching private key, and the installation must meet the other updater requirements, including a supported installation location. Portable builds always use manual downloads.
+The value must encode a 32-byte Ed25519 public key as 64 lowercase hexadecimal characters. A nonempty value with an invalid format makes update checks fail. Update manifests must be signed with the matching private key, and the installation must meet the other updater requirements, including a supported installation location. Portable builds always use manual downloads.
 
 GitHub Actions reads `CACRREMOTE_UPDATE_PUBLIC_KEY` from repository variables. The matching private key is needed only when signing release manifests. See [updater build and release](UPDATER.md#升级器构建与发布) for key generation, manifest signing, and installation requirements.
 
@@ -231,8 +233,8 @@ $env:CUDA_PATH = "C:\path\to\cuda_installdir"
 Then re-run:
 
 ```powershell
-xmake f --USE_CUDA=true
-xmake b -vy cacrremote
+xmake f -p windows -a x64 -m release --USE_CUDA=true -y
+xmake b -vy minirtc
 ```
 
 ### Connection issues at runtime
@@ -275,14 +277,7 @@ xmake f -m debug
 -y : Automatically confirm prompts
 
 # Example
-xmake b -vy cacrremote
-```
-
-### Run Options
-
-```bash
-# Launch the current build in a debugger; this does not select Debug build mode
-xmake r -d cacrremote
+xmake b -vy minirtc
 ```
 
 For more information, please refer to the [official Xmake documentation](https://xmake.io/guide/quick-start.html).
@@ -295,7 +290,7 @@ The native client has a separate Xcode project. Run it on an arm64 iPhone or iPa
 
 ## Refreshing screenshots
 
-Desktop README images are rendered directly from the current Slint UI. See [Regenerating screenshots](images/REGENERATE.md) for the commands.
+The README screenshots come from the current Tauri + React interface; start it with `npm run dev` and capture at the same sizes when updating them.
 
 ## Android
 
