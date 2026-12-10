@@ -533,6 +533,47 @@ fn session_pointer(
 }
 
 #[tauri::command]
+fn session_wheel(
+    state: tauri::State<'_, AppState>,
+    x: f32,
+    y: f32,
+    vertical: bool,
+    delta: f32,
+) -> Result<bool, String> {
+    let key = state.session.preference_key();
+    let percent = state
+        .config
+        .lock()
+        .map_err(|_| "Settings unavailable")?
+        .wheel_sensitivity_percent(&key);
+    state.session.wheel(x, y, vertical, delta, percent)
+}
+
+#[tauri::command]
+fn wheel_sensitivity(state: tauri::State<'_, AppState>) -> Result<i32, String> {
+    let key = state.session.preference_key();
+    Ok(state
+        .config
+        .lock()
+        .map_err(|_| "Settings unavailable")?
+        .wheel_sensitivity_percent(&key))
+}
+
+#[tauri::command]
+fn save_wheel_sensitivity(state: tauri::State<'_, AppState>, percent: i32) -> Result<(), String> {
+    let key = state.session.preference_key();
+    if key.is_empty() {
+        return Err("Connect to a device first".into());
+    }
+    let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    let mouse = config.mouse_sensitivity_percent();
+    if !config.set_input_sensitivity(&key, mouse, percent) {
+        return Err("Invalid wheel sensitivity".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn session_key(state: tauri::State<'_, AppState>, key: i32, down: bool) -> Result<bool, String> {
     state.session.with(|session| session.key(key, down))
 }
@@ -1065,6 +1106,9 @@ pub fn run() {
             session_set_audio,
             session_set_control,
             session_pointer,
+            session_wheel,
+            wheel_sensitivity,
+            save_wheel_sensitivity,
             session_key,
             session_text,
             session_set_preview,

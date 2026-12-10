@@ -23,6 +23,7 @@ use crossdesk_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECOR
 use crossdesk_core::recent_connection_ids::is_remote_id;
 use crossdesk_core::recent_connections_store;
 use crossdesk_core::remote_display_settings_store::RemoteDisplaySettingsStore;
+use crossdesk_core::scroll_accumulator::ScrollAccumulator;
 use crossdesk_core::thumbnail_image;
 use crossdesk_wire::cursor::HostPlatform;
 use serde::Serialize;
@@ -150,6 +151,7 @@ pub struct Session {
     viewer: Arc<ViewerState>,
     clipboard: Arc<Mutex<Option<ClipboardController>>>,
     display_settings: Arc<Mutex<DisplaySettingsTarget>>,
+    scroll: Mutex<ScrollAccumulator>,
 }
 
 /// Per-remote-device resolution preferences and live video settings.
@@ -202,6 +204,7 @@ impl Session {
                 store: RemoteDisplaySettingsStore::default(),
                 key: String::new(),
             })),
+            scroll: Mutex::new(ScrollAccumulator::default()),
         }
     }
 
@@ -240,6 +243,10 @@ impl Session {
             target.key = settings_key;
             target.store.video_settings(&target.key)
         });
+        // One fractional wheel remainder per axis, fresh for every connection.
+        if let Ok(mut scroll) = self.scroll.lock() {
+            *scroll = ScrollAccumulator::default();
+        }
 
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
         let (device_id, device_name) = trust
@@ -487,6 +494,34 @@ impl Session {
         } else {
             Err("Video settings unavailable".into())
         }
+    }
+
+    /// The per-device preference key used for resolution and wheel settings.
+    pub fn preference_key(&self) -> String {
+        self.display_settings
+            .lock()
+            .map(|target| target.key.clone())
+            .unwrap_or_default()
+    }
+
+    /// Converts wheel pixels into host wheel steps at the device's gain.
+    pub fn wheel(
+        &self,
+        x: f32,
+        y: f32,
+        vertical: bool,
+        delta: f32,
+        percent: i32,
+    ) -> Result<bool, String> {
+        let steps = {
+            let mut scroll = self.scroll.lock().map_err(|_| "Scroll unavailable")?;
+            scroll.consume(vertical, delta, percent, Instant::now(), false)
+        };
+        if steps == 0 {
+            return Ok(false);
+        }
+        let flag = if vertical { 7 } else { 8 };
+        self.with(|session| session.pointer(x, y, flag, steps))
     }
 
     pub fn with<T>(&self, action: impl FnOnce(&mut ControllerSession) -> T) -> Result<T, String> {

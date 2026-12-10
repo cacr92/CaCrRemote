@@ -9,6 +9,8 @@
 
   let settings = null;
   let lastSnapshot = null;
+  let wheelSensitivity = 100;
+  let wheelSensitivityLoaded = false;
 
   function languageValue(index) {
     return index < 10 ? index : index + 1;
@@ -135,6 +137,21 @@
     $("#file-send-hint").hidden = snapshot.signal !== "connected";
     $("#session-swap-field").hidden =
       snapshot.signal !== "connected" || !snapshot.swapModifier;
+    $("#session-wheel-field").hidden = snapshot.signal !== "connected";
+    if (snapshot.signal !== "connected") {
+      wheelSensitivityLoaded = false;
+    } else if (!wheelSensitivityLoaded) {
+      wheelSensitivityLoaded = true;
+      invoke("wheel_sensitivity")
+        .then((value) => {
+          wheelSensitivity = value;
+          $("#session-wheel").value = String(value);
+          $("#session-wheel-value").textContent = value + "%";
+        })
+        .catch(() => {
+          wheelSensitivityLoaded = false;
+        });
+    }
     const displays = Array.isArray(snapshot.displays) ? snapshot.displays : [];
     const displaySelect = $("#session-display");
     $("#session-display-field").hidden =
@@ -632,21 +649,33 @@
     return down ? 5 : 6;
   }
 
+  function pointerPosition(event) {
+    const bounds = $("#remote-screen").getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height)),
+    };
+  }
+
   async function sendPointer(event, flag, wheel) {
-    const canvas = $("#remote-screen");
-    const bounds = canvas.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) / bounds.width;
-    const y = (event.clientY - bounds.top) / bounds.height;
+    const { x, y } = pointerPosition(event);
     try {
-      await invoke("session_pointer", {
-        x: Math.min(1, Math.max(0, x)),
-        y: Math.min(1, Math.max(0, y)),
-        flag,
-        wheel,
-      });
+      await invoke("session_pointer", { x, y, flag, wheel });
     } catch (error) {
       console.warn(error);
     }
+  }
+
+  // Slint reports wheel notches as 60 logical pixels; the host accumulator
+  // turns them into whole notches at the device's gain. Horizontal travel is
+  // positive to the left, matching every host platform's native wheel sign.
+  function wheelPixels(event, vertical) {
+    const raw = vertical ? -event.deltaY : -event.deltaX;
+    if (!raw) return 0;
+    if (event.deltaMode === 1) return raw * 60;
+    if (event.deltaMode === 2) return raw * 600;
+    // A mouse notch arrives as 100–120 px in pixel mode.
+    return Math.abs(raw) >= 100 ? Math.sign(raw) * 60 : raw;
   }
 
   function showIdentity(identity) {
@@ -1684,7 +1713,17 @@
       "wheel",
       (event) => {
         event.preventDefault();
-        sendPointer(event, 7, event.deltaY < 0 ? 120 : -120);
+        const { x, y } = pointerPosition(event);
+        for (const [vertical, delta] of [
+          [true, wheelPixels(event, true)],
+          [false, wheelPixels(event, false)],
+        ]) {
+          if (delta) {
+            invoke("session_wheel", { x, y, vertical, delta }).catch((error) =>
+              console.warn(error)
+            );
+          }
+        }
       },
       { passive: false }
     );
@@ -1712,6 +1751,22 @@
         toast(String(error), true)
       );
       if (event.target.checked && audioContext) audioContext.resume();
+    });
+
+    $("#session-wheel").addEventListener("input", (event) => {
+      $("#session-wheel-value").textContent = event.target.value + "%";
+    });
+
+    $("#session-wheel").addEventListener("change", async (event) => {
+      const value = Number(event.target.value);
+      try {
+        await invoke("save_wheel_sensitivity", { percent: value });
+        wheelSensitivity = value;
+      } catch (error) {
+        event.target.value = String(wheelSensitivity);
+        $("#session-wheel-value").textContent = wheelSensitivity + "%";
+        toast(String(error), true);
+      }
     });
 
     $("#session-swap").addEventListener("change", async (event) => {
