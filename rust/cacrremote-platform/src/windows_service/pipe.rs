@@ -132,10 +132,13 @@ pub(super) struct PipeSecurity {
 
 impl PipeSecurity {
     pub(super) fn new() -> Option<Self> {
-        let sddl: Vec<u16> = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        Self::with_sddl("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)")
+    }
+
+    /// `IpcSecurityAttributes::Initialize` with an explicit SDDL; the frame
+    /// ready event grants authenticated users SYNCHRONIZE only.
+    pub(super) fn with_sddl(sddl: &str) -> Option<Self> {
+        let sddl: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
         let mut descriptor: *mut core::ffi::c_void = std::ptr::null_mut();
         // SAFETY: the SDDL is NUL-terminated and the descriptor is freed on drop.
         if unsafe {
@@ -175,6 +178,10 @@ pub(super) struct PipeClient {
     pub pipe: HANDLE,
     pub event: HANDLE,
 }
+
+// SAFETY: both are process-wide kernel handles owned solely by this value; a
+// detached client thread closes them once, and handles are not thread-affine.
+unsafe impl Send for PipeClient {}
 
 impl Drop for PipeClient {
     fn drop(&mut self) {

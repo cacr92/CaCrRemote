@@ -338,8 +338,28 @@ impl SecureDesktopSharedFrameWriter {
         header: &SecureDesktopSharedFrameHeader,
         payload: &[u8],
     ) -> Option<u32> {
+        self.publish_inner(view, header, Some(payload))
+    }
+
+    /// A pointer-only or unchanged frame: refresh the header (cursor and
+    /// sequence) without rewriting the previous payload.
+    pub fn publish_meta(
+        &mut self,
+        view: &mut [u8],
+        header: &SecureDesktopSharedFrameHeader,
+    ) -> Option<u32> {
+        self.publish_inner(view, header, None)
+    }
+
+    fn publish_inner(
+        &mut self,
+        view: &mut [u8],
+        header: &SecureDesktopSharedFrameHeader,
+        payload: Option<&[u8]>,
+    ) -> Option<u32> {
         let header_size = std::mem::size_of::<SecureDesktopSharedFrameHeader>();
-        let total = header_size.checked_add(payload.len())?;
+        let payload_len = payload.map_or(header.payload_size as usize, <[u8]>::len);
+        let total = header_size.checked_add(payload_len)?;
         if view.len() < total {
             return None;
         }
@@ -347,13 +367,18 @@ impl SecureDesktopSharedFrameWriter {
         published.magic = SECURE_DESKTOP_FRAME_MAGIC;
         published.version = SECURE_DESKTOP_FRAME_VERSION;
         published.writing = 1;
-        published.payload_size = payload.len() as u32;
+        published.payload_size = payload_len as u32;
+        // Publish the writing flag before the mapped bytes become visible.
+        std::sync::atomic::fence(Ordering::SeqCst);
         view[..header_size].copy_from_slice(header_bytes(&published));
-        view[header_size..total].copy_from_slice(payload);
+        if let Some(payload) = payload {
+            view[header_size..total].copy_from_slice(payload);
+        }
         let sequence = self.sequence.wrapping_add(1);
         self.sequence = sequence;
         published.sequence = sequence;
         published.writing = 0;
+        std::sync::atomic::fence(Ordering::SeqCst);
         view[..header_size].copy_from_slice(header_bytes(&published));
         Some(sequence)
     }

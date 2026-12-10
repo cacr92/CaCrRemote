@@ -8,6 +8,7 @@
 
 mod helper;
 mod registration;
+mod secure_capture;
 pub mod secure_input;
 mod session_helper;
 mod shared_capture;
@@ -16,6 +17,15 @@ pub use shared_capture::{
     prepare_shared_frame, SecureDesktopNv12Cache, SecureDesktopSharedFrameWriter,
     SharedCaptureConfiguration, SharedCaptureLifecycle, StartResult,
 };
+
+pub use secure_capture::{
+    crop_nv12, secure_capture_error_bytes, secure_capture_start_response,
+    secure_capture_stop_response, SecureDesktopDxgiCursorState, SECURE_CAPTURE_GPU_RETRY_MS,
+    SECURE_CAPTURE_GPU_WARMUP_MS, SECURE_CAPTURE_OWNER_LEASE_MS,
+};
+
+#[cfg(windows)]
+pub use secure_capture::{capture_secure_desktop_frame, secure_input_helper_ipc_server_loop};
 
 pub use secure_input::{
     build_secure_text_input_command, desktop_name_for_interactive_stage, desktop_switch_details,

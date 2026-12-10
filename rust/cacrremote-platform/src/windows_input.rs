@@ -98,6 +98,105 @@ pub fn sample_cursor(
     }
 }
 
+/// `ShapeFromWindowsCursor`: compare the handle with the system cursors.
+#[cfg(windows)]
+pub fn system_cursor_of(
+    cursor: windows_sys::Win32::UI::WindowsAndMessaging::HCURSOR,
+) -> SystemCursor {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        LoadCursorW, IDC_APPSTARTING, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO,
+        IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_UPARROW, IDC_WAIT,
+    };
+
+    if cursor.is_null() {
+        return SystemCursor::Other;
+    }
+    let is_system = |resource: *const u16| {
+        // SAFETY: system cursor resources live for the process lifetime.
+        !resource.is_null() && cursor == unsafe { LoadCursorW(std::ptr::null_mut(), resource) }
+    };
+    if is_system(IDC_HELP) {
+        SystemCursor::Help
+    } else if is_system(IDC_HAND) {
+        SystemCursor::Hand
+    } else if is_system(IDC_APPSTARTING) {
+        SystemCursor::AppStarting
+    } else if is_system(IDC_WAIT) {
+        SystemCursor::Wait
+    } else if is_system(IDC_CROSS) {
+        SystemCursor::Cross
+    } else if is_system(IDC_IBEAM) {
+        SystemCursor::IBeam
+    } else if is_system(IDC_NO) {
+        SystemCursor::No
+    } else if is_system(IDC_SIZEALL) {
+        SystemCursor::SizeAll
+    } else if is_system(IDC_SIZEWE) {
+        SystemCursor::SizeWe
+    } else if is_system(IDC_SIZENS) {
+        SystemCursor::SizeNs
+    } else if is_system(IDC_SIZENESW) {
+        SystemCursor::SizeNeSw
+    } else if is_system(IDC_SIZENWSE) {
+        SystemCursor::SizeNwSe
+    } else if is_system(IDC_UPARROW) {
+        SystemCursor::UpArrow
+    } else {
+        SystemCursor::Other
+    }
+}
+
+/// `WindowsCursorState::DetectDeviceAbsence`: no mouse and no Raw Input
+/// pointing device. Query failures and RDP keep the locator disabled.
+#[cfg(windows)]
+pub fn detect_device_absence() -> bool {
+    use windows_sys::Win32::UI::Input::{GetRawInputDeviceList, RAWINPUTDEVICELIST, RIM_TYPEMOUSE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_MOUSEPRESENT, SM_REMOTESESSION,
+    };
+
+    // SAFETY: both metrics have no preconditions.
+    unsafe {
+        if GetSystemMetrics(SM_MOUSEPRESENT) != 0 || GetSystemMetrics(SM_REMOTESESSION) != 0 {
+            return false;
+        }
+    }
+    let mut count = 0u32;
+    // SAFETY: a null list asks only for the device count.
+    if unsafe {
+        GetRawInputDeviceList(
+            std::ptr::null_mut(),
+            &mut count,
+            std::mem::size_of::<RAWINPUTDEVICELIST>() as u32,
+        )
+    } == u32::MAX
+        || count > 4096
+    {
+        return false;
+    }
+    if count == 0 {
+        return true;
+    }
+    let mut devices: Vec<RAWINPUTDEVICELIST> = (0..count)
+        // SAFETY: all-zero is a valid RAWINPUTDEVICELIST.
+        .map(|_| unsafe { std::mem::zeroed() })
+        .collect();
+    // SAFETY: the buffer holds `count` writable entries.
+    let read = unsafe {
+        GetRawInputDeviceList(
+            devices.as_mut_ptr(),
+            &mut count,
+            std::mem::size_of::<RAWINPUTDEVICELIST>() as u32,
+        )
+    };
+    if read == u32::MAX || read > devices.len() as u32 {
+        return false;
+    }
+    !devices[..read as usize]
+        .iter()
+        .any(|device| device.dwType == RIM_TYPEMOUSE)
+}
+
 /// `WindowsCursorState::NoPointingDevice`: at most one probe per second and
 /// two consecutive absent observations.
 #[derive(Debug, Default)]

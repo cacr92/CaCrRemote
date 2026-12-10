@@ -156,6 +156,22 @@ impl ScopedInteractiveDesktop {
         &self.name
     }
 
+    /// `IsInputDesktop`: the bound desktop is still the one receiving input.
+    pub fn is_input_desktop(&self) -> bool {
+        if self.name.is_empty() {
+            return false;
+        }
+        // SAFETY: the returned handle is closed below and only read.
+        let input = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
+        if input.is_null() {
+            return false;
+        }
+        let name = desktop_name(input);
+        // SAFETY: the handle was opened by this call.
+        unsafe { CloseDesktop(input) };
+        self.name.eq_ignore_ascii_case(&name)
+    }
+
     pub fn is_receiving_input(&self) -> bool {
         let mut receiving = 0i32;
         !self.desktop.is_null()

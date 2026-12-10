@@ -832,14 +832,12 @@ mod windows_imp {
         };
 
         if parsed.run_secure_input_helper {
-            // shortcut: the secure input helper, which also serves secure
-            // desktop frames, lands with the capture unit; until then this
-            // mode starts nothing and exits with 2.
+            super::super::secure_input_helper_ipc_server_loop(stop_event, current_session_id);
             if !stop_event.is_null() {
                 // SAFETY: the event was opened above.
                 unsafe { CloseHandle(stop_event) };
             }
-            return 2;
+            return 0;
         }
 
         let status = HelperStatus {

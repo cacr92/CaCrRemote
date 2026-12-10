@@ -234,7 +234,7 @@ fn copy_desktop(
 
 /// `DrawCursorInCapture`: the cursor bitmap's top-left is its hotspot offset
 /// from the screen position, and only icons intersecting the frame are drawn.
-pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: usize) {
+pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: usize) -> bool {
     let mut cursor: CURSORINFO = unsafe { zeroed() };
     cursor.cbSize = size_of::<CURSORINFO>() as u32;
     // SAFETY: the structure is initialized and writable.
@@ -242,12 +242,12 @@ pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: 
         || cursor.flags & CURSOR_SHOWING == 0
         || cursor.hCursor.is_null()
     {
-        return;
+        return false;
     }
     let mut icon: ICONINFO = unsafe { zeroed() };
     // SAFETY: `hCursor` is a live cursor handle from GetCursorInfo.
     if unsafe { GetIconInfo(cursor.hCursor, &mut icon) } == 0 {
-        return;
+        return false;
     }
     // GetIconInfo allocates both bitmaps; delete them when leaving.
     let _bitmaps = IconBitmaps {
@@ -260,7 +260,7 @@ pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: 
         icon.hbmColor
     };
     if bitmap_handle.is_null() {
-        return;
+        return false;
     }
     let mut bitmap: BITMAP = unsafe { zeroed() };
     // SAFETY: the bitmap handle is live and the writable output is sized.
@@ -272,7 +272,7 @@ pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: 
         )
     } == 0
     {
-        return;
+        return false;
     }
     let cursor_height = if icon.hbmColor.is_null() {
         bitmap.bmHeight / 2
@@ -294,7 +294,7 @@ pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: 
         (icon.xHotspot as i32, icon.yHotspot as i32),
         (bitmap.bmWidth, cursor_height),
     ) else {
-        return;
+        return false;
     };
     // SAFETY: the destination DC and cursor handle are live for this call.
     unsafe {
@@ -310,6 +310,7 @@ pub(crate) fn draw_cursor(dc: HDC, display: &DisplayInfo, width: usize, height: 
             DI_NORMAL,
         );
     }
+    true
 }
 
 struct IconBitmaps {

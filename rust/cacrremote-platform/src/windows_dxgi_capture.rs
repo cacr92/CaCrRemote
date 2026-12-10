@@ -160,7 +160,7 @@ impl Drop for DxgiCapturer {
 
 /// The adapter and attached output that drive `monitor`; outputs may move
 /// between adapters, so the pair is looked up together.
-fn output_for_monitor(monitor: usize) -> Result<(IDXGIAdapter, IDXGIOutput), String> {
+pub(crate) fn output_for_monitor(monitor: usize) -> Result<(IDXGIAdapter, IDXGIOutput), String> {
     // SAFETY: factory creation has no preconditions.
     let factory: IDXGIFactory1 =
         unsafe { CreateDXGIFactory1() }.map_err(|error| error.to_string())?;
@@ -188,7 +188,7 @@ fn output_for_monitor(monitor: usize) -> Result<(IDXGIAdapter, IDXGIOutput), Str
 
 /// The duplication of the output that drives `monitor`. The device must belong
 /// to that output's adapter; DXGI returns an error otherwise.
-fn duplicate_output(
+pub(crate) fn duplicate_output(
     device: &ID3D11Device,
     monitor: usize,
 ) -> Result<IDXGIOutputDuplication, String> {
@@ -201,7 +201,7 @@ fn duplicate_output(
 
 /// An HDR duplication that keeps FP16; DXGI may still negotiate BGRA8, whose
 /// highlights are already clipped, so that output is left to WGC.
-fn duplicate_hdr_output(
+pub(crate) fn duplicate_hdr_output(
     device: &ID3D11Device,
     monitor: usize,
 ) -> Result<IDXGIOutputDuplication, String> {
@@ -220,7 +220,9 @@ fn duplicate_hdr_output(
     Ok(duplication)
 }
 
-fn create_device(adapter: &IDXGIAdapter) -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
+pub(crate) fn create_device(
+    adapter: &IDXGIAdapter,
+) -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
     let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
     let mut device: Option<ID3D11Device> = None;
     let mut context: Option<ID3D11DeviceContext> = None;
@@ -532,7 +534,13 @@ fn composite(
 
 /// Copies `height` rows of `row_bytes` from a source whose rows are `pitch`
 /// bytes apart, dropping the padding, into a tightly packed buffer.
-fn pack_rows(source: &[u8], pitch: usize, row_bytes: usize, height: usize, out: &mut Vec<u8>) {
+pub(crate) fn pack_rows(
+    source: &[u8],
+    pitch: usize,
+    row_bytes: usize,
+    height: usize,
+    out: &mut Vec<u8>,
+) {
     out.clear();
     if pitch == 0 {
         return;

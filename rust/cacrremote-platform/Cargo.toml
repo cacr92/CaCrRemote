@@ -9,6 +9,7 @@ description = "CaCrRemote platform capture and input backends, ported from apps/
 [dependencies]
 cacrremote-minirtc-sys = { path = "../cacrremote-minirtc-sys" }
 cacrremote-wire = { path = "../cacrremote-wire" }
+serde_json = "1.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -133,6 +134,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_Accessibility",
   "Win32_UI_Controls",
   "Win32_UI_HiDpi",
+  "Win32_UI_Input",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Input_Pointer",
   "Win32_UI_Shell",
