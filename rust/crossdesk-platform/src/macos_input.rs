@@ -13,7 +13,7 @@ use objc2_core_graphics::{
     CGEventTapLocation, CGEventType, CGMouseButton, CGScrollEventUnit,
 };
 
-pub const INJECTED_EVENT_MARKER: i64 = 0x0043_524f_5353_4445;
+pub const INJECTED_EVENT_MARKER: i64 = 0x4352_4f53_5344_4553;
 const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
 const DOUBLE_CLICK_MAX_DISTANCE: i32 = 8;
 const MAX_CLICK_STATE: i32 = 3;

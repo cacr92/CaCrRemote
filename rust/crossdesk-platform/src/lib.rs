@@ -18,7 +18,11 @@ pub mod macos_input;
 #[cfg(target_os = "macos")]
 pub mod macos_paths;
 #[cfg(target_os = "macos")]
+pub mod macos_privacy;
+#[cfg(target_os = "macos")]
 pub mod macos_privacy_capture;
+#[cfg(target_os = "macos")]
+pub mod macos_privacy_display;
 pub mod macos_resolution;
 #[cfg(target_os = "macos")]
 pub mod macos_sck;
@@ -29,6 +33,7 @@ pub mod macos_system_info;
 #[cfg(target_os = "macos")]
 pub mod macos_update;
 pub mod nv12_scaler;
+pub mod privacy_controller;
 pub mod sdr_color;
 #[cfg(unix)]
 pub mod single_instance;

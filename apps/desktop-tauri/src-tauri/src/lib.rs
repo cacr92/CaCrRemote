@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use crossdesk_core::build_identity::build_identity;
 use crossdesk_core::config_center::{
-    ConfigCenter, ConnectionMode, Language, LoadMode, ProxyMode, ProxySettings,
+    ConfigCenter, ConnectionMode, Language, LoadMode, PrivacyScreenMode, ProxyMode, ProxySettings,
     VIDEO_ENCODE_FORMATS,
 };
 use crossdesk_core::diagnostic_export::{self, DiagnosticLogDirectories, ExportError};
@@ -80,6 +80,7 @@ struct SettingsDto {
     daemon: bool,
     privacy_screen: bool,
     privacy_local_unlock: bool,
+    privacy_mode: i32,
     lock_on_disconnect: bool,
     trusted_devices_only: bool,
     save_remote_previews: bool,
@@ -118,6 +119,7 @@ impl SettingsDto {
             daemon: config.is_daemon_enabled(),
             privacy_screen: config.is_privacy_screen_enabled(),
             privacy_local_unlock: config.is_privacy_local_unlock_allowed(),
+            privacy_mode: privacy_mode_index(config),
             lock_on_disconnect: config.is_lock_on_disconnect(),
             trusted_devices_only: config.is_trusted_devices_only(),
             save_remote_previews: config.is_save_remote_previews(),
@@ -156,6 +158,7 @@ impl SettingsDto {
         config.set_daemon(self.daemon);
         config.set_privacy_screen(self.privacy_screen);
         config.set_privacy_local_unlock(self.privacy_local_unlock);
+        apply_privacy_mode(config, self.privacy_mode);
         config.set_lock_on_disconnect(self.lock_on_disconnect);
         config.set_trusted_devices_only(self.trusted_devices_only);
         config.set_save_remote_previews(self.save_remote_previews);
@@ -195,6 +198,39 @@ fn proxy_mode_value(mode: ProxyMode) -> i32 {
         ProxyMode::System => 1,
         ProxyMode::Manual => 2,
         ProxyMode::SignalingOnly => 3,
+    }
+}
+
+/// Settings transport for the privacy mode: 0 cover, 1 black, 2 display off.
+fn privacy_mode_index(config: &ConfigCenter) -> i32 {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        match config.privacy_screen_mode() {
+            PrivacyScreenMode::Cover => 0,
+            PrivacyScreenMode::Black => 1,
+            PrivacyScreenMode::DisplayOff => 2,
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = config;
+        0
+    }
+}
+
+fn apply_privacy_mode(config: &mut ConfigCenter, mode: i32) {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        let mode = match mode {
+            1 => PrivacyScreenMode::Black,
+            2 => PrivacyScreenMode::DisplayOff,
+            _ => PrivacyScreenMode::Cover,
+        };
+        config.set_privacy_screen_mode(mode);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (config, mode);
     }
 }
 
@@ -283,6 +319,9 @@ fn save_settings(
     state
         .host
         .set_lock_on_disconnect(settings.lock_on_disconnect);
+    if let Ok(config) = state.config.lock() {
+        state.host.set_privacy_settings(&config);
+    }
     Ok(())
 }
 
@@ -1035,6 +1074,18 @@ fn initialize() -> AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Display-off privacy re-executes this binary as a guard child; it must
+    // never reach the window or the single-instance locks.
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().any(|argument| {
+        argument.to_str().is_some_and(|argument| {
+            argument == crossdesk_platform::macos_privacy_display::GUARD_ARGUMENT
+        })
+    }) {
+        std::process::exit(
+            crossdesk_platform::macos_privacy_display::run_mac_privacy_display_guard(),
+        );
+    }
     // One instance per user, matching the desktop launcher; the update helper
     // waits on these same locks after the window closes.
     #[cfg(target_os = "macos")]
@@ -1239,6 +1290,7 @@ mod tests {
         settings.proxy_url = "http://127.0.0.1:3128".into();
         settings.signal_server_port = 9500;
         settings.privacy_screen = true;
+        settings.privacy_mode = 2;
         settings.trusted_devices_only = true;
         settings.clipboard_sync = true;
         settings.language_setting = 11;
@@ -1254,6 +1306,8 @@ mod tests {
         assert_eq!(loaded.proxy_url, "http://127.0.0.1:3128");
         assert_eq!(loaded.signal_server_port, 9500);
         assert!(loaded.privacy_screen);
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        assert_eq!(loaded.privacy_mode, 2);
         assert!(loaded.trusted_devices_only);
         assert!(loaded.clipboard_sync);
         assert_eq!(loaded.language_setting, 11);

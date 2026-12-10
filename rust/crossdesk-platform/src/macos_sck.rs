@@ -3,7 +3,8 @@
 //!
 //! Builds one SCStream for a display, receives NV12 sample buffers on a
 //! background queue and forwards tightly packed frames. Privacy cover
-//! exclusion, display switching and idle refresh stay in the caller.
+//! exclusions are published by the privacy backend and applied here; display
+//! switching and idle refresh stay in the caller.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
@@ -27,10 +28,11 @@ use objc2_core_video::{
 use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate,
-    SCStreamOutput, SCStreamOutputType,
+    SCStreamOutput, SCStreamOutputType, SCWindow,
 };
 
 use crate::macos_capture::{classify_capture_error, copy_biplanar_to_nv12, CaptureInterruption};
+use crate::macos_privacy_capture::{MacPrivacyCapture, MacPrivacyCaptureState};
 use crate::sdr_color::SdrColor;
 use crate::video_resolution::{fit_video_resolution, VideoResolutionLimits, MAX_VIDEO_PIXELS};
 
@@ -282,6 +284,7 @@ pub struct SckCapturer {
     display_id: u32,
     fps: u32,
     show_cursor: bool,
+    privacy_revision: u64,
 }
 
 impl SckCapturer {
@@ -379,6 +382,7 @@ impl SckCapturer {
             display_id,
             fps,
             show_cursor,
+            privacy_revision: 0,
         })
     }
 
@@ -428,6 +432,74 @@ impl SckCapturer {
         }
     }
 
+    /// Applies published privacy exclusions to the running stream. Returns
+    /// `Ok(false)` while an excluded window is not enumerable yet, so the
+    /// caller retries without acknowledging the revision.
+    pub fn sync_privacy_filter(
+        &mut self,
+        privacy: &Mutex<MacPrivacyCapture>,
+    ) -> Result<bool, String> {
+        let snapshot = privacy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .snapshot();
+        if snapshot.revision == self.privacy_revision {
+            return Ok(true);
+        }
+        let content = shareable_content()?;
+        let excluded_ids = privacy_exclusions(&snapshot, self.show_cursor);
+        let displays = unsafe { content.displays() };
+        let display = unsafe {
+            displays
+                .iter()
+                .find(|display| display.displayID() == self.display_id)
+        }
+        .ok_or_else(|| format!("Display {} is not capturable", self.display_id))?;
+        let windows = unsafe { content.windows() };
+        let excluded: Vec<Retained<SCWindow>> = windows
+            .iter()
+            .filter(|window| {
+                // SAFETY: SCWindow exposes its window id as a plain property.
+                excluded_ids.contains(&unsafe { window.windowID() })
+            })
+            .collect();
+        let complete = excluded.len() == excluded_ids.len();
+        let filter = unsafe {
+            SCContentFilter::initWithDisplay_excludingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &NSArray::from_retained_slice(&excluded),
+            )
+        };
+        let (sender, receiver) = mpsc::channel();
+        let completion = RcBlock::new(move |error: *mut NSError| {
+            let result = unsafe {
+                error
+                    .as_ref()
+                    .map(|error| Err(ns_error_string(error)))
+                    .unwrap_or(Ok(()))
+            };
+            let _ = sender.send(result);
+        });
+        unsafe {
+            self.stream
+                .updateContentFilter_completionHandler(&filter, Some(&completion));
+        }
+        match receiver.recv_timeout(CAPTURE_START_TIMEOUT) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return Err(error),
+            Err(_) => return Err("Timed out updating the privacy capture filter".to_string()),
+        }
+        if complete {
+            self.privacy_revision = snapshot.revision;
+            privacy
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .acknowledge(snapshot.revision);
+        }
+        Ok(complete)
+    }
+
     /// The reason the stream stopped, if ScreenCaptureKit reported one.
     pub fn take_interruption(&self) -> Option<CaptureInterruption> {
         self.sink
@@ -457,6 +529,16 @@ impl SckCapturer {
     }
 }
 
+/// Window ids the capture must not include; the local cursor sprite is hidden
+/// from the stream unless this stream embeds the cursor.
+fn privacy_exclusions(snapshot: &MacPrivacyCaptureState, show_cursor: bool) -> Vec<u32> {
+    let mut ids = snapshot.excluded_windows.clone();
+    if !show_cursor && snapshot.cursor_window != 0 {
+        ids.push(snapshot.cursor_window);
+    }
+    ids
+}
+
 impl Drop for SckCapturer {
     fn drop(&mut self) {
         self.stop();
@@ -474,5 +556,16 @@ mod tests {
             result.err().as_deref(),
             Some("Capture frame rate must be positive")
         );
+    }
+
+    #[test]
+    fn the_cursor_sprite_is_excluded_only_without_an_embedded_cursor() {
+        let state = MacPrivacyCaptureState {
+            excluded_windows: vec![7, 9],
+            cursor_window: 3,
+            ..MacPrivacyCaptureState::default()
+        };
+        assert_eq!(privacy_exclusions(&state, true), vec![7, 9]);
+        assert_eq!(privacy_exclusions(&state, false), vec![7, 9, 3]);
     }
 }

@@ -15,8 +15,48 @@ libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSEnumerator", "NSError", "NSString", "block2"] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSAttributedString",
+  "NSBezierPath",
+  "NSColor",
+  "NSControl",
+  "NSCursor",
+  "NSEvent",
+  "NSFont",
+  "NSFontDescriptor",
+  "NSGraphics",
+  "NSGraphicsContext",
+  "NSImage",
+  "NSImageRep",
+  "NSImageView",
+  "NSPanel",
+  "NSParagraphStyle",
+  "NSPasteboard",
+  "NSResponder",
+  "NSScreen",
+  "NSText",
+  "NSStringDrawing",
+  "NSView",
+  "NSWindow",
+] }
+objc2-foundation = { version = "0.3", features = [
+  "NSArray",
+  "NSAttributedString",
+  "NSBundle",
+  "NSDate",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSFileManager",
+  "NSGeometry",
+  "NSPathUtilities",
+  "NSProcessInfo",
+  "NSRunLoop",
+  "NSString",
+  "NSTimer",
+  "NSValue",
+  "block2",
+] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-media = "0.3"

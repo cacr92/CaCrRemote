@@ -48,6 +48,7 @@
     $("#proxy-credential").value = settings.proxyCredential;
     $("#privacy-screen").checked = settings.privacyScreen;
     $("#privacy-unlock").checked = settings.privacyLocalUnlock;
+    $("#privacy-mode").value = String(settings.privacyMode ?? 0);
     $("#lock-on-disconnect").checked = settings.lockOnDisconnect;
     $("#trusted-only").checked = settings.trustedDevicesOnly;
     $("#save-previews").checked = settings.saveRemotePreviews;
@@ -88,6 +89,7 @@
       proxyCredential: $("#proxy-credential").value,
       privacyScreen: $("#privacy-screen").checked,
       privacyLocalUnlock: $("#privacy-unlock").checked,
+      privacyMode: Number($("#privacy-mode").value),
       lockOnDisconnect: $("#lock-on-disconnect").checked,
       trustedDevicesOnly: $("#trusted-only").checked,
       saveRemotePreviews: $("#save-previews").checked,
@@ -1986,6 +1988,15 @@
         await listen("file-transfer", (event) => renderFileTransfers(event.payload));
         await listen("file-send", (event) => renderFileSend(event.payload));
         await listen("open-settings", () => selectView("settings"));
+        await listen("settings-changed", async () => {
+          try {
+            settings = await invoke("settings");
+            populateForm();
+            showConnectionState();
+          } catch (error) {
+            toast(String(error), true);
+          }
+        });
         await listen("tauri://drag-drop", sendDroppedFiles);
       }
       showBuild(info);

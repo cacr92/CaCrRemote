@@ -47,6 +47,7 @@ pub mod net_traffic_stats;
 pub mod pointer_motion;
 pub mod preview_subscriptions;
 pub mod privacy;
+pub use crossdesk_platform::privacy_controller;
 pub mod private_file;
 pub mod rd_log;
 pub mod received_video_stats;

@@ -34,7 +34,7 @@ cargo build
 cargo run
 ```
 
-Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the submodule or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CROSSDESK_VERSION` and `CROSSDESK_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and ship `crossdesk_updater` beside the main executable so the signed update check and installer work. Windows/Linux backends, the privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen and inject input, and the updater can download and run the system installer.
+Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the submodule or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CROSSDESK_VERSION` and `CROSSDESK_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and ship `crossdesk_updater` beside the main executable so the signed update check and installer work. Windows/Linux backends, the Windows privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen, inject input and run the privacy screen (cover, black screen, display off), and the updater can download and run the system installer.
 
 ## Windows
 

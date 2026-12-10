@@ -19,7 +19,9 @@ use crossdesk_controller::file_transfer_core::{
 };
 use crossdesk_core::announcement_inbox::{AnnouncementInbox, Snapshot as InboxSnapshot};
 use crossdesk_core::clipboard_controller::ClipboardController;
-use crossdesk_core::config_center::{ConfigCenter, ProxyMode, ProxySettings, VideoEncodeFormat};
+use crossdesk_core::config_center::{
+    ConfigCenter, PrivacyScreenMode, ProxyMode, ProxySettings, VideoEncodeFormat,
+};
 use crossdesk_core::controller_trust::{Action, ControllerTrust};
 use crossdesk_core::device_presence::build_device_presence_request;
 use crossdesk_core::gui_state::{DevicePresenceCache, DisconnectLockPolicy};
@@ -27,11 +29,20 @@ use crossdesk_core::host_session::{
     DataOutcome, FrameSource, HostFrame, HostOptions, HostSession, HostTransport,
 };
 use crossdesk_core::log_warn;
+use crossdesk_core::privacy::PrivacySessionPolicy;
 use crossdesk_core::recent_connections_store;
 use crossdesk_core::remote_input::{InputBackend, InputOutcome};
 use crossdesk_core::trusted_devices::TrustedDevices;
 use crossdesk_minirtc::{
     ConnectionStatus, Peer, PeerConfig, PeerEvents, SignalStatus, TurnMode, VideoCodec,
+};
+use crossdesk_platform::privacy_controller::{
+    Factory as PrivacyFactory, PrivacyController, PrivacyScreenText,
+};
+#[cfg(target_os = "macos")]
+use crossdesk_platform::{
+    macos_privacy::{create_mac_privacy_backend, MainThreadDispatcher},
+    macos_privacy_capture::MacPrivacyCapture,
 };
 use crossdesk_wire::constants::{
     CLIPBOARD_FILES_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
@@ -40,11 +51,12 @@ use crossdesk_wire::constants::{
 use crossdesk_wire::cursor::HostPlatform;
 use crossdesk_wire::display_stream_id::make_display_stream_id;
 use crossdesk_wire::remote_action::{
-    HostDisplay, HostInfo, Payload, PrivacyCommandFlag, RemoteAction,
+    HostDisplay, HostInfo, Payload, PrivacyCommand, PrivacyCommandFlag, PrivacyState,
+    PrivacyStatus, RemoteAction,
 };
 use crossdesk_wire::web_clipboard;
 use serde::Serialize;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 use crate::clipboard::{ClipboardState, HostClipboard, PlatformClipboard};
 use crate::transfers::{FileTransferDto, Transfers};
@@ -96,6 +108,209 @@ impl From<InboxSnapshot> for AnnouncementSnapshot {
     }
 }
 
+/// Privileged AppKit work queued onto Tauri's main thread.
+#[cfg(target_os = "macos")]
+struct TauriDispatcher(tauri::AppHandle);
+
+#[cfg(target_os = "macos")]
+impl MainThreadDispatcher for TauriDispatcher {
+    fn run_on_main(&self, task: Box<dyn FnOnce() + Send>) {
+        let _ = self.0.run_on_main_thread(task);
+    }
+}
+
+/// Host privacy wiring: the controller worker plus the capture state its macOS
+/// backend publishes to the ScreenCaptureKit streams.
+struct HostPrivacy {
+    controller: Arc<PrivacyController>,
+    #[cfg(target_os = "macos")]
+    capture: Arc<Mutex<MacPrivacyCapture>>,
+}
+
+impl HostPrivacy {
+    fn new(app: &tauri::AppHandle, text: PrivacyScreenText) -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            let capture = Arc::new(Mutex::new(MacPrivacyCapture::default()));
+            let shared = Arc::clone(&capture);
+            let dispatcher: Arc<dyn MainThreadDispatcher> = Arc::new(TauriDispatcher(app.clone()));
+            let factory: PrivacyFactory = Arc::new(move || {
+                create_mac_privacy_backend(Arc::clone(&shared), Arc::clone(&dispatcher))
+            });
+            let controller = Arc::new(PrivacyController::new(factory));
+            controller.set_text(text);
+            Self {
+                controller,
+                capture,
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (app, text);
+            let factory: PrivacyFactory = Arc::new(|| None);
+            let controller = Arc::new(PrivacyController::new(factory));
+            Self { controller }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn capture(&self) -> &Mutex<MacPrivacyCapture> {
+        &self.capture
+    }
+
+    #[cfg(target_os = "macos")]
+    fn display_off_target(&self) -> u32 {
+        self.capture
+            .lock()
+            .map(|capture| capture.snapshot().display_off_target)
+            .unwrap_or(0)
+    }
+}
+
+fn privacy_mode(config: &ConfigCenter) -> PrivacyScreenMode {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        config.privacy_screen_mode()
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = config;
+        PrivacyScreenMode::Cover
+    }
+}
+
+/// The text painted on a live cover, localized like the C++ runtime.
+fn privacy_screen_text(config: &ConfigCenter) -> PrivacyScreenText {
+    let catalog: serde_json::Value =
+        serde_json::from_str(crate::LANGUAGES).unwrap_or(serde_json::Value::Null);
+    let language = crate::tray_language(config, &catalog);
+    let mode = privacy_mode(config);
+    PrivacyScreenText {
+        unlock_hint: crate::catalog_label(&catalog, "按下快捷键，解除隐私屏", &language),
+        locked_hint: crate::catalog_label(&catalog, "隐私屏已开启，本机解锁已禁用", &language),
+        allow_local_unlock: config.is_privacy_local_unlock_allowed(),
+        black_screen: mode == PrivacyScreenMode::Black,
+        display_off: mode == PrivacyScreenMode::DisplayOff,
+    }
+}
+
+/// Enables or drops privacy after every connected controller's support changed.
+fn apply_privacy_admission(
+    policy: &PrivacySessionPolicy,
+    controller: &PrivacyController,
+    automatic: bool,
+    automatic_privacy: bool,
+) {
+    if !policy.can_enable() {
+        controller.disable();
+    } else if automatic && automatic_privacy {
+        controller.enable_on_connection();
+    }
+}
+
+/// Consumes a controller's announcement: clipboard support and the privacy
+/// capability that gates automatic activation.
+fn handle_host_information(
+    controller: &str,
+    info: &HostInfo,
+    clipboard_state: &ClipboardState,
+    policy: &mut PrivacySessionPolicy,
+    privacy: &PrivacyController,
+    automatic_privacy: bool,
+) {
+    clipboard_state.set_support(controller, info.supports_chunked_clipboard_text);
+    let automatic = policy.set_supported(controller, info.supports_privacy_screen);
+    apply_privacy_admission(policy, privacy, automatic, automatic_privacy);
+}
+
+/// Applies one admitted controller command, as `HandlePrivacy` does.
+fn handle_privacy_command(
+    app: &tauri::AppHandle,
+    policy: &PrivacySessionPolicy,
+    controller: &PrivacyController,
+    command: PrivacyCommand,
+) {
+    match command.flag {
+        PrivacyCommandFlag::Enable => {
+            if policy.can_enable() {
+                controller.enable(command.block_local_input, false);
+            }
+        }
+        PrivacyCommandFlag::Lock => {
+            if policy.can_enable() {
+                let state = app.state::<crate::AppState>();
+                let saved = state.config.lock().map(|mut config| {
+                    // Locking persists the disabled local unlock before the
+                    // cover restarts, so the shortcut stays off after a crash.
+                    let saved = config.set_privacy_local_unlock(false);
+                    (saved, privacy_screen_text(&config))
+                });
+                match saved {
+                    Ok((true, text)) => {
+                        controller.set_text(text);
+                        controller.enable(true, true);
+                        let _ = app.emit("settings-changed", ());
+                    }
+                    _ => controller.reject_command(
+                        "Could not save the local privacy unlock setting; try again",
+                    ),
+                }
+            }
+        }
+        PrivacyCommandFlag::Disable => controller.disable(),
+        PrivacyCommandFlag::Query => {}
+    }
+}
+
+/// The status sent to controllers: without a supporting connected controller
+/// set even a ready backend is reported unsupported.
+fn published_privacy_status(status: PrivacyStatus, policy: &PrivacySessionPolicy) -> PrivacyStatus {
+    if !policy.can_enable() {
+        return PrivacyStatus {
+            state: PrivacyState::Unsupported,
+            supported: false,
+            input_block_supported: false,
+            reason: "A connected controller does not support privacy screen".into(),
+            ..status
+        };
+    }
+    status
+}
+
+/// Reports privacy state to every controller that supports it. A revision
+/// change goes out at once; an unchanged state repeats once a second.
+fn broadcast_privacy_status(
+    slot: &Arc<Mutex<Option<Peer>>>,
+    policy: &PrivacySessionPolicy,
+    controller: &PrivacyController,
+    controllers: &[String],
+    last_revision: &mut u32,
+    last_tick: &mut Option<Instant>,
+    now: Instant,
+) {
+    let status = published_privacy_status(controller.snapshot(), policy);
+    if let Some(tick) = *last_tick {
+        if status.revision == *last_revision && now.duration_since(tick) < Duration::from_secs(1) {
+            return;
+        }
+    }
+    let message = RemoteAction {
+        payload: Payload::PrivacyStatus(status.clone()),
+        ..RemoteAction::default()
+    }
+    .to_json();
+    let mut sent = true;
+    for id in controllers {
+        if !send_reliable(slot, id, CONTROL_STREAM, message.as_bytes()) {
+            sent = false;
+        }
+    }
+    if sent {
+        *last_revision = status.revision;
+        *last_tick = Some(now);
+    }
+}
+
 /// The desktop hosts at most one controlled session.
 #[derive(Default)]
 pub struct Host {
@@ -107,6 +322,8 @@ pub struct Host {
     presence: Arc<Mutex<DevicePresenceCache>>,
     transfers: Arc<Transfers>,
     lock_on_disconnect: Arc<AtomicBool>,
+    privacy: Arc<Mutex<Option<Arc<PrivacyController>>>>,
+    automatic_privacy: Arc<AtomicBool>,
 }
 
 impl Host {
@@ -178,6 +395,13 @@ impl Host {
         if let Ok(mut current) = self.clipboard.lock() {
             *current = Some(clipboard.clone());
         }
+        let privacy = HostPrivacy::new(app, privacy_screen_text(config));
+        let automatic_privacy = config.is_privacy_screen_enabled();
+        self.automatic_privacy
+            .store(automatic_privacy, Ordering::Relaxed);
+        if let Ok(mut current) = self.privacy.lock() {
+            *current = Some(Arc::clone(&privacy.controller));
+        }
         let snapshot = Arc::clone(&self.snapshot);
         {
             let mut current = snapshot.lock().map_err(|_| "Host unavailable")?;
@@ -209,6 +433,8 @@ impl Host {
             Arc::clone(&self.lock_on_disconnect),
             trust,
             recent_directory.to_path_buf(),
+            privacy,
+            Arc::clone(&self.automatic_privacy),
         );
         Ok(self.snapshot())
     }
@@ -221,6 +447,11 @@ impl Host {
             if let Some(clipboard) = current.take() {
                 clipboard.shutdown();
             }
+        }
+        // The worker thread holds the other controller handle and drops it
+        // when it exits, which lets the backend recover.
+        if let Ok(mut privacy) = self.privacy.lock() {
+            privacy.take();
         }
         if let Ok(mut snapshot) = self.snapshot.lock() {
             snapshot.running = false;
@@ -244,6 +475,21 @@ impl Host {
     /// Applies the lock-on-disconnect setting to a running host.
     pub fn set_lock_on_disconnect(&self, enabled: bool) {
         self.lock_on_disconnect.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Applies privacy text and mode settings to a running privacy screen.
+    pub fn set_privacy_text(&self, text: PrivacyScreenText) {
+        let controller = self.privacy.lock().ok().and_then(|current| current.clone());
+        if let Some(controller) = controller {
+            controller.set_text(text);
+        }
+    }
+
+    /// Applies the privacy settings to a running host and its next session.
+    pub fn set_privacy_settings(&self, config: &ConfigCenter) {
+        self.automatic_privacy
+            .store(config.is_privacy_screen_enabled(), Ordering::Relaxed);
+        self.set_privacy_text(privacy_screen_text(config));
     }
 
     /// Current announcement inbox state for the window.
@@ -610,6 +856,8 @@ fn spawn(
     lock_on_disconnect: Arc<AtomicBool>,
     mut trust: ControllerTrust,
     recent_directory: PathBuf,
+    privacy: HostPrivacy,
+    automatic_privacy: Arc<AtomicBool>,
 ) {
     thread::spawn(move || {
         let transmission_id = peer_config.user_id.clone();
@@ -620,7 +868,7 @@ fn spawn(
             return;
         }
         let queues = Arc::new(Queues::new(displays.len()));
-        let capturers = start_capture(&queues, &displays, fps);
+        let mut capturers = start_capture(&queues, &displays, fps);
         if capturers.is_empty() {
             finish(
                 &app,
@@ -630,11 +878,12 @@ fn spawn(
             );
             return;
         }
+        privacy.controller.capture_changed(true);
         let info = host_information(&displays, fps);
         let mut host = HostSession::new(
             input_backend(&displays),
             PeerSlot(Arc::clone(&slot)),
-            SharedQueues(queues),
+            SharedQueues(Arc::clone(&queues)),
             HostOptions {
                 displays: displays.len(),
                 fps,
@@ -702,6 +951,13 @@ fn spawn(
 
         let mut last_status = Instant::now();
         let mut transfers_version = transfers.version();
+        let mut privacy_policy = PrivacySessionPolicy::new();
+        let mut last_privacy_revision = 0u32;
+        let mut last_privacy_tick: Option<Instant> = None;
+        #[cfg(target_os = "macos")]
+        let mut capture_target: Option<u32> = None;
+        #[cfg(target_os = "macos")]
+        let mut last_privacy_filter: Option<Instant> = None;
         while running.load(Ordering::Relaxed) && ticket.load(Ordering::Relaxed) == mine {
             let now = Instant::now();
             loop {
@@ -751,6 +1007,14 @@ fn spawn(
                                 host.controller_connected(&controller);
                                 lock_request.connected(&controller);
                             }
+                            let automatic = privacy_policy
+                                .connected(&controller, automatic_privacy.load(Ordering::Relaxed));
+                            apply_privacy_admission(
+                                &privacy_policy,
+                                &privacy.controller,
+                                automatic,
+                                automatic_privacy.load(Ordering::Relaxed),
+                            );
                         }
                         ConnectionStatus::Disconnected
                         | ConnectionStatus::Failed
@@ -765,6 +1029,13 @@ fn spawn(
                             lock_request.disconnected(
                                 &controller,
                                 lock_on_disconnect.load(Ordering::Relaxed),
+                            );
+                            privacy_policy.disconnected(&controller);
+                            apply_privacy_admission(
+                                &privacy_policy,
+                                &privacy.controller,
+                                false,
+                                automatic_privacy.load(Ordering::Relaxed),
                             );
                         }
                         _ => {}
@@ -798,11 +1069,29 @@ fn spawn(
                                 // Browser requests and capability queries.
                             } else {
                                 let outcome = host.data(&controller, &stream, &data, now);
-                                if let DataOutcome::HostInformation(info) = outcome {
-                                    clipboard_state.set_support(
+                                match outcome {
+                                    DataOutcome::HostInformation(info) => handle_host_information(
                                         &controller,
-                                        info.supports_chunked_clipboard_text,
-                                    );
+                                        &info,
+                                        &clipboard_state,
+                                        &mut privacy_policy,
+                                        &privacy.controller,
+                                        automatic_privacy.load(Ordering::Relaxed),
+                                    ),
+                                    DataOutcome::PrivacyCommand(command) => {
+                                        // Only a controller that advertised
+                                        // privacy support may drive the screen.
+                                        if privacy_policy.supports(&controller) {
+                                            handle_privacy_command(
+                                                &app,
+                                                &privacy_policy,
+                                                &privacy.controller,
+                                                command,
+                                            );
+                                            last_privacy_tick = None;
+                                        }
+                                    }
+                                    _ => {}
                                 }
                             }
                         }
@@ -832,8 +1121,14 @@ fn spawn(
                             if let DataOutcome::HostInformation(info) =
                                 host.data(&controller, &stream, &data, now)
                             {
-                                clipboard_state
-                                    .set_support(&controller, info.supports_chunked_clipboard_text);
+                                handle_host_information(
+                                    &controller,
+                                    &info,
+                                    &clipboard_state,
+                                    &mut privacy_policy,
+                                    &privacy.controller,
+                                    automatic_privacy.load(Ordering::Relaxed),
+                                );
                             }
                         }
                     }
@@ -866,16 +1161,61 @@ fn spawn(
             if lock_request.take_request(lock_on_disconnect.load(Ordering::Relaxed)) {
                 request_screen_lock();
             }
-            if let Some(command) = host.take_privacy_command() {
-                // Display-off privacy mode pauses capture; the overlay window
-                // is a platform unit.
-                host.set_capture_enabled(command.flag != PrivacyCommandFlag::Enable);
-            }
             let _ = host.take_video_settings();
             host.tick(now);
             clipboard.tick(now);
             transfers.pump(now);
             sends.tick(now);
+
+            // Display-off privacy captures the isolated desktop alone; a mode
+            // switch restarts the streams instead of pausing them.
+            #[cfg(target_os = "macos")]
+            {
+                let target = privacy.display_off_target();
+                let wanted = (target != 0).then_some(target);
+                if wanted != capture_target {
+                    capture_target = wanted;
+                    drop(capturers);
+                    capturers = match wanted {
+                        Some(target) => start_display_capture(
+                            &queues,
+                            target,
+                            fps,
+                            Arc::clone(&privacy.controller),
+                        ),
+                        None => start_capture(&queues, &displays, fps),
+                    };
+                }
+                // Native cover exclusions must reach every stream; incomplete
+                // lists retry without acknowledging the revision.
+                if last_privacy_filter
+                    .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(100))
+                {
+                    last_privacy_filter = Some(now);
+                    for capturer in &mut capturers {
+                        if let Err(error) = capturer.sync_privacy_filter(privacy.capture()) {
+                            log_warn!("Privacy capture filter failed: {error}");
+                        }
+                    }
+                }
+            }
+            if !privacy_policy.can_enable() || !automatic_privacy.load(Ordering::Relaxed) {
+                privacy.controller.cancel_automatic_resume();
+            }
+            let privacy_controllers: Vec<String> = host
+                .controllers()
+                .filter(|controller| privacy_policy.supports(controller))
+                .cloned()
+                .collect();
+            broadcast_privacy_status(
+                &slot,
+                &privacy_policy,
+                &privacy.controller,
+                &privacy_controllers,
+                &mut last_privacy_revision,
+                &mut last_privacy_tick,
+                now,
+            );
 
             let request = inbox
                 .lock()
@@ -960,6 +1300,7 @@ fn spawn(
         sends.stop();
         browser.stop();
         let _ = app.emit("file-transfer", transfers.snapshot());
+        privacy.controller.capture_changed(false);
         drop(capturers);
         finish(&app, &snapshot, &running, String::new());
     });
@@ -1277,7 +1618,7 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
                 bottom: (display.bounds.y + display.bounds.height) as i32,
             })
             .collect(),
-        supports_privacy_screen: false,
+        supports_privacy_screen: cfg!(target_os = "macos"),
         supports_video_settings: false,
         supports_high_frame_rate: false,
         supports_text_input: true,
@@ -1358,6 +1699,28 @@ fn start_capture(
         }
     }
     capturers
+}
+
+/// Streams the isolated display-off desktop on the first display stream and
+/// reports captured frames to the privacy controller.
+#[cfg(target_os = "macos")]
+fn start_display_capture(
+    queues: &Arc<Queues>,
+    display_id: u32,
+    fps: u32,
+    privacy: Arc<PrivacyController>,
+) -> Vec<crossdesk_platform::macos_sck::SckCapturer> {
+    let queues = Arc::clone(queues);
+    let started = crossdesk_platform::macos_sck::SckCapturer::start(
+        Some(display_id),
+        fps,
+        true,
+        move |frame| {
+            queues.push(0, frame.width, frame.height, frame.nv12);
+            privacy.note_display_off_frame();
+        },
+    );
+    started.into_iter().collect()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1608,5 +1971,38 @@ mod tests {
             CONTROL_STREAM,
             unrelated
         ));
+    }
+
+    #[test]
+    fn privacy_status_hides_a_ready_backend_without_a_supporting_controller() {
+        let status = PrivacyStatus {
+            state: PrivacyState::Off,
+            supported: true,
+            revision: 4,
+            reason: "available".into(),
+            ..PrivacyStatus::default()
+        };
+        let mut policy = PrivacySessionPolicy::new();
+        let hidden = published_privacy_status(status.clone(), &policy);
+        assert_eq!(hidden.state, PrivacyState::Unsupported);
+        assert!(!hidden.supported);
+        assert!(!hidden.input_block_supported);
+        assert_eq!(hidden.revision, 4);
+        assert_eq!(
+            hidden.reason,
+            "A connected controller does not support privacy screen"
+        );
+
+        // Cached capability grants nothing until the session connects.
+        policy.remember_support("peer", true);
+        assert_eq!(
+            published_privacy_status(status.clone(), &policy).state,
+            PrivacyState::Unsupported
+        );
+        assert!(!policy.connected("peer", false));
+        assert_eq!(
+            published_privacy_status(status, &policy).state,
+            PrivacyState::Off
+        );
     }
 }
