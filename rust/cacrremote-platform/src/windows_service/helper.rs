@@ -30,6 +30,92 @@ pub const SECURE_DESKTOP_FRAME_MAGIC: u32 = 0x5044_4358;
 /// The GUI and local session helper must be deployed together.
 pub const SECURE_DESKTOP_FRAME_VERSION: u32 = 3;
 
+/// Session helper IPC sub-protocol for the virtual display, from
+/// `usbmmidd_policy.h`. Plug/unplug run asynchronously in the helper; the
+/// caller polls the status command until `busy` clears.
+pub const VIRTUAL_DISPLAY_STATUS_COMMAND: &str = "virtual-display-status";
+pub const VIRTUAL_DISPLAY_PLUG_PREFIX: &str = "virtual-display-plug:";
+pub const PRIVACY_DISPLAY_PLUG_COMMAND: &str = "virtual-display-plug:privacy";
+pub const VIRTUAL_DISPLAY_UNPLUG_COMMAND: &str = "virtual-display-unplug";
+pub const PRIVACY_DISPLAY_UNPLUG_COMMAND: &str = "virtual-display-unplug:privacy";
+const VIRTUAL_DISPLAY_MAX_EDGE: i64 = 16384;
+
+/// Plug/unplug install a driver and change the desktop topology as SYSTEM, so
+/// only these commands need the client-identity check every poll skips.
+pub fn is_virtual_display_mutation(command: &str) -> bool {
+    command == VIRTUAL_DISPLAY_UNPLUG_COMMAND
+        || command == PRIVACY_DISPLAY_UNPLUG_COMMAND
+        || command.starts_with(VIRTUAL_DISPLAY_PLUG_PREFIX)
+}
+
+pub fn build_virtual_display_plug_command(width: i32, height: i32, for_privacy: bool) -> String {
+    let prefix = if for_privacy {
+        "virtual-display-plug:privacy:"
+    } else {
+        VIRTUAL_DISPLAY_PLUG_PREFIX
+    };
+    format!("{prefix}{width}x{height}")
+}
+
+/// `ParseVirtualDisplayPlugCommand`: both numbers must consume the whole
+/// payload, and the size stays inside the driver's 16384-pixel limit.
+pub fn parse_virtual_display_plug_command(command: &str, for_privacy: bool) -> Option<(i32, i32)> {
+    let prefix = if for_privacy {
+        "virtual-display-plug:privacy:"
+    } else {
+        VIRTUAL_DISPLAY_PLUG_PREFIX
+    };
+    let payload = command.strip_prefix(prefix)?;
+    let separator = payload.find('x')?;
+    if separator == 0 || separator + 1 >= payload.len() {
+        return None;
+    }
+    let (width, width_end) = super::secure_input::parse_long_prefix(payload)?;
+    if width_end != separator {
+        return None;
+    }
+    let (height, height_end) = super::secure_input::parse_long_prefix(&payload[separator + 1..])?;
+    if height_end != payload.len() - separator - 1 {
+        return None;
+    }
+    if width <= 0
+        || height <= 0
+        || width > VIRTUAL_DISPLAY_MAX_EDGE
+        || height > VIRTUAL_DISPLAY_MAX_EDGE
+    {
+        return None;
+    }
+    Some((width as i32, height as i32))
+}
+
+/// `QueryUsbmmiddStatus` fields; the helper adds the job's own state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VirtualDisplayStatus {
+    pub package_available: bool,
+    pub package_directory: String,
+    pub driver_installed: bool,
+    pub plugged_monitors: u32,
+}
+
+pub fn virtual_display_status_json(
+    status: &VirtualDisplayStatus,
+    busy: bool,
+    last_action: &str,
+    last_error: &str,
+) -> String {
+    format!(
+        "{{\"busy\":{},\"driver_installed\":{},\"last_action\":{},\"last_error\":{},\
+         \"ok\":true,\"package_available\":{},\"package_directory\":{},\"plugged_monitors\":{}}}",
+        busy,
+        status.driver_installed,
+        json_string(last_action),
+        json_string(last_error),
+        status.package_available,
+        json_string(&status.package_directory),
+        status.plugged_monitors,
+    )
+}
+
 pub fn session_helper_pipe(session_id: u32) -> String {
     format!("{SESSION_HELPER_PIPE_PREFIX}{session_id}")
 }
@@ -176,7 +262,7 @@ pub fn lock_app_visible(session_locked: bool, processes: SessionUiProcesses) -> 
 }
 
 /// One observed helper state; ticks are `GetTickCount64` milliseconds.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HelperStatus {
     pub session_id: u32,
     pub process_id: u32,
@@ -642,6 +728,95 @@ mod tests {
         assert_eq!(
             helper_error_json("open_failed", 5),
             "{\"code\":5,\"error\":\"open_failed\",\"ok\":false}"
+        );
+    }
+
+    #[test]
+    fn virtual_display_plug_commands_round_trip() {
+        assert_eq!(
+            build_virtual_display_plug_command(1920, 1080, false),
+            "virtual-display-plug:1920x1080"
+        );
+        assert_eq!(
+            build_virtual_display_plug_command(1920, 1080, true),
+            "virtual-display-plug:privacy:1920x1080"
+        );
+        assert_eq!(
+            parse_virtual_display_plug_command("virtual-display-plug:1920x1080", false),
+            Some((1920, 1080))
+        );
+        assert_eq!(
+            parse_virtual_display_plug_command("virtual-display-plug:privacy:800x600", true),
+            Some((800, 600))
+        );
+        // strtol semantics: leading space and sign, digits stop at the edges.
+        assert_eq!(
+            parse_virtual_display_plug_command("virtual-display-plug: 1920x+1080", false),
+            Some((1920, 1080))
+        );
+        for invalid in [
+            "virtual-display-plug:",
+            "virtual-display-plug:1920",
+            "virtual-display-plug:x1080",
+            "virtual-display-plug:1920x",
+            "virtual-display-plug:1920x1080x2",
+            "virtual-display-plug:1920m1080",
+            "virtual-display-plug:0x1080",
+            "virtual-display-plug:1920x0",
+            "virtual-display-plug:16385x1080",
+            "virtual-display-plug:-1920x1080",
+            "virtual-display-plug:privacy",
+            "virtual-display-plug:privacy:",
+            "virtual-display-plug:privacy:800x600 ",
+            "virtual-display-plug:privacy:800x600x",
+        ] {
+            assert_eq!(
+                parse_virtual_display_plug_command(invalid, false),
+                None,
+                "{invalid}"
+            );
+        }
+        assert!(is_virtual_display_mutation("virtual-display-plug:800x600"));
+        assert!(is_virtual_display_mutation(
+            "virtual-display-plug:privacy:800x600"
+        ));
+        assert!(is_virtual_display_mutation("virtual-display-unplug"));
+        assert!(is_virtual_display_mutation(
+            "virtual-display-unplug:privacy"
+        ));
+        assert!(!is_virtual_display_mutation("virtual-display-status"));
+        assert!(!is_virtual_display_mutation("status"));
+        // The privacy prefix is not a valid normal plug and vice versa.
+        assert_eq!(
+            parse_virtual_display_plug_command("virtual-display-plug:privacy:800x600", false),
+            None
+        );
+        assert_eq!(
+            parse_virtual_display_plug_command("virtual-display-plug:800x600", true),
+            None
+        );
+    }
+
+    #[test]
+    fn virtual_display_status_json_matches_the_service_contract() {
+        let status = VirtualDisplayStatus {
+            package_available: true,
+            package_directory: r"C:\Program Files\CaCrRemote\usbmmidd_v2".to_string(),
+            driver_installed: true,
+            plugged_monitors: 1,
+        };
+        assert_eq!(
+            virtual_display_status_json(&status, false, "", ""),
+            "{\"busy\":false,\"driver_installed\":true,\"last_action\":\"\",\
+             \"last_error\":\"\",\"ok\":true,\"package_available\":true,\
+             \"package_directory\":\"C:\\\\Program Files\\\\CaCrRemote\\\\usbmmidd_v2\",\
+             \"plugged_monitors\":1}"
+        );
+        assert_eq!(
+            virtual_display_status_json(&VirtualDisplayStatus::default(), true, "plug", "x"),
+            "{\"busy\":true,\"driver_installed\":false,\"last_action\":\"plug\",\
+             \"last_error\":\"x\",\"ok\":true,\"package_available\":false,\
+             \"package_directory\":\"\",\"plugged_monitors\":0}"
         );
     }
 }

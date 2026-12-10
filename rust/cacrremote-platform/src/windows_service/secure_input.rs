@@ -27,8 +27,9 @@ pub const SECURE_INPUT_COMMAND_BUFFER_BYTES: usize = 6 * MAX_TEXT_INPUT_BYTES + 
 const ERROR_GEN_FAILURE: u32 = 31;
 
 /// `std::stoi` / `std::stoul` parse a numeric prefix and ignore the rest;
-/// keep that behavior so existing senders are not rejected.
-fn digit_prefix(text: &str) -> Option<(u64, bool)> {
+/// keep that behavior so existing senders are not rejected. The byte offset
+/// where the number ends lets the virtual-display parser require a full match.
+pub(super) fn parse_long_prefix(text: &str) -> Option<(i64, usize)> {
     let bytes = text.as_bytes();
     let mut index = 0;
     // C `isspace` in the default locale, including vertical tab.
@@ -54,29 +55,26 @@ fn digit_prefix(text: &str) -> Option<(u64, bool)> {
     if index == digits_start {
         return None;
     }
-    Some((magnitude, negative))
-}
-
-fn parse_int_prefix(text: &str) -> Option<i32> {
-    let (magnitude, negative) = digit_prefix(text)?;
     let value = if negative {
         -(magnitude as i64)
     } else {
         magnitude as i64
     };
-    i32::try_from(value).ok()
+    Some((value, index))
 }
 
-fn parse_uint_prefix(text: &str) -> Option<u32> {
-    let (magnitude, negative) = digit_prefix(text)?;
-    if magnitude > u32::MAX as u64 {
-        return None;
-    }
-    let value = magnitude as u32;
-    Some(if negative {
-        value.wrapping_neg()
+fn parse_int_prefix(text: &str) -> Option<i32> {
+    i32::try_from(parse_long_prefix(text)?.0).ok()
+}
+
+pub(super) fn parse_uint_prefix(text: &str) -> Option<u32> {
+    let (value, _) = parse_long_prefix(text)?;
+    // stoul keeps the sign wrap: "-1" is 0xFFFFFFFF once stored in a DWORD.
+    let magnitude = u32::try_from(value.unsigned_abs()).ok()?;
+    Some(if value < 0 {
+        magnitude.wrapping_neg()
     } else {
-        value
+        magnitude
     })
 }
 

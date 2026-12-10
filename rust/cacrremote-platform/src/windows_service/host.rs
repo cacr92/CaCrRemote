@@ -11,9 +11,6 @@ use windows_sys::Win32::Foundation::{
     GetLastError, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, ERROR_SUCCESS, HANDLE,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
-use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
     FlushFileBuffers, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
@@ -263,55 +260,9 @@ fn initialize_host(as_service: bool) -> Result<&'static ServiceHost, i32> {
     Ok(host)
 }
 
-struct PipeSecurity {
-    attributes: SECURITY_ATTRIBUTES,
-    descriptor: *mut core::ffi::c_void,
-}
-
-impl PipeSecurity {
-    fn new() -> Option<Self> {
-        // Authenticated users may query status; the SCM registration already
-        // limits starting the service to administrators.
-        let sddl: Vec<u16> = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut descriptor: *mut core::ffi::c_void = std::ptr::null_mut();
-        // SAFETY: the SDDL is NUL-terminated and the descriptor is freed on drop.
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                std::ptr::null_mut(),
-            )
-        } == 0
-        {
-            return None;
-        }
-        Some(Self {
-            attributes: SECURITY_ATTRIBUTES {
-                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: descriptor,
-                bInheritHandle: 0,
-            },
-            descriptor,
-        })
-    }
-}
-
-impl Drop for PipeSecurity {
-    fn drop(&mut self) {
-        if !self.descriptor.is_null() {
-            // SAFETY: the descriptor was allocated by the conversion above.
-            unsafe { windows_sys::Win32::Foundation::LocalFree(self.descriptor) };
-        }
-    }
-}
-
 fn ipc_loop(host: &'static ServiceHost) {
     let stop = stop_event(host);
-    let security = PipeSecurity::new();
+    let security = pipe::PipeSecurity::new();
     let attributes = security
         .as_ref()
         .map(|security| &security.attributes as *const SECURITY_ATTRIBUTES)

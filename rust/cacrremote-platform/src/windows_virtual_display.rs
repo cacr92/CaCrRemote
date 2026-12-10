@@ -29,6 +29,11 @@ use windows::Win32::Devices::Display::{
     QDC_ONLY_ACTIVE_PATHS, QUERY_DISPLAY_CONFIG_FLAGS,
 };
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LUID};
+use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
+    SetupDiGetDeviceRegistryPropertyW, DIGCF_PRESENT, GUID_DEVCLASS_DISPLAY, SPDRP_HARDWAREID,
+    SP_DEVINFO_DATA,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_MIRRORING_DRIVER,
@@ -156,6 +161,98 @@ fn adapters() -> Vec<Adapter> {
 
 fn attached_count() -> usize {
     adapters().iter().filter(|adapter| adapter.attached).count()
+}
+
+/// `DeviceHasUsbmmiddHardwareId`: REG_MULTI_SZ hardware ids, any of which
+/// contains the driver's id.
+fn device_has_usbmmidd_hardware_id(device_info: isize, device: &SP_DEVINFO_DATA) -> bool {
+    let mut required = 0u32;
+    // SAFETY: a size query for the hardware-id property.
+    unsafe {
+        SetupDiGetDeviceRegistryPropertyW(
+            device_info,
+            device,
+            SPDRP_HARDWAREID,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            &mut required,
+        )
+    };
+    if required == 0 {
+        return false;
+    }
+    let mut buffer = vec![0u16; required as usize / 2 + 2];
+    // SAFETY: the buffer is at least the size the query asked for.
+    if unsafe {
+        SetupDiGetDeviceRegistryPropertyW(
+            device_info,
+            device,
+            SPDRP_HARDWAREID,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            (buffer.len() * 2) as u32,
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return false;
+    }
+    let mut index = 0;
+    while index < buffer.len() && buffer[index] != 0 {
+        let end = buffer[index..]
+            .iter()
+            .position(|&c| c == 0)
+            .map(|offset| index + offset)
+            .unwrap_or(buffer.len());
+        if contains_case_insensitive(&String::from_utf16_lossy(&buffer[index..end]), HARDWARE_ID) {
+            return true;
+        }
+        index = end + 1;
+    }
+    false
+}
+
+/// `IsUsbmmiddDriverInstalled`: the root-enumerated device node exists even
+/// while the driver is idle; the adapter list is the fallback.
+fn is_driver_installed() -> bool {
+    // SAFETY: the set is destroyed below.
+    let set = unsafe {
+        SetupDiGetClassDevsW(
+            &GUID_DEVCLASS_DISPLAY,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            DIGCF_PRESENT,
+        )
+    };
+    if set == -1 {
+        return !adapters().is_empty();
+    }
+    let mut device: SP_DEVINFO_DATA = unsafe { std::mem::zeroed() };
+    device.cbSize = std::mem::size_of::<SP_DEVINFO_DATA>() as u32;
+    let mut installed = false;
+    let mut index = 0;
+    while !installed && unsafe { SetupDiEnumDeviceInfo(set, index, &mut device) } != 0 {
+        installed = device_has_usbmmidd_hardware_id(set, &device);
+        index += 1;
+    }
+    // SAFETY: the set came from SetupDiGetClassDevsW.
+    unsafe { SetupDiDestroyDeviceInfoList(set) };
+    installed || !adapters().is_empty()
+}
+
+/// `QueryUsbmmiddStatus`: what the helper reports before and after a job.
+pub fn query_status() -> crate::windows_service::VirtualDisplayStatus {
+    let package = locate();
+    crate::windows_service::VirtualDisplayStatus {
+        package_available: package.is_some(),
+        package_directory: package
+            .as_ref()
+            .map(|package| package.directory.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        driver_installed: is_driver_installed(),
+        plugged_monitors: attached_count() as u32,
+    }
 }
 
 fn enumerate(device: &[u16], index: u32) -> Option<DEVMODEW> {

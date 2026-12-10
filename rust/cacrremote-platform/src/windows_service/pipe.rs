@@ -5,18 +5,25 @@
 //! connect timeout cannot hide a synchronous read from an unresponsive peer.
 
 use windows_sys::Win32::Foundation::{
-    GetLastError, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_PIPE_BUSY,
-    ERROR_SEM_TIMEOUT, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-    WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, GetLastError, LocalFree, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_MORE_DATA,
+    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_SEM_TIMEOUT, ERROR_SUCCESS, GENERIC_READ,
+    GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+    CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
 };
 use windows_sys::Win32::System::Pipes::{
-    SetNamedPipeHandleState, WaitNamedPipeW, PIPE_READMODE_MESSAGE,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, SetNamedPipeHandleState,
+    WaitNamedPipeW, PIPE_READMODE_MESSAGE, PIPE_TYPE_MESSAGE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, ResetEvent, SetEvent, Sleep, WaitForMultipleObjects, WaitForSingleObject,
+};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -116,8 +123,184 @@ pub(super) fn transfer(
     }
 }
 
-/// Sends one message-mode command and reads the reply chunks until the server
-/// completes the message. `deadline_ms` covers connection, write and reads.
+/// Authenticated users may read/write the pipes that carry status and secure
+/// input; SYSTEM and administrators keep full control.
+pub(super) struct PipeSecurity {
+    pub(super) attributes: SECURITY_ATTRIBUTES,
+    descriptor: *mut core::ffi::c_void,
+}
+
+impl PipeSecurity {
+    pub(super) fn new() -> Option<Self> {
+        let sddl: Vec<u16> = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut descriptor: *mut core::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: the SDDL is NUL-terminated and the descriptor is freed on drop.
+        if unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return None;
+        }
+        Some(Self {
+            attributes: SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor,
+                bInheritHandle: 0,
+            },
+            descriptor,
+        })
+    }
+}
+
+impl Drop for PipeSecurity {
+    fn drop(&mut self) {
+        if !self.descriptor.is_null() {
+            // SAFETY: the descriptor was allocated by the conversion above.
+            unsafe { LocalFree(self.descriptor) };
+        }
+    }
+}
+
+/// One connected message-mode pipe instance plus the event that carries its
+/// overlapped operations. The owner closes both once the client is served.
+pub(super) struct PipeClient {
+    pub pipe: HANDLE,
+    pub event: HANDLE,
+}
+
+impl Drop for PipeClient {
+    fn drop(&mut self) {
+        if self.pipe != INVALID_HANDLE_VALUE && !self.pipe.is_null() {
+            // SAFETY: the instance is owned by this client.
+            unsafe {
+                DisconnectNamedPipe(self.pipe);
+                CloseHandle(self.pipe);
+            }
+        }
+        if !self.event.is_null() {
+            // SAFETY: the event is owned by this client.
+            unsafe { CloseHandle(self.event) };
+        }
+    }
+}
+
+/// Named-pipe server accept loop: one instance per client, created and closed
+/// like `HelperIpcServerLoop`. `stop` aborts a pending connect.
+pub(super) struct PipeListener {
+    name: Vec<u16>,
+    stop: HANDLE,
+    security: Option<PipeSecurity>,
+    max_instances: u32,
+    in_buffer: u32,
+    out_buffer: u32,
+}
+
+impl PipeListener {
+    pub(super) fn new(
+        name: &str,
+        stop: HANDLE,
+        max_instances: u32,
+        in_buffer: u32,
+        out_buffer: u32,
+    ) -> Option<Self> {
+        Some(Self {
+            name: name.encode_utf16().chain(std::iter::once(0)).collect(),
+            stop,
+            security: PipeSecurity::new(),
+            max_instances,
+            in_buffer,
+            out_buffer,
+        })
+    }
+
+    /// Waits for one client; `None` when the stop event fired.
+    pub(super) fn accept(&self) -> Option<PipeClient> {
+        while self.stop.is_null() || unsafe { WaitForSingleObject(self.stop, 0) } != WAIT_OBJECT_0 {
+            let attributes = self
+                .security
+                .as_ref()
+                .map(|security| &security.attributes as *const SECURITY_ATTRIBUTES)
+                .unwrap_or(std::ptr::null());
+            // SAFETY: the name is NUL-terminated and the security descriptor
+            // stays alive in this listener.
+            let pipe = unsafe {
+                CreateNamedPipeW(
+                    self.name.as_ptr(),
+                    PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                    self.max_instances,
+                    self.in_buffer,
+                    self.out_buffer,
+                    0,
+                    attributes,
+                )
+            };
+            if pipe == INVALID_HANDLE_VALUE {
+                // SAFETY: Sleep only waits on this thread.
+                unsafe { Sleep(1000) };
+                continue;
+            }
+            // SAFETY: one manual-reset event for this overlapped connect.
+            let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+            if event.is_null() {
+                // SAFETY: the instance was created by this call.
+                unsafe { CloseHandle(pipe) };
+                return None;
+            }
+            let mut operation: OVERLAPPED = unsafe { std::mem::zeroed() };
+            operation.hEvent = event;
+            // SAFETY: the pipe and event are live for the whole connect.
+            let mut connected = unsafe { ConnectNamedPipe(pipe, &mut operation) } != 0;
+            let connect_error = if connected {
+                ERROR_SUCCESS
+            } else {
+                unsafe { GetLastError() }
+            };
+            if connected {
+                // SAFETY: the event is live.
+                unsafe { SetEvent(event) };
+            }
+            if !connected && connect_error == ERROR_PIPE_CONNECTED {
+                // SAFETY: the event is live.
+                unsafe { SetEvent(event) };
+                connected = true;
+            }
+            let client = PipeClient { pipe, event };
+            if !connected && connect_error != ERROR_IO_PENDING {
+                continue;
+            }
+            if !connected {
+                let (handles, count, event_index) = if self.stop.is_null() {
+                    ([event, std::ptr::null_mut()], 1, 0)
+                } else {
+                    ([self.stop, event], 2, 1)
+                };
+                // SAFETY: both handles are live.
+                let wait = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, u32::MAX) };
+                if wait != WAIT_OBJECT_0 + event_index {
+                    // SAFETY: cancel the pending connect before the client
+                    // guard closes the pipe.
+                    unsafe {
+                        CancelIoEx(pipe, &operation);
+                        let mut ignored = 0;
+                        GetOverlappedResult(pipe, &operation, &mut ignored, 1);
+                    }
+                    return None;
+                }
+            }
+            return Some(client);
+        }
+        None
+    }
+}
 pub fn query_named_pipe(
     name: &str,
     command: &[u8],

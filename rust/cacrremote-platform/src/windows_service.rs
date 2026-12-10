@@ -9,6 +9,7 @@
 mod helper;
 mod registration;
 pub mod secure_input;
+mod session_helper;
 mod shared_capture;
 
 pub use shared_capture::{
@@ -30,18 +31,30 @@ pub use secure_input::{
 #[cfg(windows)]
 pub use secure_input::{inject_keyboard, inject_mouse, inject_text, ScopedInteractiveDesktop};
 
+#[cfg(windows)]
+pub use session_helper::run as run_session_helper;
+pub use session_helper::{
+    apply_helper_observation, HelperArguments, HelperObservation, VirtualDisplayJob,
+    VirtualDisplayOperations, SESSION_HELPER_STATE_POLL_MS, SESSION_HELPER_USAGE,
+};
+
 pub use helper::{
-    determine_interactive_stage, helper_error_json, helper_status_json, is_credential_ui_visible,
-    is_desktop_transition_input_error, is_secure_input_desktop, lock_app_visible,
-    secure_desktop_frame_mapping, secure_desktop_frame_ready_event, secure_input_helper_pipe,
-    session_helper_pipe, session_locked_or_fallback, HelperStatus, SecureDesktopFrameHeader,
-    SecureDesktopSharedFrameHeader, SessionUiProcesses, SECURE_DESKTOP_FRAME_MAGIC,
-    SECURE_DESKTOP_FRAME_MAPPING_PREFIX, SECURE_DESKTOP_FRAME_READY_EVENT_PREFIX,
-    SECURE_DESKTOP_FRAME_VERSION, SECURE_INPUT_CAPTURE_PREFIX, SECURE_INPUT_CAPTURE_START_PREFIX,
+    build_virtual_display_plug_command, determine_interactive_stage, helper_error_json,
+    helper_status_json, is_credential_ui_visible, is_desktop_transition_input_error,
+    is_secure_input_desktop, is_virtual_display_mutation, lock_app_visible,
+    parse_virtual_display_plug_command, secure_desktop_frame_mapping,
+    secure_desktop_frame_ready_event, secure_input_helper_pipe, session_helper_pipe,
+    session_locked_or_fallback, virtual_display_status_json, HelperStatus,
+    SecureDesktopFrameHeader, SecureDesktopSharedFrameHeader, SessionUiProcesses,
+    VirtualDisplayStatus, PRIVACY_DISPLAY_PLUG_COMMAND, PRIVACY_DISPLAY_UNPLUG_COMMAND,
+    SECURE_DESKTOP_FRAME_MAGIC, SECURE_DESKTOP_FRAME_MAPPING_PREFIX,
+    SECURE_DESKTOP_FRAME_READY_EVENT_PREFIX, SECURE_DESKTOP_FRAME_VERSION,
+    SECURE_INPUT_CAPTURE_PREFIX, SECURE_INPUT_CAPTURE_START_PREFIX,
     SECURE_INPUT_CAPTURE_STOP_COMMAND, SECURE_INPUT_HELPER_PIPE_PREFIX,
     SECURE_INPUT_KEYBOARD_PREFIX, SECURE_INPUT_MOUSE_PREFIX, SECURE_INPUT_PIPE_BUFFER_BYTES,
     SECURE_INPUT_RELATIVE_MOUSE_PREFIX, SERVICE_PRECISE_WHEEL_HORIZONTAL,
     SERVICE_PRECISE_WHEEL_VERTICAL, SESSION_HELPER_PIPE_PREFIX, SESSION_HELPER_STATUS_COMMAND,
+    VIRTUAL_DISPLAY_PLUG_PREFIX, VIRTUAL_DISPLAY_STATUS_COMMAND, VIRTUAL_DISPLAY_UNPLUG_COMMAND,
 };
 #[cfg(windows)]
 pub use helper::{
@@ -260,6 +273,24 @@ pub fn windows_shutdown_level(role: WindowsShutdownRole) -> u32 {
     match role {
         WindowsShutdownRole::Host => 0x101,
         WindowsShutdownRole::Helper => 0x100,
+    }
+}
+
+/// `ConfigureWindowsShutdownOrder`: change only the order, without vetoing
+/// shutdown or extending its timeout.
+#[cfg(windows)]
+pub fn configure_windows_shutdown_order(role: WindowsShutdownRole) -> u32 {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_GEN_FAILURE};
+    use windows_sys::Win32::System::Threading::SetProcessShutdownParameters;
+    // SAFETY: the flags only select the shutdown order.
+    if unsafe { SetProcessShutdownParameters(windows_shutdown_level(role), 0) } != 0 {
+        return 0;
+    }
+    let error = unsafe { GetLastError() };
+    if error != 0 {
+        error
+    } else {
+        ERROR_GEN_FAILURE
     }
 }
 
