@@ -176,6 +176,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6aw | `tools/file_transfer.*`（桌面接收目录策略 `$HOME/Desktop` 并创建、显式目录、保留目录、取消、进度转发） | `file_receiver.rs` | gated | 单测 3 项（默认目录创建/无 HOME、回环发送落到输出目录并完成、保留目录覆盖默认）；协议/ACK/超时由 2g 引擎承担；Tauri 被控端接线见单元 7 |
 | 6ay | `gui/features/feedback/diagnostic_export.*`（24MiB 日志预算、轮转权重分配、按行对齐的尾部、固定 ASCII 名的存储 ZIP、environment/manifest 与覆盖率） | `diagnostic_export.rs` | gated | 单测 6 项（文件名形状、缺失/空日志覆盖、导出的 ZIP 含环境信息与带时间范围的日志尾部、根路径不可读→读取失败、半行尾部裁剪、无时间戳回退）；Tauri“关于”页经保存对话框导出 |
 | 6az | `gui/features/settings/remote_display_settings_store.*`（按设备键保存分辨率偏好与视频设置、8MiB 上限、版本 1、每设备模式上限淘汰） | `remote_display_settings_store.rs` | gated | 单测 4 项（分辨率往返、视频设置往返与非法值拒绝、版本/损坏文件拒绝、最旧显示淘汰）；Tauri 会话以 `["signal", host, port, remote_id]` 为键读写 |
+| 6ba | `gui/rendering/video_geometry.h`、`gui/features/input/pointer_motion.h`、`gui/features/input/scroll_accumulator.h`（视频帧几何/DPR 边缘吸附、指针增益与过界逃逸、滚轮累计与灵敏度） | `video_geometry.rs`、`pointer_motion.rs`、`scroll_accumulator.rs` | gated | 单测 19 项（边缘独占与 `last_point`、DPI 边缘吸附、letterbox 居中与非法几何、边缘偏移/回入、坐标归一化；指针增益缩放、8px 过界释放、回退清零、换帧重启；滚轮首事件吸附/200ms 手势间隔、低灵敏度跨孤立档保留余量、反向清零、灵敏度变更重置、precise 设备 120 单位/档与 i16 截断、双轴独立）；Tauri 滚轮接线随会话单元 |
 
 ## 单元 4：`apps/cli` 拆分
 
