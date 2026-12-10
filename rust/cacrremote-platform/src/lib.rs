@@ -71,6 +71,8 @@ pub mod windows_speaker;
 #[cfg(target_os = "windows")]
 pub mod windows_system_info;
 #[cfg(target_os = "windows")]
+pub mod windows_update;
+#[cfg(target_os = "windows")]
 pub mod windows_virtual_display;
 #[cfg(target_os = "windows")]
 pub mod windows_wgc_capture;

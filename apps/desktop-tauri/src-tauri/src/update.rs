@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::time::Instant;
 
 use cacrremote_core::config_center::ProxySettings;
@@ -18,13 +18,15 @@ use cacrremote_core::update_controller::{Controller, ProxyRoute, State, UpdateRu
 use cacrremote_core::updater::{self, verify_package, Artifact, UpdateResult};
 use cacrremote_minirtc::{valid_proxy_settings, ProxyKind};
 #[cfg(target_os = "macos")]
+use cacrremote_platform::macos_update as update_platform;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use cacrremote_platform::single_instance::{InstanceResult, InstanceRole, SingleInstanceGuard};
+#[cfg(target_os = "windows")]
+use cacrremote_platform::windows_update as update_platform;
 use cacrremote_wire::app_version::{is_newer_version_with_metadata, parse_version_info_json};
 use serde::Serialize;
 
-#[cfg(target_os = "macos")]
-const UPDATE_APPLICATION: &str = "/Applications/CaCrRemote.app/Contents/MacOS/CaCrRemote";
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const MAX_METADATA_BYTES: usize = 65_536;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -197,27 +199,33 @@ impl UpdateRuntime for DesktopUpdateRuntime {
         std::env::current_exe().unwrap_or_default()
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn supported_installation(&self, application: &Path) -> bool {
-        application == Path::new(UPDATE_APPLICATION)
-            && cacrremote_platform::macos_update::helper_path(application).is_file()
+        update_platform::supported_installation(application)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     fn supported_installation(&self, _application: &Path) -> bool {
         false
     }
 
     fn helper_path(&self, application: &Path) -> PathBuf {
-        application.to_path_buf()
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            update_platform::helper_path(application)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            application.to_path_buf()
+        }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn private_directory(&self) -> UpdateResult<PathBuf> {
-        cacrremote_platform::macos_update::private_directory()
+        update_platform::private_directory()
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     fn private_directory(&self) -> UpdateResult<PathBuf> {
         Err("Unsupported installation".to_string())
     }
@@ -280,14 +288,21 @@ impl UpdateRuntime for DesktopUpdateRuntime {
     }
 
     fn launch(&self, executable: &Path, arguments: &[String]) -> UpdateResult<()> {
-        std::process::Command::new(executable)
-            .args(arguments)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
-            .map_err(|_| "Cannot execute update helper".to_string())
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            update_platform::launch(executable, arguments)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            std::process::Command::new(executable)
+                .args(arguments)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map(|_| ())
+                .map_err(|_| "Cannot execute update helper".to_string())
+        }
     }
 
     fn restart_arguments(&self) -> Vec<String> {
@@ -394,14 +409,14 @@ pub(crate) fn update_cancel(state: tauri::State<'_, crate::AppState>) {
 // The helper mode: the application started with `--coordinate <job>` waits for
 // itself to exit, then elevates `--install <job>` to finish the install.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 struct InstallRequest {
     application: PathBuf,
     artifact: Artifact,
     restart_arguments: Vec<String>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn read_request(job: &Path) -> Result<InstallRequest, String> {
     let text = updater::read_text(&job.join("request.json"), MAX_METADATA_BYTES)?;
     let request: serde_json::Value =
@@ -442,12 +457,12 @@ fn read_request(job: &Path) -> Result<InstallRequest, String> {
     })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn supported_installation(application: &Path) -> bool {
     DesktopUpdateRuntime.supported_installation(application)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn wait_for_commit(job: &Path, marker: &str) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
@@ -464,15 +479,15 @@ fn wait_for_commit(job: &Path, marker: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn install(job: &Path) -> i32 {
-    if !cacrremote_platform::macos_update::is_privileged() {
+    if !update_platform::is_privileged() {
         return 2;
     }
     let mut stage = PathBuf::new();
     let outcome = (|| -> Result<(), String> {
         let request = read_request(job)?;
-        stage = cacrremote_platform::macos_update::private_directory()?;
+        stage = update_platform::private_directory()?;
         let package = stage.join(&request.artifact.filename);
         // A privileged installer never executes the caller's writable file:
         // copy into private storage, then verify the exact copy being installed.
@@ -481,24 +496,28 @@ fn install(job: &Path) -> i32 {
             &package,
             &request.artifact,
         )?;
-        if job.join("cancel").exists() {
-            return Err("Update cancelled before application exit".to_string());
+        #[cfg(target_os = "macos")]
+        {
+            if job.join("cancel").exists() {
+                return Err("Update cancelled before application exit".to_string());
+            }
+            let _maintenance = update_platform::MaintenanceLock::new(&request.application)?;
+            // An empty directory publishes readiness atomically without
+            // writing through a caller-controlled file.
+            if std::fs::create_dir(job.join("ready")).is_err() {
+                return Err("Update readiness was already published".to_string());
+            }
+            wait_for_commit(job, "coordinator-ready")?;
+            if !job.join("commit").exists() {
+                return Err("Application did not commit the update".to_string());
+            }
         }
-        let _maintenance =
-            cacrremote_platform::macos_update::MaintenanceLock::new(&request.application)?;
-        // An empty directory publishes readiness atomically without writing
-        // through a caller-controlled file.
-        if std::fs::create_dir(job.join("ready")).is_err() {
-            return Err("Update readiness was already published".to_string());
-        }
-        wait_for_commit(job, "coordinator-ready")?;
-        if !job.join("commit").exists() {
-            return Err("Application did not commit the update".to_string());
-        }
-        cacrremote_platform::macos_update::wait_for_application_exit(&request.application)?;
-        cacrremote_platform::macos_update::install_package(&package, &request.application)
+        // On Windows the coordinator already waited for the commit and the
+        // application's exit, and holds the maintenance lock itself.
+        update_platform::wait_for_application_exit(&request.application)?;
+        update_platform::install_package(&package, &request.application)
     })();
-    cacrremote_platform::macos_update::restore_services();
+    update_platform::restore_services();
     if let Err(error) = &outcome {
         eprintln!("{error}");
     }
@@ -512,7 +531,7 @@ fn install(job: &Path) -> i32 {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn coordinate(job: &Path) -> i32 {
     let client = SingleInstanceGuard::new("CaCrRemote");
     let launcher = SingleInstanceGuard::new("CaCrRemote");
@@ -521,30 +540,52 @@ fn coordinate(job: &Path) -> i32 {
     let mut committed = false;
     let mut exited = false;
     let mut elevated: Option<std::thread::JoinHandle<Result<i32, String>>> = None;
+    #[cfg(target_os = "windows")]
+    let mut maintenance: Option<update_platform::MaintenanceLock> = None;
     let outcome = (|| -> Result<(), String> {
         let request = read_request(job)?;
         application = request.application.clone();
         restart_arguments = request.restart_arguments.clone();
+        #[cfg(target_os = "windows")]
+        let helper =
+            std::env::current_exe().map_err(|_| "Cannot locate update helper".to_string())?;
+        // This relocated copy is held read-only across UAC and installation.
+        #[cfg(target_os = "windows")]
+        let _pinned = update_platform::pin_helper(&helper)?;
+        #[cfg(target_os = "windows")]
+        {
+            maintenance = Some(update_platform::MaintenanceLock::new(&application)?);
+        }
         verify_package(&job.join(&request.artifact.filename), &request.artifact)?;
-        // The root helper publishes ready only after authorization and
-        // verification of its private package copy, then waits for the GUI's
-        // commit before touching the installation.
-        let helper = cacrremote_platform::macos_update::helper_path(&application);
-        let elevated_job = job.to_path_buf();
-        elevated = Some(std::thread::spawn(move || {
-            cacrremote_platform::macos_update::run_elevated(&helper, &elevated_job)
-        }));
-        while !job.join("commit").exists() {
-            if elevated.as_ref().is_some_and(|handle| handle.is_finished()) {
-                let handle = elevated.take().expect("the helper thread was set above");
-                let code = handle
-                    .join()
-                    .unwrap_or_else(|_| Err("Cannot run the update helper".to_string()))?;
-                return Err(format!(
-                    "Update preparation failed or authorization was cancelled (code {code})"
-                ));
+        #[cfg(target_os = "macos")]
+        {
+            // The root helper publishes ready only after authorization and
+            // verification of its private package copy, then waits for the GUI's
+            // commit before touching the installation.
+            let helper = update_platform::helper_path(&application);
+            let elevated_job = job.to_path_buf();
+            elevated = Some(std::thread::spawn(move || {
+                update_platform::run_elevated(&helper, &elevated_job)
+            }));
+            while !job.join("commit").exists() {
+                if elevated.as_ref().is_some_and(|handle| handle.is_finished()) {
+                    let handle = elevated.take().expect("the helper thread was set above");
+                    let code = handle
+                        .join()
+                        .unwrap_or_else(|_| Err("Cannot run the update helper".to_string()))?;
+                    return Err(format!(
+                        "Update preparation failed or authorization was cancelled (code {code})"
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
-            std::thread::sleep(Duration::from_millis(100));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            // Publish readiness, wait for the GUI's commit, then ask for UAC
+            // only after the application has exited.
+            updater::write_text(&job.join("ready"), "ready\n")?;
+            wait_for_commit(job, "commit")?;
         }
         committed = true;
         let exit_deadline = Instant::now() + Duration::from_secs(45);
@@ -568,17 +609,29 @@ fn coordinate(job: &Path) -> i32 {
             std::thread::sleep(Duration::from_millis(100));
         }
         exited = true;
-        // Hold the initiating user's launch guards through the result receipt,
-        // even after the privileged installer exits.
-        updater::write_text(&job.join("coordinator-ready"), "ready\n")?;
-        let handle = elevated.take().expect("the helper thread was set above");
-        let code = handle
-            .join()
-            .unwrap_or_else(|_| Err("Cannot run the update helper".to_string()))?;
-        if code != 0 {
-            return Err(format!(
-                "Installation failed or authorization was cancelled (code {code})"
-            ));
+        #[cfg(target_os = "macos")]
+        {
+            // Hold the initiating user's launch guards through the result receipt,
+            // even after the privileged installer exits.
+            updater::write_text(&job.join("coordinator-ready"), "ready\n")?;
+            let handle = elevated.take().expect("the helper thread was set above");
+            let code = handle
+                .join()
+                .unwrap_or_else(|_| Err("Cannot run the update helper".to_string()))?;
+            if code != 0 {
+                return Err(format!(
+                    "Installation failed or authorization was cancelled (code {code})"
+                ));
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let code = update_platform::run_elevated(&helper, job)?;
+            if code != 0 {
+                return Err(format!(
+                    "Installation failed or authorization was cancelled (code {code})"
+                ));
+            }
         }
         Ok(())
     })();
@@ -595,8 +648,10 @@ fn coordinate(job: &Path) -> i32 {
     );
     client.release();
     launcher.release();
+    #[cfg(target_os = "windows")]
+    drop(maintenance);
     if committed && exited {
-        match cacrremote_platform::macos_update::restart(&application, &restart_arguments) {
+        match update_platform::restart(&application, &restart_arguments) {
             Ok(()) if success => {
                 let deadline = Instant::now() + Duration::from_secs(90);
                 while !job.join("started").exists() && Instant::now() < deadline {
@@ -623,15 +678,17 @@ fn coordinate(job: &Path) -> i32 {
         }
     }
     if success {
-        // Keep request/result for diagnostics, remove the large download.
+        // Keep request/result for diagnostics, remove the large download and
+        // the staged helper (which is this process on Windows).
+        let current = std::env::current_exe().unwrap_or_default();
         if let Ok(entries) = std::fs::read_dir(job) {
             for entry in entries.flatten() {
-                if entry
-                    .path()
-                    .extension()
-                    .is_some_and(|extension| extension == "pkg")
+                let path = entry.path();
+                let extension = path.extension().and_then(|extension| extension.to_str());
+                if extension == Some("pkg")
+                    || (cfg!(target_os = "windows") && extension == Some("exe") && path != current)
                 {
-                    let _ = std::fs::remove_file(entry.path());
+                    let _ = std::fs::remove_file(path);
                 }
             }
         }
@@ -644,7 +701,7 @@ fn coordinate(job: &Path) -> i32 {
 }
 
 /// Entry point when the application starts in update-helper mode.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn run_helper(arguments: &[String]) -> i32 {
     if arguments.len() != 3 {
         return 2;
@@ -658,15 +715,13 @@ pub fn run_helper(arguments: &[String]) -> i32 {
     }
     match arguments[1].as_str() {
         "--install" => install(&job),
-        "--coordinate" if cacrremote_platform::macos_update::owned_job_directory(&job) => {
-            coordinate(&job)
-        }
+        "--coordinate" if update_platform::owned_job_directory(&job) => coordinate(&job),
         _ => 2,
     }
 }
 
-/// Updates install through the macOS package helper only.
-#[cfg(not(target_os = "macos"))]
+/// Updates install through the platform package helper only.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn run_helper(_arguments: &[String]) -> i32 {
     2
 }

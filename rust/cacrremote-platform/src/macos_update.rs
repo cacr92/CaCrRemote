@@ -21,6 +21,11 @@ pub fn helper_path(application: &Path) -> PathBuf {
     application.to_path_buf()
 }
 
+/// Only the installed bundle is a valid destination for an elevated update.
+pub fn supported_installation(application: &Path) -> bool {
+    application == Path::new(UPDATE_APPLICATION) && helper_path(application).is_file()
+}
+
 pub fn is_privileged() -> bool {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() == 0 }

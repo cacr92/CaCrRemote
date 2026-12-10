@@ -11,13 +11,13 @@
 3. 按操作系统提示提供安装授权。
 4. 安装完成后等待 CaCrRemote 重新打开，在“关于”中确认版本，再重新连接远端。
 
-macOS 在准备阶段取消授权会保留原程序和连接。下载或校验失败时不会关闭主程序，可检查网络后重试。Windows 当前不提供应用内安装，按下方说明下载完整安装包手动更新。
+macOS 在准备阶段取消授权会保留原程序和连接。下载或校验失败时不会关闭主程序，可检查网络后重试。Windows 安装版通过 UAC 授权后由安装程序静默覆盖，便携版仍需手动更新。
 
 ## 为什么只有下载按钮
 
 以下情况需要手动安装：
 
-- 使用 Windows、便携版或没有配置更新验证公钥的自行构建版本。
+- 使用 Windows 便携版、未由安装程序部署的目录，或没有配置更新验证公钥的自行构建版本。
 - 安装位置不受应用内更新支持。
 - 当前发布包没有可用的签名更新信息，或校验未通过。
 
@@ -27,7 +27,7 @@ macOS 在准备阶段取消授权会保留原程序和连接。下载或校验�
 
 | 平台 | 更新方式与要求 |
 | --- | --- |
-| Windows 安装版 | 下载并运行完整安装包，更新主程序与随包驱动；需要管理员授权 |
+| Windows 安装版 | 应用内安装，更新主程序与随包驱动；需要 UAC 授权 |
 | Windows 便携版 | 下载并解压完整便携包，替换原目录 |
 | macOS | 应用内安装仅支持 `/Applications/CaCrRemote.app`；其他位置使用 PKG 手动安装 |
 | iOS / iPadOS | 从本仓库重新构建并按原签名方式安装 |
@@ -51,7 +51,7 @@ macOS 在准备阶段取消授权会保留原程序和连接。下载或校验�
 
 ## 升级器构建与发布
 
-Tauri 主程序自身兼任安装助手：以 `--coordinate <job>` 或 `--install <job>` 启动时进入助手模式，不再有独立的升级器可执行文件。安装助手只在 macOS 上启用；Windows 通过完整安装包手动更新。
+Tauri 主程序自身兼任安装助手：以 `--coordinate <job>` 或 `--install <job>` 启动时进入助手模式，不再有独立的升级器可执行文件。安装助手在 macOS 和 Windows 安装版上启用；Windows 便携版没有安装程序登记的目录，仍需手动更新。
 
 ### 安装协调流程
 
@@ -150,7 +150,7 @@ cargo build --release
 
 ## 平台边界
 
-- **Windows：** 不提供应用内安装。使用 `packaging/windows/pkg.ps1` 生成的完整安装包或便携包手动更新，安装包由 NSIS 创建。
+- **Windows：** 仅当 `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\CaCrRemote` 的 `InstallLocation`（64 位或旧版 32 位视图）指向当前程序时提供应用内安装：协调进程校验下载包、发布 ready、等待主程序提交并退出后，经 UAC 启动同一程序的 `--install` 助手，后者复制到私有目录并静默运行 NSIS 安装包（`/S /CACRREMOTE_UPDATE`），安装前停止 `CaCrRemoteService`、安装后恢复。便携版使用 `packaging/windows/pkg.ps1` 生成的完整包或便携包手动更新。
 - **macOS：** 应用内安装仅支持 `/Applications/CaCrRemote.app`，通过系统授权调用 `/usr/sbin/installer` 安装 PKG（`packaging/macos/pkg_arm64.sh`、`pkg_x64.sh`）。其他安装位置使用手动下载。安装助手只能依赖系统动态库，打包时验证这一点。
 
 安装助手和主程序共用单实例锁与维护锁。退出等待有时间限制，跨用户仍有程序运行会报告失败。维护锁在进程退出时由系统释放；macOS 的锁位于系统运行目录，只有提权后的安装进程能持有。

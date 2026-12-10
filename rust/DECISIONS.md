@@ -843,3 +843,36 @@ WGC/GDI。
 **后果**：竖屏/旋转显示器不再落到 GDI，DXGI 覆盖全部方向；CPU 旋转每帧
 多一次复制（1080p@60 可接受）。布局由 macOS 单测覆盖，`Rotation` 取值与
 合成顺序仍需 Windows 实机验证。
+
+## ADR-031 Windows 应用内更新：UAC + NSIS，主程序兼任助手
+
+**状态**：已接受（2026-12-10）
+
+**背景**：Rust 迁移后的更新控制器只实现了 macOS 助手路径，Windows
+`run_helper` 是返回 2 的空实现，`docs/UPDATER.md` 因此声明 Windows 只能
+手动安装。原 C++ 的 Windows 路径用独立 `cacrremote_updater.exe`：注册表
+`InstallLocation` 定位安装、私有 ACL 目录暂存、`Global` 维护互斥体、
+UAC 重启协调进程、停止服务、`/S /CACRREMOTE_UPDATE` 静默运行 NSIS。
+
+**决策**：
+- 新增 `cacrremote-platform::windows_update`，逐项移植上述调用。助手就是
+  主程序自身（`helper_path` 返回 application），与 macOS 及本仓库
+  “不再有独立升级器”的文档一致；GUI 在 job 目录暂存一份副本，提权安装
+  运行的是该副本，因此覆盖安装目录中的主程序是安全的。
+- `InstallLocation` 先读 64 位视图，再回退旧安装程序的
+  `WOW6432KEY` 视图；只有指向当前程序时才启用应用内更新，便携目录永不
+  成为提权安装目标。
+- 协调流程与 C++ 相同：校验下载包 → 持有
+  `Global\CaCrRemoteUpdate-<sha256(规范路径)>` 互斥体 → 只读锁定 relocated
+  helper → 写 `ready` → 等 GUI `commit` → 等单实例锁全部释放（主程序退出）
+  → `ShellExecuteExW(runas)` 运行 `--install`。安装侧复制到私有目录后
+  复验、停止 `CaCrRemoteService`、等待同名进程退出、静默运行 NSIS，结束
+  后恢复服务。
+- `update.rs` 的助手模式改为 macOS/Windows 共用；安装与协调的差异用
+  `#[cfg]` 分支表达，macOS 的 osascript/`installer` 路径不变。
+
+**后果**：Windows 安装版恢复应用内更新，便携版仍按文档手动更新。3 项
+Windows 单测覆盖引号、helper 与互斥体命名，`x86_64-pc-windows-msvc`
+交叉 clippy 通过；`src-tauri` 的 Windows 交叉检查仍被 `aws-lc-sys` 需要
+`windows.h` 阻断，UAC、服务停止/恢复、NSIS 静默安装与实际升级仍需
+Windows 实机验证。

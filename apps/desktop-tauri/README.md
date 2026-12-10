@@ -74,8 +74,10 @@ environment variables.
 - The About page checks `raw.githubusercontent.com/cacr92/CaCrRemote/main`, verifies the signed envelope and
   downloads the package through the configured full proxy; a relocated copy of
   the app executable, started as the update helper, coordinates the macOS
-  installer (administrator dialog, maintenance lock, restart) exactly like the
-  C++ updater.
+  installer (administrator dialog, maintenance lock, restart) and, on Windows,
+  the NSIS install (registry `InstallLocation` check, private staging, UAC,
+  maintenance mutex, service stop/restore, restart) exactly like the C++
+  updater.
 - Saving settings applies the macOS login item; the app starts hosting when an
   identity exists and shows a tray icon (show, settings, quit), hiding the
   window instead of exiting. One instance owns the same per-user `flock` roles
