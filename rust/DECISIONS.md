@@ -546,6 +546,8 @@ GPU 侧采集与光标/受保护内容的正确路径，也不符合“功能不
   取得显示器项，`Direct3D11CaptureFramePool::CreateFreeThreaded` 以 BGRA8
   建池，`FrameArrived` 在 WGC 线程上把帧复制到 staging texture 并读回，
   经 `bgra_to_nv12_strided` 转 NV12（D3D 行距可大于 `width * 4`）。
+- 启动采集前在调用线程按需 `CoInitializeEx(COINIT_MULTITHREADED)`：WinRT
+  激活需要 COM apartment；GUI 线程已初始化 STA 时沿用并不做反初始化。
 - 采集按请求的 `fps` 丢帧：帧到达早于单调时钟截止时间就关闭该帧，不排队，
   避免高刷新率显示器把延迟堆起来。
 - 非 BGRA8（HDR/受保护表面）或过小的帧直接丢弃；`GraphicsCaptureSession::

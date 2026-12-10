@@ -69,6 +69,10 @@ impl WgcCapturer {
         if fps == 0 {
             return Err("Capture frame rate must be positive".to_string());
         }
+        // WinRT activation needs a COM apartment on this thread. An existing
+        // STA (the GUI thread) is used as-is; the guard only uninitializes
+        // when this call initialized the apartment.
+        let _apartment = ComApartment::enter();
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
             return Err("Windows Graphics Capture is not supported".to_string());
         }
@@ -146,6 +150,30 @@ impl WgcCapturer {
 impl Drop for WgcCapturer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Initializes the calling thread for WinRT; `false` means it was already
+/// initialized, so this guard must not uninitialize it.
+struct ComApartment(bool);
+
+impl ComApartment {
+    fn enter() -> Self {
+        use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        // SAFETY: no reserved arguments; a failed HRESULT leaves the thread
+        // as it was, and the apartment is only used on this thread.
+        let result = unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) };
+        Self(result >= 0)
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            use windows_sys::Win32::System::Com::CoUninitialize;
+            // SAFETY: this thread initialized the apartment just above.
+            unsafe { CoUninitialize() };
+        }
     }
 }
 
