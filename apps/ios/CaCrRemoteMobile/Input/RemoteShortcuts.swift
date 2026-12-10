@@ -16,7 +16,7 @@ struct RemoteShortcut: Codable, Identifiable, Equatable {
         (modifiers.map { Self.modifierName($0, platform: platform) } +
          [Self.keyName(key, platform: platform)]).joined(separator: " + ")
     }
-    static let platforms = ["windows", "macos", "linux"]
+    static let platforms = ["windows", "macos"]
     static let modifierKeys: [UInt] = [17, 16, 18, 91]
     static let keys: [UInt] = Array(65...90) + Array(48...57) + Array(112...123) +
         [27, 9, 13, 32, 8, 46, 45, 36, 35, 33, 34, 37, 38, 39, 40]
@@ -25,7 +25,7 @@ struct RemoteShortcut: Codable, Identifiable, Equatable {
         case 17: return "Ctrl"
         case 16: return "Shift"
         case 18: return platform == "macos" ? "Option" : "Alt"
-        case 91: return platform == "macos" ? "Cmd" : platform == "linux" ? "Super" : "Win"
+        case 91: return platform == "macos" ? "Cmd" : "Win"
         default: return ""
         }
     }
@@ -55,7 +55,6 @@ struct RemoteShortcut: Codable, Identifiable, Equatable {
         switch platform {
         case "windows": return "Windows"
         case "macos": return "macOS"
-        case "linux": return "Linux"
         default: return NSLocalizedString("未知", comment: "")
         }
     }
@@ -73,10 +72,6 @@ final class RemoteShortcutStore: ObservableObject {
     private let defaults: UserDefaults
     private let prefix = "remote_shortcuts_v1."
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-    var desktop: String {
-        get { let value = defaults.string(forKey: prefix + "linux_desktop") ?? ""; return ["gnome", "kde"].contains(value) ? value : "" }
-        set { defaults.set(["gnome", "kde"].contains(newValue) ? newValue : "", forKey: prefix + "linux_desktop"); revision &+= 1 }
-    }
     var custom: [RemoteShortcut] {
         guard let data = defaults.data(forKey: prefix + "custom"),
               let decoded = try? JSONDecoder().decode([RemoteShortcut].self, from: data) else { return [] }
@@ -94,9 +89,6 @@ final class RemoteShortcutStore: ObservableObject {
             let ids = ["copy", "paste", "cut", "all", "undo", "save"]
             let keys: [UInt] = [67, 86, 88, 65, 90, 83]
             for index in ids.indices { result.append(item(ids[index], names[index], "common", keys[index], primary)) }
-            if platform == "linux" {
-                result += [item("term-copy", "终端复制", "common", 67, 17, 16), item("term-paste", "终端粘贴", "common", 86, 17, 16)]
-            }
         }
         let keys: [UInt] = [27, 9, 13, 8, 46, 36, 35, 33, 34, 37, 38, 39, 40] + Array(112...123)
         for key in keys {
@@ -107,9 +99,6 @@ final class RemoteShortcutStore: ObservableObject {
             result.append(RemoteShortcut(id: "sas", name: "安全选项", platform: platform, group: "system", key: 46, modifiers: [17, 18], service: true))
         } else if platform == "macos" {
             result += [item("switch", "切换应用", "system", 9, 91), item("search", "聚焦搜索", "system", 32, 91), item("forcequit", "强制退出面板", "system", 27, 18, 91)]
-        } else if platform == "linux" && !desktop.isEmpty {
-            result += [item("switch", desktop == "gnome" ? "切换应用" : "切换窗口", "system", 9, desktop == "gnome" ? 91 : 18), item("run", "运行窗口", "system", 113, 18)]
-            result.append(desktop == "gnome" ? item("apps", "应用列表", "system", 65, 91) : item("window-menu", "窗口菜单", "system", 114, 18))
         }
         return result + custom.filter { $0.platform == platform }
     }

@@ -8,7 +8,7 @@ After cloning, run build and packaging commands from the repository root. The [X
 
 ## Build requirements
 
-The default configuration builds the desktop client. Use `--CACRREMOTE_BUILD_DESKTOP=n --CACRREMOTE_BUILD_CLI=y` for the terminal controller alone, or enable both options to build both clients. See the [CLI guide](../apps/cli/README.md) (Chinese) for dependency preparation, usage and installation.
+The default configuration builds the desktop client.
 
 - Git, [Xmake](https://xmake.io/guide/quick-start.html) (3.1.1 or newer for both desktop and mobile), and the platform toolchain listed below.
 - The build scripts use Xmake to manage **CMake 3.x (≥ 3.21, < 4.0)**, **Rust 1.95.0**, and other dependencies. The first build downloads tools and source archives. See the [Slint package configuration](../deps/thirdparty/slint/xmake.lua) for the constraints.
@@ -26,15 +26,20 @@ xmake build -P . minirtc
 cd -
 ```
 
-Then build and run the desktop shell:
+Then build and run the desktop shell (the React + TypeScript + Vite frontend must be installed and built first):
 
 ```bash
-cd apps/desktop-tauri/src-tauri
+cd apps/desktop-tauri/ui
+npm ci
+npm run build
+cd ../src-tauri
 cargo build
 cargo run
 ```
 
-Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the vendored MiniRTC source or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and ship `cacrremote_updater` beside the main executable so the signed update check and installer work. Windows/Linux backends, the Windows privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen, inject input and run the privacy screen (cover, black screen, display off), and the updater can download and run the system installer.
+Frontend tests: `npm test` (Vitest) and `npm run test:e2e` (Playwright).
+
+Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the vendored MiniRTC source or its `build/macosx/arm64/release` output lives elsewhere. Release builds also set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY` (the same variables the C++ build uses) and the C++ build ships `cacrremote_updater` beside the main executable; the Tauri build's main executable doubles as the helper when started with `--coordinate` / `--install`, so the signed update check and installer work. Windows backends, the Windows privacy overlay, microphone capture and installer packaging remain in the platform units; the macOS host can already capture the screen, inject input and run the privacy screen (cover, black screen, display off), and the updater can download and run the system installer.
 
 ## Windows
 
@@ -162,89 +167,10 @@ After committing and pushing the workflow and supporting scripts, first run it m
 
 CI waits up to 60 minutes for notarization. If Apple is still processing, the job fails and blocks publication, while preserving `macos-pending-notarization-*` installer artifacts and `macos-notarization-*` JSON diagnostics for 14 days. Download them and use the saved submission ID as described above to resume checking and staple the package without uploading it again. Pending artifacts are not completed notarized releases.
 
-## Linux
-
-Linux builds support Ubuntu 20.04 or later on amd64 and arm64. Release packages
-use Ubuntu 20.04/glibc 2.31 as their compatibility baseline. The dependency
-commands below target Ubuntu 20.04; adapt package names and toolchains for
-other distributions or newer versions, or use the build image below to
-reproduce CI. Install the base build dependencies first:
-
-```bash
-sudo apt-get update
-sudo apt-get install -y \
-  git curl unzip build-essential gcc-10 g++-10 python3-pip \
-  pkg-config binutils dpkg-dev libdbus-1-dev libsystemd-dev \
-  libx11-dev libxext-dev libxrender-dev libxft-dev libfribidi-dev libxrandr-dev \
-  libxinerama-dev libxcursor-dev libxi-dev libxfixes-dev libxv-dev \
-  libxtst-dev libxkbcommon-dev libwayland-dev libxcb-randr0-dev libxcb-xtest0-dev libxcb-xinerama0-dev \
-  libxcb-shape0-dev libxcb-xkb-dev libxcb-xfixes0-dev libxcb-shm0-dev \
-  libasound2-dev libsndio-dev libpulse-dev libfuse-dev libfuse3-dev \
-  libgl1-mesa-dev
-```
-
-Ubuntu 20.04's bundled CMake 3.16 is too old. Xmake downloads a CMake 3.x
-version within the range above; replacing the system CMake manually is not required.
-
-Ubuntu 20.04's default GCC 9 lacks parts of the C++20 standard library needed
-by Slint's C++ API, so the commands above install GCC 10 and the configuration
-below selects it explicitly.
-
-Clone the source and build a release binary:
-
-```bash
-git clone https://github.com/cacr92/CaCrRemote.git
-cd CaCrRemote
-
-xmake f -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
-xmake b -vy cacrremote
-```
-
-Use `--toolchain=gcc-10` so that both CaCrRemote and third-party packages such
-as libyuv, which xmake builds during configuration, use GCC 10. Specifying only
-`--cc`/`--cxx` may still let dependency builds fall back to the system
-`/bin/cc` and `/bin/c++`. Keep `-c` when switching compilers to clear the old
-configuration.
-
-The amd64 binary is written to `build/linux/x86_64/release/cacrremote`; the arm64 binary is written to `build/linux/arm64/release/cacrremote`.
-
-The base X11 build uses D-Bus for power management during screen sharing. DRM capture also needs `libdrm-dev`, and Wayland capture needs the PipeWire development headers.
-Ubuntu 20.04 uses the repository's PipeWire header SDK; Ubuntu 22.04 and later
-can use the distribution's `libpipewire-0.3-dev` and `libspa-0.2-dev` packages instead:
-
-```bash
-sudo apt-get install -y libdrm-dev
-# Skip this line if the system PipeWire 0.3 development packages are installed
-sudo ./docker/linux-build/install-pipewire-sdk.sh
-
-xmake f -c -m release --USE_WAYLAND=true --USE_DRM=true --USE_CUDA=false \
-  --CACRREMOTE_VERSION=1.4.3 --toolchain=gcc-10 -y
-xmake b -vy cacrremote
-```
-
-Build a Debian package after compiling a release binary on the matching architecture:
-
-```bash
-# amd64
-./apps/desktop/scripts/linux/pkg_amd64.sh 1.4.3
-
-# arm64
-./apps/desktop/scripts/linux/pkg_arm64.sh 1.4.3
-```
-
-Each packaging run uses the same compiled application to create the standard `cacrremote-linux-<arch>-<version>.deb` and `cacrremote-virtual-desktop-xfce-linux-<arch>-<version>.deb`. Both contain the complete application; only the latter requires Xvfb, Xfce and D-Bus session tools. Building and packaging need none of these optional runtime components. To run a complete virtual desktop from source, install them as described in [headless operation](HEADLESS_EN.md). The build image and CI can retain them for testing.
-
-The package scripts install the shared Slint runtime in the private `/usr/lib/cacrremote` directory, so users do not need to install `libslint_cpp.so` separately. The package-managed `package-name` file beside it identifies the update download variant without changing user settings.
-PipeWire is not a mandatory runtime dependency. CaCrRemote detects the host's
-PipeWire 0.3 runtime dynamically and can still use X11 capture (and DRM when
-enabled at build time) when it is unavailable.
-
 ## Common build options
 
 ```text
 --USE_CUDA=true/false: Enable CUDA hardware codec acceleration, disabled by default
---USE_WAYLAND=true/false: Enable Wayland/PipeWire capture on Linux, disabled by default
---USE_DRM=true/false: Enable DRM capture on Linux, disabled by default
 --CACRREMOTE_PORTABLE=true/false: Build the portable variant, disabled by default
 --CACRREMOTE_VERSION=xxx: Set the CaCrRemote version
 --CACRREMOTE_UPDATE_PUBLIC_KEY=xxx: Optional Ed25519 update verification key, 64 lowercase hex characters; empty by default, disabling in-app update installation
@@ -279,20 +205,7 @@ GitHub Actions reads `CACRREMOTE_UPDATE_PUBLIC_KEY` from repository variables. T
 
 <a id="build-without-cuda"></a>
 
-## Build with CUDA on a machine without the toolkit
-
-For **Linux developers who do not have a CUDA environment installed and want to enable hardware codec feature**, a preconfigured [Ubuntu 20.04 compatibility build image](https://hub.docker.com/r/cacrremote/ubuntu20.04) is provided.
-This image contains the required build dependencies and produces both Linux package variants with the glibc 2.31 baseline.
-
-See the [build image notes](../docker/linux-build/README.md) for image tags and architecture differences. The CUDA example below targets the amd64 image. Inside the container, download the project and run:
-
-```bash
-export CUDA_PATH=/usr/local/cuda
-export XMAKE_GLOBALDIR=/data
-
-xmake f --root -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true --toolchain=gcc-10 -y
-xmake b --root -vy cacrremote
-```
+## Build with CUDA on Windows without the toolkit
 
 For **Windows developers without a CUDA environment** installed, run the following command to install the CUDA build environment:
 

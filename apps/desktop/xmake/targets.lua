@@ -26,9 +26,9 @@ function setup_targets()
         end
         assert(slint, "the Slint package is required to copy its runtime")
         local runtime_dir = path.join(slint:installdir(), "lib")
-        if target:is_plat("linux", "macosx") then
+        if target:is_plat("macosx") then
             -- Same-version Slint builds can contain different platform fixes.
-            local library = target:is_plat("macosx") and "libslint_cpp.dylib" or "libslint_cpp.so"
+            local library = "libslint_cpp.dylib"
             local runtime = path.join(runtime_dir, library)
             assert(os.isfile(runtime), "Slint runtime not found: " .. runtime)
             -- Replace atomically for concurrent linkers and macOS code signing.
@@ -53,7 +53,7 @@ function setup_targets()
     end
 
     rule("cacrremote.slint_runtime")
-        if is_plat("linux", "macosx") then
+        if is_plat("macosx") then
             -- The linker may search the output directory before the package.
             -- Stage the selected runtime before it can resolve an older copy.
             before_link(copy_slint_runtime)
@@ -112,8 +112,6 @@ function setup_targets()
             add_frameworks("Foundation", "Security", {public = true})
         elseif is_os("windows") then
             add_syslinks("Advapi32", {public = true})
-        elseif is_os("linux") then
-            add_syslinks("dl", {public = true})
         end
 
     target("desktop_common")
@@ -137,19 +135,6 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/desktop_automation.mm")
             add_files("apps/desktop/src/platform/macos/drop_directory.mm", {mxxflags = "-fobjc-arc"})
             add_frameworks("AppKit", "ApplicationServices", "Security", "CoreFoundation", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/system_info.cpp",
-                "apps/desktop/src/platform/linux/screen_lock.cpp",
-                "apps/desktop/src/platform/linux/desktop_automation.cpp",
-                "apps/desktop/src/platform/linux/common/*.cpp")
-            add_includedirs("apps/desktop/src/platform/linux/common")
-            add_syslinks("Xi", "xcb", "dl", {public = true})
-            -- libatspi uses the system GLib. Importing its pkg-config GLib link
-            -- would move MiniRTC's static GLib after its iconv and PCRE2 dependencies.
-            add_packages("atspi", {public = true, links = "atspi"})
-            on_load(function (target)
-                if target:pkg("atspi") then target:add("defines", "CACRREMOTE_HAS_ATSPI=1") end
-            end)
         end
         add_includedirs("apps/desktop/src/common", {public = true})
 
@@ -165,8 +150,6 @@ function setup_targets()
             add_syslinks("Shell32", "Ole32", {public = true})
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/path_backend.cpp")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/path_backend.cpp")
         end
         add_includedirs("apps/desktop/src", {public = true})
         add_includedirs("apps/desktop/src/path_manager", {public = true})
@@ -184,8 +167,6 @@ function setup_targets()
             add_syslinks("Shell32", "Ole32")
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/path_backend.cpp")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/path_backend.cpp")
         end
 
     target("macos_keyboard_modifier_state_test")
@@ -321,29 +302,7 @@ function setup_targets()
         add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
         add_rules("cacrremote.slint_runtime")
 
-    if is_os("linux") then
-        target("linux_x11_capture_recovery_test")
-            set_kind("binary")
-            set_default(false)
-            add_packages("libyuv")
-            add_includedirs("apps/desktop/src/common", "apps/desktop/src/log",
-                "apps/desktop/src/screen_capturer", "apps/desktop/src/device_controller",
-                "apps/desktop/src/platform/linux/common", "libs/wire/include",
-                "deps/minirtc/src/api")
-            add_syslinks("X11", "Xext", "Xrandr", "Xfixes", "Xtst", "pthread")
-            add_files("apps/desktop/tests/linux_x11_capture_recovery_test.cpp")
-    end
 
-    if is_os("linux") and is_arch("x86_64") and is_config("USE_CUDA", true) then
-        target("linux_cuda_graphics_test")
-            set_kind("binary")
-            set_default(false)
-            add_packages("spdlog")
-            add_includedirs("apps/desktop/src", "apps/desktop/src/log",
-                "deps/minirtc/src/api")
-            add_files("apps/desktop/tests/linux_cuda_graphics_test.cpp",
-                "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp")
-    end
 
     target("slint_stream_render_test")
         set_kind("binary")
@@ -378,8 +337,7 @@ function setup_targets()
         add_deps("rd_log", "cacrremote_wire", "updater_core")
         add_includedirs("apps/desktop/src/version_checker")
         add_files("apps/desktop/tests/version_checker_test.cpp",
-            "apps/desktop/src/version_checker/version_checker.cpp",
-            "apps/desktop/src/version_checker/linux_update_download.cpp")
+            "apps/desktop/src/version_checker/version_checker.cpp")
         if is_os("macosx") then
             add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
             add_frameworks("Security", "CoreFoundation")
@@ -406,9 +364,6 @@ function setup_targets()
             add_files("apps/desktop/src/platform/macos/privacy/*.mm")
             add_mxxflags("-fobjc-arc")
             add_frameworks("AppKit", "ApplicationServices", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/privacy/*.cpp")
-            add_syslinks("Xi", {public = true})
         end
 
     if is_os("windows") then
@@ -456,33 +411,8 @@ function setup_targets()
                 "apps/desktop/src/platform/macos/virtual_display/*.mm")
             add_includedirs("apps/desktop/src/platform/macos/screen_capturer",
                 "deps/minirtc/src/media/resolution_adapter")
-        elseif is_os("linux") then
-            add_deps("privacy")
-            add_packages("libyuv")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_linux.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_x11.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/display_resolution_linux.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_drm.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_factory.cpp")
-            if is_config("USE_WAYLAND", true) then
-                add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_wayland.cpp")
-                add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_wayland_portal.cpp")
-                add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_wayland_pipewire.cpp")
-            end
-            add_includedirs("apps/desktop/src/platform/linux/screen_capturer",
-                "apps/desktop/src/platform/linux/common")
         end
 
-    if is_os("linux") then
-        target("headless_console")
-            set_kind("object")
-            add_deps("rd_log", "config_center", "assets")
-            add_includedirs("apps/desktop/src", {public = true})
-            add_files("apps/desktop/src/platform/linux/headless/headless_console.cpp",
-                "apps/desktop/src/platform/linux/headless/headless_settings.cpp")
-        target_end()
-
-    end
 
     target("speaker_capturer")
         set_kind("object")
@@ -500,9 +430,6 @@ function setup_targets()
             add_files("apps/desktop/src/platform/macos/speaker_capturer/*.mm",
                 {mxxflags = "-fobjc-arc"})
             add_includedirs("apps/desktop/src/platform/macos/speaker_capturer")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/speaker_capturer/*.cpp")
-            add_includedirs("apps/desktop/src/platform/linux/speaker_capturer")
         end
 
     target("device_controller")
@@ -529,15 +456,6 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/macos/input/mouse",
                 "apps/desktop/src/platform/macos/input/keyboard",
                 "apps/desktop/src/platform/macos/input")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/input/mouse/*.cpp",
-                "apps/desktop/src/platform/linux/input/keyboard/*.cpp",
-                "apps/desktop/src/platform/linux/input/device_controller_factory.cpp")
-            add_syslinks("Xi", "xkbcommon", {public = true})
-            add_includedirs("apps/desktop/src/platform/linux/input/mouse",
-                "apps/desktop/src/platform/linux/input/keyboard",
-                "apps/desktop/src/platform/linux/input",
-                "apps/desktop/src/platform/linux/common")
         end
 
     target("thumbnail")
@@ -560,8 +478,6 @@ function setup_targets()
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/autostart.mm")
             add_frameworks("Foundation", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/autostart.cpp")
         end
         add_includedirs("apps/desktop/src")
         add_includedirs("apps/desktop/src/autostart", {public = true})
@@ -619,9 +535,7 @@ function setup_targets()
         add_deps("rd_log", "autostart", "private_file", "desktop_credentials")
         if is_os("macosx") then add_frameworks("SystemConfiguration", {public = true}) end
         if is_os("windows") then add_syslinks("winhttp", "crypt32", {public = true}) end
-        if is_os("linux") then
-            add_deps("linux_runtime_daemon")
-        elseif is_os("windows") then
+        if is_os("windows") then
             add_deps("windows_runtime_daemon")
         elseif is_os("macosx") then
             add_deps("macos_runtime_daemon")
@@ -631,13 +545,6 @@ function setup_targets()
             "deps/minirtc/src/api",
             {public = true})
 
-    if is_os("linux") then
-        target("linux_runtime_daemon")
-            set_kind("static")
-            add_includedirs("apps/desktop/src", {public = true})
-            add_files("apps/desktop/src/platform/linux/runtime_daemon.cpp")
-            add_syslinks("dl", {public = true})
-    end
 
     if is_os("macosx") then
         target("macos_runtime_daemon")
@@ -682,14 +589,10 @@ function setup_targets()
             add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})
         else
             add_files("apps/desktop/src/platform/common/updater_posix.cpp")
-            if is_os("macosx") then
-                add_files("apps/desktop/src/platform/macos/updater/*.cpp")
-                add_syslinks("proc", {public = true})
-                add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-                add_frameworks("Security", "CoreFoundation", {public = true})
-            else
-                add_files("apps/desktop/src/platform/linux/updater/*.cpp")
-            end
+            add_files("apps/desktop/src/platform/macos/updater/*.cpp")
+            add_syslinks("proc", {public = true})
+            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
+            add_frameworks("Security", "CoreFoundation", {public = true})
         end
 
     if not is_config("CACRREMOTE_PORTABLE", true) then
@@ -731,15 +634,6 @@ function setup_targets()
             add_files("apps/desktop/src/platform/macos/clipboard.mm",
                 "apps/desktop/src/platform/macos/clipboard_file_offer.mm")
             add_frameworks("CoreServices", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/clipboard.cpp",
-                "apps/desktop/src/platform/linux/clipboard_file_offer.cpp",
-                "apps/desktop/src/platform/linux/clipboard_fuse2_mount.cpp",
-                "apps/desktop/src/platform/linux/clipboard_fuse3_mount.cpp")
-            -- Only the FUSE headers are needed at build time. Load the runtime
-            -- dynamically so either installed major version can be used.
-            add_defines("_FILE_OFFSET_BITS=64")
-            add_packages("libsdl3")
         end
         add_includedirs("apps/desktop/src", "apps/desktop/src/tools", {public = true})
         add_includedirs("libs/controller/include", {public = true})
@@ -836,25 +730,6 @@ function setup_targets()
             add_frameworks("Security", "UniformTypeIdentifiers", {public = true})
             add_includedirs("apps/desktop/src/platform/macos/gui",
                 "apps/desktop/src/platform/macos/gui/tray")
-        elseif is_os("linux") then
-            add_links("GL")
-            add_syslinks("fribidi", {public = true})
-            add_deps("headless_console")
-            add_files("apps/desktop/src/platform/linux/linux_unlock.cpp")
-            add_syslinks("systemd", {public = true})
-            remove_files("apps/desktop/src/gui/features/devices/virtual_microphone.cpp")
-            add_files("apps/desktop/src/platform/linux/virtual_microphone/cacrremote_microphone.cpp",
-                "apps/desktop/src/platform/linux/gui/tray/linux_tray.cpp",
-                "apps/desktop/src/platform/linux/gui/wayland_activation.cpp",
-                "apps/desktop/src/platform/linux/input/wayland_keyboard_state.cpp",
-                "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp",
-                "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
-                "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
-                "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
-                "apps/desktop/src/platform/common/gui/video_renderer_factory_opengl.cpp")
-            add_includedirs("apps/desktop/src/platform/common/gui",
-                "apps/desktop/src/platform/linux/gui/tray",
-                "apps/desktop/src/platform/linux/common")
         end
 
     if is_os("windows") then
@@ -957,8 +832,6 @@ function setup_targets()
             -- description when there is no application bundle on disk.
             add_ldflags("-Wl,-sectcreate,__TEXT,__info_plist," ..
                 path.join(os.projectdir(), "apps/desktop/resources/macos/microphone_usage.plist"), {force = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/headless/headless_session.cpp")
         end
         add_rules("cacrremote.slint_runtime")
         if is_os("macosx") then

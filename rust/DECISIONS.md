@@ -271,7 +271,7 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 功能保持不变，同时避免再引入 Node 构建链。
 
 **决策**：
-- `apps/desktop-tauri` 用 Tauri 2 承载纯 HTML/CSS/JS（`ui/`，无打包步骤），
+- `apps/desktop-tauri` 用 Tauri 2 承载前端（初始为纯 HTML/CSS/JS；ADR-014 起改为 React + TypeScript + Vite），
   窗口动作只通过 `#[tauri::command]` 调用 `cacrremote-core` /
   `cacrremote-controller`；平台差异留在 `cacrremote-platform`。
 - 本地化仍以 `localization/catalog.json` 为唯一来源，编译期嵌入，
@@ -283,3 +283,83 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
 
 **后果**：桌面端不再依赖 Slint 运行库；WebView 的渲染、字体与系统主题
 需按平台实机验证。Tauri 安装包（bundle）尚未接入，打包随平台单元。
+
+---
+
+## ADR-013 LAN 传输：tungstenite over OpenSSL + 平台接口枚举
+
+**状态**：已接受（2026-12-10）
+
+**背景**：`lan_transport.cpp` 用 websocketpp + asio 承载 LAN 直连的 WebSocket
+长连接，TLS 由 OpenSSL 提供；接口枚举用 `getifaddrs` / `GetAdaptersAddresses`。
+Rust 侧已有 `lan_tls`（OpenSSL 上下文与指纹校验）、`lan_channel_policy`、
+`lan_dial_policy`、`lan_mdns_wire`，缺的是 socket I/O、线程与事件队列。
+
+**决策**：
+- WebSocket 帧用 `tungstenite = "0.24"`（工作区已在使用），
+  直接跑在 `openssl::ssl::SslStream<TcpStream>` 上；不启用 tungstenite 的
+  native-tls/rustls 特性，TLS 行为继续由 `lan_tls` 决定。
+- 传输用每连接一个线程 + `std::sync::mpsc` 有界预算（256 条 / 1 MiB，与
+  `lan_channel_policy` 一致），事件进 `Mutex<VecDeque>`。不引入 async 运行时。
+- Windows 接口枚举用 `windows-sys 0.59` 的 `GetAdaptersAddresses`，Unix 用
+  `libc` 的 `getifaddrs`；只在该模块内、带 `// SAFETY:` 注释，不扩散裸指针。
+- mDNS 只用 IPv4 组播 `224.0.0.251:5353`，一个临时源端口的 UDP socket，
+  报文构造/解析复用 `lan_mdns_wire`；`.local` 回退的启用平台与 C++ 保持一致。
+
+**后果**：新增两个直接依赖：`tungstenite`（工作区已在用）与 target 限定的
+`windows-sys`（仅 Windows 编译）。两者都无新的 C 传递依赖。Windows 枚举代码
+在 macOS 上不参与编译，需 Windows 实机验证。
+
+---
+
+## ADR-014 桌面前端：React + TypeScript + Vite，Vitest 与 Playwright
+
+**状态**：已接受（2026-12-10），取代 ADR-012 中「无打包步骤的纯 Web 资源」部分
+
+**背景**：原 `ui/` 是 2000 余行命令式 DOM 脚本，只有静态页面检查，交互、
+状态与 IPC 载荷缺少类型约束和回归测试。用户要求引入成熟测试框架与视觉框架。
+
+**决策**：
+- 前端改为 React 19 + TypeScript + Vite 7，入口 `ui/src/main.tsx`，组件按视图
+  拆分；全部 IPC 载荷在 `ui/src/lib/types.ts` 定义类型，禁止 `any` 扩散。
+- 所有 `invoke`/事件/Channel 经 `ui/src/lib/tauri.ts` 的可 mock 封装访问，
+  组件与状态不直接触碰 `window.__TAURI__`。
+- 测试三层：Vitest（jsdom + Testing Library）覆盖纯逻辑与关键组件；
+  Playwright 覆盖视觉截图与端到端交互；Tauri 编译期检查（`cargo build`）。
+- `tauri.conf.json` 使用 `frontendDist: "../ui/dist"`，
+  `beforeDevCommand`/`beforeBuildCommand` 驱动 Vite；CSP 与 `freezePrototype`
+  保持不变，`envPrefix` 仅 `VITE_`。
+- i18n 仍以 `localization/catalog.json` 为唯一来源；公告链接用 React 节点渲染，
+  不使用 `innerHTML`。
+
+**后果**：构建需要 Node.js 22 与 `npm ci`；CI 增加 UI 构建、Vitest 与
+Playwright 任务。二进制帧与音频通道在 e2e 中只能使用 mock，实机验证仍需
+Tauri 窗口内运行。
+
+---
+
+## ADR-015 平台范围：仅 macOS、Windows、Android、HarmonyOS
+
+**状态**：已接受（2026-12-10）
+
+**背景**：用户明确不需要 Linux 桌面端，也不需要 MCP server 与 CLI 客户端；
+项目只保留正常的远程控制（桌面与移动端）。所有端必须在本仓库内完成，
+不引用其他仓库作为源码或依赖。
+
+**决策**：
+- 删除 Linux 平台实现与发布链路：`apps/desktop/src/platform/linux`、
+  Linux 资源/打包脚本、`docker/linux-build`、Linux CI 任务、Wayland/DRM
+  构建选项、Linux 更新与 headless 文档。共享代码中残留的 `#ifdef __linux__`
+  分支不再参与任何受支持平台的编译。
+- 删除 MCP 与 CLI：`apps/mcp`、`apps/cli`、`libs/terminal` 与对应 Rust crate、
+  CI、npm/发布文档；差分测试保留 wire/controller 语料，移除终端与自动化语料。
+- 差分测试基线相应从 1108 条缩减为 508 条（仅删除被移除功能的语料，
+  未修改任何保留语料的期望值）。
+- 仅保留仓库内代码与依赖：MiniRTC 以 `deps/minirtc` 源码形式内联；
+  构建不在线拉取其他项目仓库。第三方许可证与来源声明中的上游 URL 属于
+  法律归属信息，保留。
+- iOS 应用暂未删除；当前支持列表不含 iOS，是否移除待用户确认。
+
+**后果**：`rust/MAP.md` 中 CLI/MCP 单元标记为移除；Windows 平台后端与
+安装包仍需补齐。协议层保留 `HostPlatform::Linux` 等枚举值用于解码旧消息，
+但不再有 Linux 实现。

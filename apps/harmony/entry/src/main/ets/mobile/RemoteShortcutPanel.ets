@@ -12,25 +12,18 @@ export struct RemoteShortcutPanel {
   changed: () => void = () => {};
   @State private group: number = 0;
   @State private page: number = 0;
-  @State private desktop: string = '';
   @State private items: RemoteShortcut[] = [];
   aboutToAppear(): void { this.reload(); }
-  private reload(): void { this.desktop = this.store?.desktop() ?? ''; this.items = this.store?.items(this.platform) ?? []; this.page = 0; }
+  private reload(): void { this.items = this.store?.items(this.platform) ?? []; this.page = 0; }
   private filtered(): RemoteShortcut[] { return this.items.filter((item: RemoteShortcut) => item.group === ['common', 'keys', 'system', 'mine'][this.group]); }
   build() {
     Column({ space: 6 }) {
       MobileSegment({ labels: [tr('常用'), tr('按键'), tr('系统'), tr('我的')], selection: this.group,
         changed: (index: number) => { this.group = index; this.page = 0; } })
-      if (this.group === 2 && this.platform === 'linux') {
-        Select([{ value: tr('选择桌面方案') }, { value: 'GNOME' }, { value: 'KDE Plasma' }])
-          .selected(this.desktop === 'gnome' ? 1 : this.desktop === 'kde' ? 2 : 0)
-          .value(this.desktop === 'gnome' ? 'GNOME' : this.desktop === 'kde' ? 'KDE Plasma' : tr('选择桌面方案'))
-          .font({ size: 12 }).height(32).onSelect((index: number) => { this.store?.setDesktop(['', 'gnome', 'kde'][index]); this.reload(); this.changed(); })
-      }
       Scroll() {
         Column({ space: 4 }) {
           if (!this.filtered().length) {
-            Text(tr(this.platform === 'unknown' ? '等待远端平台信息' : this.group === 2 && this.platform === 'linux' ? '选择桌面方案以加载系统预设' : '还没有自定义快捷键'))
+            Text(tr(this.platform === 'unknown' ? '等待远端平台信息' : '还没有自定义快捷键'))
               .fontSize(12).fontColor(MobileTheme.secondary).padding(12)
           }
           GridRow({ columns: 3, gutter: 4 }) {

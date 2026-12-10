@@ -28,10 +28,6 @@ ARTIFACTS = {
     "windows-x86-portable": ("win-x86-portable", "zip"),
     "macos-x64": ("macos-x64", "pkg"),
     "macos-arm64": ("macos-arm64", "pkg"),
-    "linux-amd64": ("linux-amd64", "deb"),
-    "linux-arm64": ("linux-arm64", "deb"),
-    "linux-amd64-virtual-desktop-xfce": ("virtual-desktop-xfce-linux-amd64", "deb"),
-    "linux-arm64-virtual-desktop-xfce": ("virtual-desktop-xfce-linux-arm64", "deb"),
     "ios-arm64": ("ios-arm64-unsigned", "zip"),
     "android-arm64": ("android-arm64(?:-unsigned)?", "apk"),
 }
@@ -134,7 +130,7 @@ def artifact_downloads(directory, tag):
                     hasher.update(chunk)
                 digest = hasher.hexdigest()
             downloads[key].update(size=path.stat().st_size, sha256=digest)
-            if private_key and key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key:
+            if private_key and key.startswith(("windows-", "macos-")) and "portable" not in key:
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
                     "url": url, "filename": path.name,
@@ -186,7 +182,7 @@ def merge_release(current, tag, name, notes, downloads, published_date=None):
         # Clients require the full artifact version to match the advertised
         # desktop version, including its date and patch spelling.
         for platform, download in downloads.items():
-            if (platform.startswith(("windows-", "macos-", "linux-"))
+            if (platform.startswith(("windows-", "macos-"))
                     and download["version"] != metadata["version"]):
                 raise ValueError(
                     f"Desktop release {tag} expects version {metadata['version']}, "

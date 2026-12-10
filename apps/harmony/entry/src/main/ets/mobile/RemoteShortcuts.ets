@@ -13,15 +13,15 @@ export class RemoteShortcut {
 }
 
 export class RemoteShortcuts {
-  static readonly platforms: string[] = ['windows', 'macos', 'linux'];
+  static readonly platforms: string[] = ['windows', 'macos'];
   static readonly modifiers: number[] = [17, 16, 18, 91];
   private store: MobileStore;
   private prefix: string = 'remote_shortcuts_v1:';
   constructor(store: MobileStore) { this.store = store; }
   static platform(value: string): string { return RemoteShortcuts.platforms.includes(value) ? value : 'unknown'; }
-  static platformName(value: string): string { return value === 'windows' ? 'Windows' : value === 'macos' ? 'macOS' : value === 'linux' ? 'Linux' : tr('未知'); }
+  static platformName(value: string): string { return value === 'windows' ? 'Windows' : value === 'macos' ? 'macOS' : tr('未知'); }
   static modifierName(key: number, platform: string): string {
-    return key === 17 ? 'Ctrl' : key === 16 ? 'Shift' : key === 18 ? (platform === 'macos' ? 'Option' : 'Alt') : key === 91 ? (platform === 'macos' ? 'Cmd' : platform === 'linux' ? 'Super' : 'Win') : '';
+    return key === 17 ? 'Ctrl' : key === 16 ? 'Shift' : key === 18 ? (platform === 'macos' ? 'Option' : 'Alt') : key === 91 ? (platform === 'macos' ? 'Cmd' : 'Win') : '';
   }
   static keyName(key: number, platform: string): string {
     if (key >= 65 && key <= 90 || key >= 48 && key <= 57) return String.fromCharCode(key);
@@ -39,15 +39,12 @@ export class RemoteShortcuts {
     return keys.concat([27, 9, 13, 32, 8, 46, 45, 36, 35, 33, 34, 37, 38, 39, 40]);
   }
   static normalize(values: number[]): number[] { return RemoteShortcuts.modifiers.filter((key: number) => values.includes(key)); }
-  desktop(): string { const value = this.store.text(this.prefix + 'linux_desktop'); return ['gnome', 'kde'].includes(value) ? value : ''; }
-  setDesktop(value: string): void { this.store.put(this.prefix + 'linux_desktop', ['gnome', 'kde'].includes(value) ? value : ''); }
   private preset(id: string, name: string, platform: string, group: string, key: number, modifiers: number[] = []): RemoteShortcut { return new RemoteShortcut(id, name, platform, group, key, modifiers); }
   items(remote: string): RemoteShortcut[] {
     const os = RemoteShortcuts.platform(remote); let result: RemoteShortcut[] = [];
     if (os !== 'unknown') {
       const ids = ['copy', 'paste', 'cut', 'all', 'undo', 'save'], names = ['复制', '粘贴', '剪切', '全选', '撤销', '保存'], keys = [67, 86, 88, 65, 90, 83];
       for (let i = 0; i < ids.length; i++) result.push(this.preset(ids[i], names[i], os, 'common', keys[i], [os === 'macos' ? 91 : 17]));
-      if (os === 'linux') result = result.concat([this.preset('term-copy', '终端复制', os, 'common', 67, [17, 16]), this.preset('term-paste', '终端粘贴', os, 'common', 86, [17, 16])]);
     }
     const keys = [27, 9, 13, 8, 46, 36, 35, 33, 34, 37, 38, 39, 40]; for (let i = 112; i <= 123; i++) keys.push(i);
     keys.forEach((key: number) => result.push(this.preset(key === 27 ? 'esc' : key === 9 ? 'tab' : `key-${key}`, RemoteShortcuts.keyName(key, os), os, 'keys', key)));
@@ -55,10 +52,6 @@ export class RemoteShortcuts {
       result = result.concat([this.preset('switch', '切换窗口', os, 'system', 9, [18]), this.preset('desktop', '显示桌面', os, 'system', 68, [91]), this.preset('task', '任务管理器', os, 'system', 27, [17, 16]), new RemoteShortcut('sas', '安全选项', os, 'system', 46, [17, 18], true)]);
     } else if (os === 'macos') {
       result = result.concat([this.preset('switch', '切换应用', os, 'system', 9, [91]), this.preset('search', '聚焦搜索', os, 'system', 32, [91]), this.preset('forcequit', '强制退出面板', os, 'system', 27, [18, 91])]);
-    } else if (os === 'linux' && this.desktop()) {
-      result.push(this.preset('switch', this.desktop() === 'gnome' ? '切换应用' : '切换窗口', os, 'system', 9, [this.desktop() === 'gnome' ? 91 : 18]));
-      result.push(this.preset('run', '运行窗口', os, 'system', 113, [18]));
-      result.push(this.desktop() === 'gnome' ? this.preset('apps', '应用列表', os, 'system', 65, [91]) : this.preset('window-menu', '窗口菜单', os, 'system', 114, [18]));
     }
     return result.concat(this.custom().filter((item: RemoteShortcut) => item.platform === os));
   }

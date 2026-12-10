@@ -2,7 +2,7 @@
 
 [桌面使用指南](../../../docs/USER_GUIDE.md) · [鸿蒙构建入口](../README.md) · [权限与签名](#被控端持久授权api-26)
 
-目标是与 Windows、macOS、Linux 使用同一套界面和产品行为。此目录直接编译 `apps/desktop/src/gui/application/gui_application.cpp`、`gui/runtime`、`gui/features` 和原始 `cacrremote_ui.slint`。鸿蒙 PC 只维护这一套入口，旧 ArkUI PC 会话和 Slint 验证程序已移除。
+目标是与 Windows、macOS 使用同一套界面和产品行为。此目录直接编译 `apps/desktop/src/gui/application/gui_application.cpp`、`gui/runtime`、`gui/features` 和原始 `cacrremote_ui.slint`。鸿蒙 PC 只维护这一套入口，旧 ArkUI PC 会话和 Slint 验证程序已移除。
 
 **当前是可运行的移植开发版，尚未达到全部 PC 行为一致的验收标准。** PC 与移动端共用应用信息，包名统一为 `com.cacr92.cacrremote`，桌面名称统一为 **CaCrRemote**。移动端使用独立 ArkUI 工程；旧 PC 验证包 `com.cacr92.cacrremote.slintdesktop` 的数据不会自动迁移到统一包名的新应用。
 
@@ -30,7 +30,7 @@ python3 apps/harmony/scripts/build_slint_desktop.py --desktop --reuse-runtime --
 python3 apps/harmony/tests/run.py --desktop
 ```
 
-`--device` 可指定 HDC 设备。`--version` 设置与其他桌面构建相同的版本号，默认 `0.0.0`，因此开发包会出现现有的新版提示。未提供鸿蒙发布文件时，更新入口打开官网，不能下载 Linux 安装包。
+`--device` 可指定 HDC 设备。`--version` 设置与其他桌面构建相同的版本号，默认 `0.0.0`，因此开发包会出现现有的新版提示。未提供鸿蒙发布文件时，更新入口打开官网，不能下载桌面安装包。
 
 需要本机 Slint compiler 1.19.1、Rust OHOS 标准库和 DevEco SDK。工具链定位及首次下载要求见 [鸿蒙构建说明](../README.md)，签名选项见下文。Slint 和 httplib 源码均固定版本及 SHA-256。生成的工程位于 `.native/slint-poc/desktop-project`，可用 DevEco Studio 打开。HAP 位于其 `entry/build/default/outputs/default/entry-default-unsigned.hap`；真机安装仍需自己的调试签名。
 

@@ -1,5 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    let arguments: Vec<String> = std::env::args().collect();
+    if matches!(
+        arguments.get(1).map(String::as_str),
+        Some("--install" | "--coordinate")
+    ) {
+        std::process::exit(cacrremote_desktop::update::run_helper(&arguments));
+    }
     cacrremote_desktop::run();
 }

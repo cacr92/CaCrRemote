@@ -1,10 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "CaCrRemote",
+  "mainBinaryName": "CaCrRemote",
   "version": "1.7.9",
   "identifier": "com.cacr92.cacrremote",
   "build": {
-    "frontendDist": "../ui"
+    "beforeDevCommand": "npm --prefix ../ui run dev -- --port 1420 --strictPort",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "frontendDist": "../ui/dist"
   },
   "app": {
     "withGlobalTauri": true,
@@ -24,6 +28,18 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "category": "Utility",
+    "shortDescription": "Remote desktop control",
+    "longDescription": "CaCrRemote remote desktop control for macOS, Windows, Android and HarmonyOS.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/64x64.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "targets": "all"
   }
 }

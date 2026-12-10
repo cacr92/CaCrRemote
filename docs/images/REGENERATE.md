@@ -308,12 +308,3 @@ PY
 ```
 
 核对中英文窗口标题、缩略图和文字边缘后，将生成的 PNG 复制到 `docs/images`。
-
-## CLI
-
-在支持相应渲染模式的终端中分别运行以下命令，将示例 ID `123456789` 替换为被控电脑的 ID。按提示输入密码。等待顶栏显示 `Displaying` 后截取含状态栏和底部快捷键的完整视口。
-
-```sh
-cacrremote-cli 123456789 --renderer ansi --quality high
-cacrremote-cli 123456789 --renderer kitty --quality high
-```

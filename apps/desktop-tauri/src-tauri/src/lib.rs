@@ -188,7 +188,7 @@ fn apply_autostart(enabled: bool) -> bool {
 
 #[cfg(not(target_os = "macos"))]
 fn apply_autostart(_enabled: bool) -> bool {
-    // The Windows service and Linux login entry land with their platform units.
+    // The Windows service lands with its platform unit.
     true
 }
 
@@ -1256,7 +1256,9 @@ mod tests {
 
     #[test]
     fn only_http_links_open_in_the_browser() {
-        assert!(is_web_url("https://github.com/cacr92/CaCrRemote/notes?id=1"));
+        assert!(is_web_url(
+            "https://github.com/cacr92/CaCrRemote/notes?id=1"
+        ));
         assert!(is_web_url("HTTP://example.com"));
         assert!(!is_web_url("https://"));
         assert!(!is_web_url("https://@"));

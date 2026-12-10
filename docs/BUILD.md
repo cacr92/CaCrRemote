@@ -8,7 +8,7 @@
 
 ## 构建依赖
 
-默认只构建桌面客户端。终端主控可通过 `--CACRREMOTE_BUILD_DESKTOP=n --CACRREMOTE_BUILD_CLI=y` 单独构建；同时开启两个选项可构建两个客户端。CLI 的依赖准备、运行和安装见 [终端客户端](../apps/cli/README.md)。
+默认只构建桌面客户端。
 
 - Git、[Xmake](https://xmake.io/guide/quick-start.html)（桌面端和移动端均要求 3.1.1 或更新版本）及下文对应平台的编译工具链。
 - 构建脚本通过 Xmake 管理 **CMake 3.x（≥ 3.21、< 4.0）**、**Rust 1.95.0** 等依赖；首次构建需要下载工具与源码。具体约束见 [Slint 包配置](../deps/thirdparty/slint/xmake.lua)。
@@ -26,15 +26,20 @@ xmake build -P . minirtc
 cd -
 ```
 
-然后在桌面端目录构建并运行：
+然后在桌面端目录构建并运行（前端为 React + TypeScript + Vite，需先安装依赖并构建）：
 
 ```bash
-cd apps/desktop-tauri/src-tauri
+cd apps/desktop-tauri/ui
+npm ci
+npm run build
+cd ../src-tauri
 cargo build
 cargo run
 ```
 
-当仓库内的 MiniRTC 源码或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。发布构建还需设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`（与 C++ 构建相同的变量），并将 `cacrremote_updater` 与主程序一起放入应用包，更新检查与签名校验才能生效。Windows/Linux 平台后端、Windows 隐私覆盖、麦克风采集与安装包打包仍在平台单元中；当前 macOS 被控端可采集屏幕、注入输入并支持隐私屏（覆盖、纯黑、关闭实体显示器），更新器可下载并调用系统安装器。
+前端测试：`npm test`（Vitest）与 `npm run test:e2e`（Playwright）。
+
+当仓库内的 MiniRTC 源码或 `build/macosx/arm64/release` 输出不在默认位置时，设置 `MINIRTC_DIR` / `MINIRTC_BUILD_DIR`。发布构建还需设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`（与 C++ 构建相同的变量），C++ 构建需将 `cacrremote_updater` 与主程序一起放入应用包；Tauri 构建的主程序以 `--coordinate` / `--install` 参数兼任安装助手；这样更新检查与签名校验才能生效。Windows 平台后端、Windows 隐私覆盖、麦克风采集与安装包打包仍在平台单元中；当前 macOS 被控端可采集屏幕、注入输入并支持隐私屏（覆盖、纯黑、关闭实体显示器），更新器可下载并调用系统安装器。
 
 ## Windows
 
@@ -162,80 +167,10 @@ base64 -i "$HOME/Downloads/cacrremote-installer.p12" | pbcopy
 
 CI 最多等待公证 60 分钟；若 Apple 仍在处理，任务失败并阻止发布，但会保留 `macos-pending-notarization-*` 安装包及 `macos-notarization-*` JSON 诊断产物 14 天。下载产物后，按上一节用已保存的提交 ID 查询并附加票据，无需重复上传同一个包。不要将 pending 产物当作已经完成公证的发布包。
 
-## Linux
-
-Linux 构建支持 Ubuntu 20.04 及以上版本的 amd64 和 arm64。发布安装包以
-Ubuntu 20.04/glibc 2.31 为兼容基线。以下依赖命令以 Ubuntu 20.04 为例；其他发行版或较新版本需按其软件源调整包名和工具链，复现 CI 可使用下文的构建镜像。先安装基础编译依赖：
-
-```bash
-sudo apt-get update
-sudo apt-get install -y \
-  git curl unzip build-essential gcc-10 g++-10 python3-pip \
-  pkg-config binutils dpkg-dev libdbus-1-dev libsystemd-dev \
-  libx11-dev libxext-dev libxrender-dev libxft-dev libfribidi-dev libxrandr-dev \
-  libxinerama-dev libxcursor-dev libxi-dev libxfixes-dev libxv-dev \
-  libxtst-dev libxkbcommon-dev libwayland-dev libxcb-randr0-dev libxcb-xtest0-dev libxcb-xinerama0-dev \
-  libxcb-shape0-dev libxcb-xkb-dev libxcb-xfixes0-dev libxcb-shm0-dev \
-  libasound2-dev libsndio-dev libpulse-dev libfuse-dev libfuse3-dev \
-  libgl1-mesa-dev
-```
-
-Ubuntu 20.04 自带的 CMake 3.16 不满足要求，Xmake 会下载符合上述范围的
-CMake 3.x，无需手动替换系统 CMake。
-
-Ubuntu 20.04 默认的 GCC 9 缺少 Slint C++ API 所需的部分 C++20 标准库，
-因此上述命令同时安装并在后续配置中指定 GCC 10。
-
-下载源码并编译 Release 版本：
-
-```bash
-git clone https://github.com/cacr92/CaCrRemote.git
-cd CaCrRemote
-
-xmake f -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=false --toolchain=gcc-10 -y
-xmake b -vy cacrremote
-```
-
-这里应使用 `--toolchain=gcc-10`，以确保 CaCrRemote 及 xmake 在配置阶段构建的
-libyuv 等第三方包都使用 GCC 10。只指定 `--cc`/`--cxx` 时，依赖安装可能仍回退到
-系统默认的 `/bin/cc` 和 `/bin/c++`。`-c` 会清除旧配置，切换编译器时必须保留。
-
-amd64 构建结果位于 `build/linux/x86_64/release/cacrremote`，arm64 构建结果位于 `build/linux/arm64/release/cacrremote`。
-
-基础的 X11 构建也使用 D-Bus 管理屏幕共享期间的电源状态。启用 DRM 采集还需要 `libdrm-dev`，启用 Wayland 采集需要 PipeWire 开发头文件。Ubuntu 20.04 使用仓库提供的 PipeWire 头文件 SDK，Ubuntu 22.04 及以上可改用系统的 `libpipewire-0.3-dev` 和 `libspa-0.2-dev` 包。
-
-```bash
-sudo apt-get install -y libdrm-dev
-# 已安装系统 PipeWire 0.3 开发包时跳过这一行
-sudo ./docker/linux-build/install-pipewire-sdk.sh
-
-xmake f -c -m release --USE_WAYLAND=true --USE_DRM=true --USE_CUDA=false \
-  --CACRREMOTE_VERSION=1.4.3 --toolchain=gcc-10 -y
-xmake b -vy cacrremote
-```
-
-生成 Debian 安装包（必须在对应架构上先完成 Release 编译）：
-
-```bash
-# amd64
-./apps/desktop/scripts/linux/pkg_amd64.sh 1.4.3
-
-# arm64
-./apps/desktop/scripts/linux/pkg_arm64.sh 1.4.3
-```
-
-每次打包从同一份编译产物生成普通版 `cacrremote-linux-<arch>-<version>.deb` 和虚拟桌面版 `cacrremote-virtual-desktop-xfce-linux-<arch>-<version>.deb`。两者都包含完整程序，只有后者强依赖 Xvfb、Xfce 和 D-Bus 会话工具；编译和打包本身不需要安装这些组件。源码运行时如需创建完整虚拟桌面，请按 [无头运行说明](HEADLESS.md) 准备可选依赖。项目构建镜像和 CI 可保留这些组件用于测试。
-
-打包脚本会将 Slint 共享运行库安装到软件包私有目录 `/usr/lib/cacrremote`，无需用户另外安装 `libslint_cpp.so`。同目录的 `package-name` 标记由安装包管理，用于选择更新下载，不写入用户配置。
-PipeWire 不属于强制运行时依赖：程序在运行时检测宿主系统的 PipeWire 0.3，
-没有该运行库时仍可使用 X11（以及构建时启用的 DRM）捕获。
-
 ## 通用编译选项
 
 ```text
 --USE_CUDA=true/false: 启用 CUDA 硬件编解码，默认不启用
---USE_WAYLAND=true/false: 在 Linux 上启用 Wayland/PipeWire 捕获，默认不启用
---USE_DRM=true/false: 在 Linux 上启用 DRM 捕获，默认不启用
 --CACRREMOTE_PORTABLE=true/false: 构建便携版本，默认不启用
 --CACRREMOTE_VERSION=xxx: 指定 CaCrRemote 的版本
 --CACRREMOTE_UPDATE_PUBLIC_KEY=xxx: 可选的 Ed25519 更新验签公钥，64 个小写十六进制字符；默认为空，不启用自动安装更新
@@ -270,19 +205,7 @@ GitHub Actions 从仓库变量 `CACRREMOTE_UPDATE_PUBLIC_KEY` 读取公钥；对
 
 <a id="不使用-cuda-构建"></a>
 
-## 本机未安装 CUDA 时构建 CUDA 版本
-
-对于**未安装 CUDA 环境的 Linux 开发者，如果希望编译后的成果物拥有硬件编解码能力**，这里提供了预配置的 [Ubuntu 20.04 兼容构建镜像](https://hub.docker.com/r/cacrremote/ubuntu20.04)。该镜像内置必要的构建依赖，可生成兼容 glibc 2.31 的两种 Linux 安装包。
-
-镜像版本和 amd64 / arm64 差异见 [构建镜像说明](../docker/linux-build/README.md)。以下 CUDA 示例适用于 amd64 镜像；进入容器、下载工程后执行：
-
-```bash
-export CUDA_PATH=/usr/local/cuda
-export XMAKE_GLOBALDIR=/data
-
-xmake f --root -c -m release --CACRREMOTE_VERSION=1.4.3 --USE_CUDA=true --toolchain=gcc-10 -y
-xmake b --root -vy cacrremote
-```
+## Windows 本机未安装 CUDA 时构建 CUDA 版本
 
 对于**未安装 CUDA 环境的 Windows 开发者**，执行下面的命令安装 CUDA 编译环境：
 

@@ -2,7 +2,7 @@
 //!
 //! `cacrremote-core` owns the signed envelopes, the download state machine and
 //! the install ordering; this module supplies the macOS process, file and HTTP
-//! work behind them, and is also the `cacrremote_updater` helper binary.
+//! work behind them, and is also the update helper mode of the application.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -209,10 +209,7 @@ impl UpdateRuntime for DesktopUpdateRuntime {
     }
 
     fn helper_path(&self, application: &Path) -> PathBuf {
-        application
-            .parent()
-            .map(|parent| parent.join("cacrremote_updater"))
-            .unwrap_or_default()
+        application.to_path_buf()
     }
 
     #[cfg(target_os = "macos")]
@@ -394,8 +391,8 @@ pub(crate) fn update_cancel(state: tauri::State<'_, crate::AppState>) {
     state.updates.cancel();
 }
 
-// The helper binary: `cacrremote_updater --coordinate <job>` waits for the
-// application to exit and elevates `--install <job>` to finish the install.
+// The helper mode: the application started with `--coordinate <job>` waits for
+// itself to exit, then elevates `--install <job>` to finish the install.
 
 #[cfg(target_os = "macos")]
 struct InstallRequest {
@@ -646,7 +643,7 @@ fn coordinate(job: &Path) -> i32 {
     }
 }
 
-/// Entry point of the `cacrremote_updater` helper binary.
+/// Entry point when the application starts in update-helper mode.
 #[cfg(target_os = "macos")]
 pub fn run_helper(arguments: &[String]) -> i32 {
     if arguments.len() != 3 {
@@ -723,7 +720,10 @@ mod tests {
         let manifest = json!({"latest_version": "9.9.9"}).to_string();
         let check = parse_manifest("1.0.0", std::path::Path::new("/tmp/CaCrRemote"), &manifest);
         assert_eq!(check.status, "available");
-        assert_eq!(check.download_url, "https://github.com/cacr92/CaCrRemote/releases/latest");
+        assert_eq!(
+            check.download_url,
+            "https://github.com/cacr92/CaCrRemote/releases/latest"
+        );
         assert!(check.envelope.is_empty());
     }
 

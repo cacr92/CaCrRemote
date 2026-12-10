@@ -12,7 +12,7 @@ import java.util.UUID;
 /** Local controller preferences. Key codes use the existing cross-platform wire mapping. */
 final class RemoteShortcuts {
     static final int MAX_CUSTOM=16,MAX_PINNED=8;
-    static final String[] PLATFORMS={"windows","macos","linux"};
+    static final String[] PLATFORMS={"windows","macos"};
     static final int[] MODIFIERS={17,16,18,91};
     static final class Item {
         final String id,name,platform,group;
@@ -29,10 +29,8 @@ final class RemoteShortcuts {
     private final SharedPreferences preferences;
     RemoteShortcuts(Context context){preferences=context.getSharedPreferences("remote_shortcuts_v1",Context.MODE_PRIVATE);}
     static String platform(String value){return Arrays.asList(PLATFORMS).contains(value)?value:"unknown";}
-    static String platformName(String value){return switch(value){case "windows"->"Windows";case "macos"->"macOS";case "linux"->"Linux";default->L10n.tr("未知");};}
-    String desktop(){String value=preferences.getString("linux_desktop","");return value.equals("gnome")||value.equals("kde")?value:"";}
-    void desktop(String value){preferences.edit().putString("linux_desktop",value.equals("gnome")||value.equals("kde")?value:"").apply();}
-    static String modifierName(int code,String platform){return switch(code){case 17->"Ctrl";case 16->"Shift";case 18->platform.equals("macos")?"Option":"Alt";case 91->platform.equals("macos")?"Cmd":platform.equals("linux")?"Super":"Win";default->"";};}
+    static String platformName(String value){return switch(value){case "windows"->"Windows";case "macos"->"macOS";default->L10n.tr("未知");};}
+    static String modifierName(int code,String platform){return switch(code){case 17->"Ctrl";case 16->"Shift";case 18->platform.equals("macos")?"Option":"Alt";case 91->platform.equals("macos")?"Cmd":"Win";default->"";};}
     static String keyName(int code,String platform){
         if(code>=65&&code<=90||code>=48&&code<=57)return Character.toString((char)code);
         if(code>=112&&code<=123)return "F"+(code-111);
@@ -47,7 +45,6 @@ final class RemoteShortcuts {
             int primary=os.equals("macos")?91:17;
             String[] ids={"copy","paste","cut","all","undo","save"},names={"复制","粘贴","剪切","全选","撤销","保存"};int[] keys={67,86,88,65,90,83};
             for(int i=0;i<ids.length;i++)result.add(preset(ids[i],names[i],os,"common",keys[i],primary));
-            if(os.equals("linux")){result.add(preset("term-copy","终端复制",os,"common",67,17,16));result.add(preset("term-paste","终端粘贴",os,"common",86,17,16));}
         }
         for(int key:new int[]{27,9,13,8,46,36,35,33,34,37,38,39,40,112,113,114,115,116,117,118,119,120,121,122,123})
             result.add(preset(key==27?"esc":key==9?"tab":"key-"+key,keyName(key,os),os,"keys",key));
@@ -56,9 +53,6 @@ final class RemoteShortcuts {
             result.add(new Item("sas","安全选项",os,"system",46,new int[]{17,18},true,false));
         }else if(os.equals("macos")){
             result.add(preset("switch","切换应用",os,"system",9,91));result.add(preset("search","聚焦搜索",os,"system",32,91));result.add(preset("forcequit","强制退出面板",os,"system",27,18,91));
-        }else if(os.equals("linux")&&!desktop().isEmpty()){
-            result.add(preset("switch",desktop().equals("gnome")?"切换应用":"切换窗口",os,"system",9,desktop().equals("gnome")?91:18));result.add(preset("run","运行窗口",os,"system",113,18));
-            result.add(desktop().equals("gnome")?preset("apps","应用列表",os,"system",65,91):preset("window-menu","窗口菜单",os,"system",114,18));
         }
         for(Item item:custom())if(item.platform.equals(os))result.add(item);
         return result;

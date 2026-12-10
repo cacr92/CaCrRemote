@@ -1,11 +1,14 @@
 # 迁移地图
 
-目标：把 CaCrRemote 的桌面端、CLI、MCP 与共享库迁移到 Rust + Tauri，
+目标：把 CaCrRemote 的桌面端与共享库迁移到 Rust + Tauri，
 **功能不变、功能完整**，逐单元验证，全部通过后才合并到 `main`。
 
 工作分支：`rust-migration`（隔离工作树 `../CaCrRemote-rust`），`main` 不受影响。
 
 迁移规则与 Rust/Tauri 技能清单见 `rust/RULES.md`；开始任何单元前必须先读该文件。
+
+支持平台：**macOS、Windows、Android、HarmonyOS**。Linux 实现、MCP server 与
+CLI 客户端已按用户要求移除（ADR-015），不再迁移；所有代码与依赖保留在本仓库。
 
 ## 规模（实测）
 
@@ -13,10 +16,7 @@
 | --- | ---: | ---: | --- | --- |
 | `libs/wire` | 19 | 3,151 | C++ | 协议契约，复用最广 |
 | `libs/controller` | 31 | 4,477 | C++ | 控制端会话/文件/诊断 |
-| `libs/terminal` | 6 | 1,689 | C++ | 终端渲染 |
 | `apps/desktop` | 578 | 176,188 | C++ / Slint | 桌面端（最大） |
-| `apps/cli` | 11 | 4,618 | C++ | 终端控制端 |
-| `apps/mcp` | 21 | 5,567 | TypeScript | MCP server |
 | `deps/minirtc` | 428 | ~75,000 | C++ | WebRTC，保留 FFI |
 
 ## 单元索引
@@ -25,14 +25,14 @@
 
 | # | 单元 | 目标 | 状态 | 验证 |
 | ---: | --- | --- | --- | --- |
-| 1 | `libs/wire` | `rust/cacrremote-wire` | gated | 差分测试：244 条固定语料 + 随机 fuzz 逐字节一致 |
-| 2 | `libs/controller` | `rust/cacrremote-controller` | porting | 2a–2j 已 gate（2j：控制器推送文件 + 应答 trusted-only 主机的 device_trust 挑战，签名证明带 `supports_rejection_notice`，收到拒绝通知即失败）；诊断日志与 MiniRTC 日志 ABI 已 gate；2j 另含远端分辨率/视频设置协商；2k 平台部分尚待迁移 |
-| 3 | `libs/terminal` | `rust/cacrremote-terminal` | gated | 3a–3f 全部 gate |
-| 4 | `apps/cli` | `rust/cacrremote-cli` | gated | 4a gate；4b 终端 IO、View（自适应预览/Kitty/Sixel/共享图像）、stdio 桥、`doctor`/`diagnostics`、预览 WebSocket、agent 自动化全部 gate（27 项单测）；Windows 控制台随单元 8 |
-| 5 | `apps/mcp` | `rust/cacrremote-mcp` | gated | 5a–5m 全部 gate（设备/凭据存储、原生 agent RPC、会话视图与引擎、zod 校验层、面板动作、终端通道与视图、HTTP 面板/配对、MCP 工具注册与 stdio、CLI serve/setup/view） |
+| 1 | `libs/wire` | `rust/cacrremote-wire` | gated | 差分测试逐字节一致（移除已删功能语料后当前 508 条）+ 随机 fuzz |
+| 2 | `libs/controller` | `rust/cacrremote-controller` | porting | 2a–2j 已 gate（2j：控制器推送文件 + 应答 trusted-only 主机的 device_trust 挑战，签名证明带 `supports_rejection_notice`，收到拒绝通知即失败）；诊断日志与 MiniRTC 日志 ABI 已 gate；2j 另含远端分辨率/视频设置协商；2k LAN 传输 I/O 已 gate（TLS 1.3/WebSocket/mDNS/接口枚举，7 项单测）；LAN 会话管理器尚待迁移 |
+| 3 | `libs/terminal` | — | 已移除 | CLI/MCP 删除后终端渲染不再需要；crate 与 C++ 库已删除（ADR-015） |
+| 4 | `apps/cli` | — | 已移除 | 用户不再需要 CLI；源码、crate、CI 与文档已删除（ADR-015） |
+| 5 | `apps/mcp` | — | 已移除 | 用户不再需要 MCP；源码、crate、CI 与文档已删除（ADR-015） |
 | 6 | desktop 业务层（runtime/features） | `rust/cacrremote-core` | porting | 6a–6az 已 gate（6ax：主机侧可信控制器门控，device_trust nonce 挑战/Ed25519 证明校验/10s 超时/准入与拒绝/早期 HostInfo 回放，7 项单测；6ay：诊断日志 ZIP 导出，6 项单测；6az：按设备保存远端分辨率与视频设置，4 项单测）；6d/6f/6h 随 2/8/9 |
-| 7 | desktop UI（Slint → Tauri 2 + Web） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `cacrremote-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；被控端 `host.rs` 已接真实 MiniRTC Peer、ScreenCaptureKit 采集队列与 macOS 输入注入（`start_host`/`stop_host`/`host_snapshot` + 主机面板），剪贴板控制器已接入被控端主循环（`web-clipboard`/`clipboard`/`clipboard_files` 流、macOS 剪贴板采样、运行中同步开关）；viewer 侧同一控制器经窗口焦点门控（本地复制经 `clipboard` 流发出，远端包由 ticker 交给共享文本通道重组），22 项单测；macOS 原生文件 offer（marker + FSEvents）已接入剪贴板后端，并在 `HostInformation` 中按平台广告 v2 文件剪贴板能力；远端音频经 s16le 通道送入 Web Audio（会话页“声音”开关，连接后按开关同步 AudioCapture）；最近连接在首次连上时写入元数据、断开时写入 1024px 预览（`save_remote_previews` 门控），设备面板列出主机名/平台/时间/预览并支持删除与一键回连；MiniRTC 应用信令（公告/在线状态）传输已接通（控制器有界队列 + 客户端桥转发，被控端 Init 前设置公告缓存目录）；被控端主循环接入公告收件箱（`Announcements`/`announcements_changed` 解析、signal 连接态同步、12s 截止的请求经 `MiniRtcSendSignalMessage` 发送、版本变化推送 `announcements` 事件），会话页公告面板支持未读角标、展开阅读、全部已读、删除、刷新、滚动加载更多与系统浏览器打开链接；在线状态已接入被控端（`recent_connections_presence` 订阅 30s 刷新/1s 重试、`presence`/`presence_update` 更新 60s 过期缓存、`presence` 事件刷新最近连接列表并显示在线/离线标记）；被控端已接收控制端的文件推送（`file` 流逐块写入 `$HOME/Desktop`、`file_feedback` 按控制器定向回 ACK、断开取消、进度经 `file-transfer` 事件推送并在“接收的文件”面板展示）；控制器侧拖入远端画面即可发送文件到被控端桌面（`session_files` 队列逐块发送、`file_feedback` ACK、`file-send` 进度提示）；启动即托管（ID 直连未禁用且已注册身份时自动 `start_host`）+ 系统托盘（显示主界面/设置/退出，关窗隐藏托管，macOS Dock 重开恢复窗口）；被控端按“仅允许可信设备”门控控制器（控制流拦截 device_trust 挑战/证明，未准入的数据丢弃，拒绝时通知并断开），viewer 用本机配对密钥应答挑战并在收到拒绝时结束会话；仅 IP 直连模式拒绝 ID 托管/连接，切换到该模式时停止 ID 信令会话；保存设置时应用 macOS 登录项（`macos_autostart`，启用/停用 LaunchAgent，失败回滚偏好）；“关于”页可导出诊断 ZIP（`export_diagnostics`：有限日志尾部 + 版本/构建信息，经保存对话框选择位置）；最后一个控制器断开且开启“断线锁屏”时调用 macOS 锁屏（`gui_state::DisconnectLockPolicy` 跟踪连接集合，`macos_screen_lock` 走 `SACLockScreenImmediate`，保存设置即时更新）；会话页在多显示器时提供“显示器”下拉（`session_select_display`，快照带显示器列表与当前索引）；主机广告分辨率/视频设置能力后，会话页提供分辨率、画面质量、帧率与画面偏好下拉（`session_resolution`/`session_video_settings`，快照带模式列表/当前模式/待定与失败状态，确认的偏好按设备键写入 `remote_display_resolutions.json`）；会话页提供远程文件浏览器（`session_file_browser`：目录列表/分页、上传、下载到本机目录、传输状态与取消，本机目录/文件选择经 `tauri-plugin-dialog`）；被控端主循环接入文件浏览器服务端（`FileBrowser`：目录分页、上传落盘、下载经每控制器发送会话走 `file`/`file_feedback`、取消与断开清理），回应控制器的 `capabilities` 请求（广告 `files`）并在 `HostInformation` 中设置 `supports_file_browser`；Windows/Linux 采集与输入、Windows/Linux 原生文件粘贴待平台单元；macOS 隐私屏（覆盖/黑屏/关闭显示器、控制器命令准入与状态广播、SCK 排除窗口、显示关闭采集切换）已接入 `host.rs` 主循环，设置页可选隐私屏模式且 Lock 命令回写本机解锁设置；viewer 侧隐私屏已接通（`ControllerSession` 保留主机最新状态/修订号/本地解锁提示并做 5s/15s 命令准入，快照带 `privacy` 字段，会话页“隐私屏”按钮按已开启/已关闭/不可用切换文案，解锁提示可确认或重新锁定；wire/controller 共 5 项单测）；DeskHub 设备墙已迁移（`cacrremote-core::gallery`/`gallery_workspace`，20 项单测：预览分辨率去抖/带宽分配/全屏过渡/分组名校验/排序/分页/工作区 JSON 逐字节一致），Tauri 侧 `gallery.rs` 持久化 `deskhub.json` 并提供 16 个命令，设备墙页支持分组筛选、添加/最近连接导入、拖拽排序、全选、分页、画面预设与连接/移除（LAN 直连会话待平台单元）；Ctrl/Command 互换设置已接通（`macos_modifier_swap` 在发送前重写键盘动作并锁存到 chord 结束，设置页与连接会话页按远端平台显示开关，保存即时生效） |
-| 8 | 平台 FFI（DXGI/ScreenCaptureKit/PipeWire…） | `rust/cacrremote-platform` | porting | 8a 采集缓冲所有权、8b-1 macOS 分辨率策略、8b-9/8b-10 macOS 剪贴板与文件 offer、8c-1/8c-2/8c-3 Windows 采集、光标与隐私策略、8e NV12 缩放已 gate（82 项单测）；采集/输入后端待各平台 |
+| 7 | desktop UI（Slint → Tauri 2 + React + TypeScript） | `apps/desktop-tauri` | porting | 设置/本地化/可信设备/身份缓存；控制器会话经共享 `cacrremote-client`（CLI 身份登录、加入、预览订阅、能力协商、RGBA 帧通道、输入/剪贴板命令、状态事件）接通；被控端 `host.rs` 已接真实 MiniRTC Peer、ScreenCaptureKit 采集队列与 macOS 输入注入（`start_host`/`stop_host`/`host_snapshot` + 主机面板），剪贴板控制器已接入被控端主循环（`web-clipboard`/`clipboard`/`clipboard_files` 流、macOS 剪贴板采样、运行中同步开关）；viewer 侧同一控制器经窗口焦点门控（本地复制经 `clipboard` 流发出，远端包由 ticker 交给共享文本通道重组），22 项单测；macOS 原生文件 offer（marker + FSEvents）已接入剪贴板后端，并在 `HostInformation` 中按平台广告 v2 文件剪贴板能力；远端音频经 s16le 通道送入 Web Audio（会话页“声音”开关，连接后按开关同步 AudioCapture）；最近连接在首次连上时写入元数据、断开时写入 1024px 预览（`save_remote_previews` 门控），设备面板列出主机名/平台/时间/预览并支持删除与一键回连；MiniRTC 应用信令（公告/在线状态）传输已接通（控制器有界队列 + 客户端桥转发，被控端 Init 前设置公告缓存目录）；被控端主循环接入公告收件箱（`Announcements`/`announcements_changed` 解析、signal 连接态同步、12s 截止的请求经 `MiniRtcSendSignalMessage` 发送、版本变化推送 `announcements` 事件），会话页公告面板支持未读角标、展开阅读、全部已读、删除、刷新、滚动加载更多与系统浏览器打开链接；在线状态已接入被控端（`recent_connections_presence` 订阅 30s 刷新/1s 重试、`presence`/`presence_update` 更新 60s 过期缓存、`presence` 事件刷新最近连接列表并显示在线/离线标记）；被控端已接收控制端的文件推送（`file` 流逐块写入 `$HOME/Desktop`、`file_feedback` 按控制器定向回 ACK、断开取消、进度经 `file-transfer` 事件推送并在“接收的文件”面板展示）；控制器侧拖入远端画面即可发送文件到被控端桌面（`session_files` 队列逐块发送、`file_feedback` ACK、`file-send` 进度提示）；启动即托管（ID 直连未禁用且已注册身份时自动 `start_host`）+ 系统托盘（显示主界面/设置/退出，关窗隐藏托管，macOS Dock 重开恢复窗口）；被控端按“仅允许可信设备”门控控制器（控制流拦截 device_trust 挑战/证明，未准入的数据丢弃，拒绝时通知并断开），viewer 用本机配对密钥应答挑战并在收到拒绝时结束会话；仅 IP 直连模式拒绝 ID 托管/连接，切换到该模式时停止 ID 信令会话；保存设置时应用 macOS 登录项（`macos_autostart`，启用/停用 LaunchAgent，失败回滚偏好）；“关于”页可导出诊断 ZIP（`export_diagnostics`：有限日志尾部 + 版本/构建信息，经保存对话框选择位置）；最后一个控制器断开且开启“断线锁屏”时调用 macOS 锁屏（`gui_state::DisconnectLockPolicy` 跟踪连接集合，`macos_screen_lock` 走 `SACLockScreenImmediate`，保存设置即时更新）；会话页在多显示器时提供“显示器”下拉（`session_select_display`，快照带显示器列表与当前索引）；主机广告分辨率/视频设置能力后，会话页提供分辨率、画面质量、帧率与画面偏好下拉（`session_resolution`/`session_video_settings`，快照带模式列表/当前模式/待定与失败状态，确认的偏好按设备键写入 `remote_display_resolutions.json`）；会话页提供远程文件浏览器（`session_file_browser`：目录列表/分页、上传、下载到本机目录、传输状态与取消，本机目录/文件选择经 `tauri-plugin-dialog`）；被控端主循环接入文件浏览器服务端（`FileBrowser`：目录分页、上传落盘、下载经每控制器发送会话走 `file`/`file_feedback`、取消与断开清理），回应控制器的 `capabilities` 请求（广告 `files`）并在 `HostInformation` 中设置 `supports_file_browser`；Windows 采集与输入、Windows 原生文件粘贴待平台单元（Linux 已移除）；macOS 隐私屏（覆盖/黑屏/关闭显示器、控制器命令准入与状态广播、SCK 排除窗口、显示关闭采集切换）已接入 `host.rs` 主循环，设置页可选隐私屏模式且 Lock 命令回写本机解锁设置；viewer 侧隐私屏已接通（`ControllerSession` 保留主机最新状态/修订号/本地解锁提示并做 5s/15s 命令准入，快照带 `privacy` 字段，会话页“隐私屏”按钮按已开启/已关闭/不可用切换文案，解锁提示可确认或重新锁定；wire/controller 共 5 项单测）；DeskHub 设备墙已迁移（`cacrremote-core::gallery`/`gallery_workspace`，20 项单测：预览分辨率去抖/带宽分配/全屏过渡/分组名校验/排序/分页/工作区 JSON 逐字节一致），Tauri 侧 `gallery.rs` 持久化 `deskhub.json` 并提供 16 个命令，设备墙页支持分组筛选、添加/最近连接导入、拖拽排序、全选、分页、画面预设与连接/移除（LAN 直连会话待平台单元）；Ctrl/Command 互换设置已接通（`macos_modifier_swap` 在发送前重写键盘动作并锁存到 chord 结束，设置页与连接会话页按远端平台显示开关，保存即时生效） |
+| 8 | 平台 FFI（DXGI/ScreenCaptureKit…） | `rust/cacrremote-platform` | porting | 8a 采集缓冲所有权、8b-1 macOS 分辨率策略、8b-9/8b-10 macOS 剪贴板与文件 offer、8c-1/8c-2/8c-3 Windows 采集、光标与隐私策略、8e NV12 缩放已 gate（107 项单测）；采集/输入后端待各平台；Linux 后端已删除，X11/Wayland 光标映射不再提供 |
 | 9 | MiniRTC 绑定 | `rust/cacrremote-minirtc-sys` + `rust/cacrremote-minirtc` | porting | bindgen + `libminirtc.a` 与全部 xmake 静态依赖已链接；安全 `Peer`（创建/Init/Join/Leave/销毁、信令交换、视频/音频/数据/网络/编码视频回调、加流、可靠/非可靠发送、NV12 视频与 960 字节 PCM 发送、远端关键帧请求）11 项单测；日志 ABI（`install_log_sink`/`disable_logging`）1 项单测并接入控制器诊断；`FitVideoResolution`/`EncoderResolutionSelector` 7 项单测、`SdrColor` 5 项单测 + 40 组随机差分逐字节一致；采集侧发送随单元 8；`MiniRtcSendSignalMessage`/`MiniRtcSetAnnouncementCacheDirectory` 已绑定（`Peer::send_signal_message`、`Peer::set_announcement_cache_directory`），信令消息经控制器有界队列与客户端桥转发，1 项单测 |
 | 10 | 文档与 CI 同步 | 全部 README、docs、workflows | todo | 随各单元更新 |
 
@@ -122,8 +122,8 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 8c-2 | `capture_frame_pacer.h`、`stable_display_slots.h`、`secure_desktop_frame_schedule.h`、`captured_cursor_state.h`、`cursor_draw.h` 的几何部分 | `cacrremote-platform::windows_capture` | gated | 单测 6 项（分数帧周期与慢帧不补发、DisplayN 槽位保持与单输出重绑、共享帧 1s 停滞/启动 1s 退避/剩余帧延迟、待定管道错误分类、帧元数据线程作用域、光标变化与热点矩形外裁剪）；Win32 图标查询/绘制与 DIB 合成随 Windows 后端 |
 | 8c-3 | `windows_cursor_shape.h`、`windows_cursor_state.h`、`absolute_mouse_coordinates.h`、`locked_mouse_motion.h`、`privacy_topology.h`、`privacy_capture_exclusion.h` 的常量 | `cacrremote-platform::{windows_input,windows_privacy}` | gated | 单测 6 项（系统光标→wire 形状映射、隐藏原因与嵌入/抑制分类、设备缺失需 1s 间隔两次确认、绝对坐标 16 位归一化与首尾像素、受限指针同窗口/同显示器位移、隐私覆盖与显示器拓扑一一匹配）；Win32 采样/注入与 HWND 覆盖随 Windows 后端 |
 | 8c | Windows DXGI/WGC/GDI 采集、输入、服务、共享配置、`CaptureDib` | 待定 | todo | 需 Windows 平台环境 |
-| 8d-1 | `platform/linux/common/linux_cursor_shape.*`、`common/captured_cursor_image.h`（光标名归一化/别名、预乘像素还原） | `cacrremote-platform::linux_cursor` | gated | 单测 2 项（约 110 条别名精确/`-` 后缀匹配、下划线与空白归一化；ARGB 预乘→直通 RGBA、全透明/半透明舍入） |
-| 8d | Linux X11/Wayland/PipeWire / 输入 / 解锁 | 待定 | todo | 需 Linux 平台环境 |
+| 8d-1 | `platform/linux/common/linux_cursor_shape.*`、`common/captured_cursor_image.h`（光标名归一化/别名、预乘像素还原） | — | 已移除 | Linux 平台删除，`cacrremote-platform::linux_cursor` 一并删除（ADR-015） |
+| 8d | Linux X11/Wayland/PipeWire / 输入 / 解锁 | — | 已移除 | 用户不再需要 Linux（ADR-015） |
 
 ## 单元 6：`apps/desktop` 业务层拆分
 
@@ -138,7 +138,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
 | 6c | `log/rd_log.*` | `rd_log.rs` | gated | 单测 5 项（格式、5MiB×3 轮转、路径规范化、时间戳）；时间取 UTC、控制台整行着色 |
 | 6d | runtime/features（会话、隐私、缩略图、自动启动…） | 已拆分至 6z（会话）、6m（隐私）、6av（缩略图）、8b-5（自动启动） | gated | 无剩余独立逻辑；隐私覆盖窗口随单元 8b |
 | 6g | `updater/update_core.*`（签名信封、发布文件名、包校验、安装顺序） | `updater.rs` | gated | 单测 8 项（Ed25519 签名/篡改、平台/版本/URL 规则、SHA-256、包与文本、安装顺序） |
-| 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | `update_controller.rs`、`cacrremote-platform::macos_update`、Tauri `update.rs` + `cacrremote_updater` bin | gated | 状态机 9 项单测 + 平台 6 项（私有 0700 临时目录、job 目录属主/权限/符号链接、shell/AppleScript 引号、维护 FIFO 探测、锁前缀）；Tauri 侧 ureq 下载（进度/取消/代理/不跟随重定向）、helper 协调与 osascript 提权安装、关于页检查/下载/安装/取消；发布构建需传 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY` |
+| 6h | `updater/update_controller.*`、`update_platform.h`、`DownloadPackage` | `update_controller.rs`、`cacrremote-platform::macos_update`、Tauri `update.rs`（主程序兼任安装助手） | gated | 状态机 9 项单测 + 平台 6 项（私有 0700 临时目录、job 目录属主/权限/符号链接、shell/AppleScript 引号、维护 FIFO 探测、锁前缀）；Tauri 侧 ureq 下载（进度/取消/代理/不跟随重定向）、helper 协调与 osascript 提权安装、关于页检查/下载/安装/取消；发布构建需传 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY` |
 | 6i | `gui/runtime/` 小型状态机（host_ip_policy、disconnect_lock_policy、connection_latency、device_presence_cache、confirmed_video_frame_rate、cursor_position、display_resolution_state、display_resolution_restoration） | `gui_state.rs` | gated | 单测 16 项（策略/去抖/过期/帧率确认/光标映射/分辨率握手与回滚） |
 | 6j | `gui/runtime/device_identity_store.*` | `identity_store.rs` | gated | 单测 7 项（私有 0600 文档、flock 争用、损坏/超限拒绝、无变化不重写）；Windows 锁随单元 8 |
 | 6k | `gui/runtime/announcement_inbox.*` | `announcement_inbox.rs` | gated | 单测 9 项（scope 分文件、摘要 200/正文 20 分页、12s 截止、pending_catalog、协议校验、已读/忽略持久化）；主机名规范化由单元 9 的 MiniRTC 适配层提供；Tauri 信令接线与公告面板见单元 7 |
@@ -218,7 +218,7 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
    每个模块单独 gate，不能一次性重写。
 5. **MiniRTC 构建依赖**：`libminirtc.a` 由 xmake 构建（macOS arm64 release），
    `cacrremote-minirtc-sys/build.rs` 从 `~/.xmake/packages` 解析全部静态依赖
-   （可用 `MINIRTC_DEPS_DIR` 覆盖）。Windows/Linux 的包路径与系统框架尚未适配，
+   （可用 `MINIRTC_DEPS_DIR` 覆盖）。Windows 的包路径与系统框架尚未适配，
    单元 8/9 的跨平台 gate 需在对应平台补跑。
 
 ## 不在范围

@@ -30,17 +30,10 @@ struct RemoteShortcutPanel: View {
                         Text(NSLocalizedString(labels[index], comment: "")).tag(group)
                     }
                 }.pickerStyle(.segmented)
-                if category == "system" && platform == "linux" {
-                    Picker(NSLocalizedString("选择桌面方案", comment: ""), selection: Binding(get: { store.desktop }, set: { store.desktop = $0 })) {
-                        Text(NSLocalizedString("选择桌面方案", comment: "")).tag("")
-                        Text("GNOME").tag("gnome")
-                        Text("KDE Plasma").tag("kde")
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
                 GeometryReader { geometry in
                   ScrollView {
                     if items.isEmpty {
-                        Text(NSLocalizedString(!RemoteShortcut.platforms.contains(platform) ? "等待远端平台信息" : category == "system" ? "选择桌面方案以加载系统预设" : "还没有自定义快捷键", comment: ""))
+                        Text(NSLocalizedString(!RemoteShortcut.platforms.contains(platform) ? "等待远端平台信息" : "还没有自定义快捷键", comment: ""))
                             .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 16)
                     } else {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {

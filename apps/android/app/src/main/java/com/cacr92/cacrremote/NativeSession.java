@@ -75,8 +75,6 @@ final class NativeSession implements AutoCloseable {
     }
     private boolean signalReady, joining, started;
     private volatile boolean connected, supportsTextInput, supportsRelativeMouse, supportsNativeTouch, supportsNativePen;
-    private volatile RemoteMouseInput.WheelBackend wheelBackend = RemoteMouseInput.WheelBackend.DEFAULT;
-    RemoteMouseInput.WheelBackend wheelBackend() { return wheelBackend; }
     // Checked on submission so releases queued before switching retain their RTC order.
     private volatile boolean viewOnly;
     boolean isViewOnly() { return viewOnly; }
@@ -363,13 +361,6 @@ final class NativeSession implements AutoCloseable {
                         supportsNativePen = info.optBoolean("supports_native_pen", false);
                         supportsNativeTouch = info.optBoolean("supports_native_touch", false);
                         supportsRelativeMouse = info.optBoolean("supports_relative_mouse", false);
-                        if ("linux".equals(info.optString("platform"))) {
-                            // Linux hosts predating the backend hint use the X11 wheel convention here.
-                            wheelBackend = info.optBoolean("uses_wayland_pointer")
-                                    ? RemoteMouseInput.WheelBackend.WAYLAND : RemoteMouseInput.WheelBackend.X11;
-                        } else {
-                            wheelBackend = RemoteMouseInput.WheelBackend.DEFAULT;
-                        }
                     }
                     ui(() -> {
                         if (info != null) {

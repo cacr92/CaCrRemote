@@ -17,7 +17,7 @@ final class RemotePhysicalKeyboard {
     interface Sender { void key(int code, boolean down); }
 
     private static final int TAB = 0x09, SHIFT = 0x10, CTRL = 0x11, ALT = 0x12, WIN = 0x5B;
-    private static final int SCAN_ESC = 1; // Linux input-event-codes.h: KEY_ESC
+    private static final int SCAN_ESC = 1; // X11 input event code for Escape
     private final Sender sender;
     private final Consumer<String> commit;
     private final Map<Integer, Integer> accents = new HashMap<>();

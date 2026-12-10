@@ -8,7 +8,7 @@
   而是直接链接 C++ 源码。
 - `src/main.rs`：Rust 孪生。调用 `cacrremote-wire` 与 `cacrremote-controller`，输出必须与
   oracle 完全相同。
-- `corpus/wire.jsonl`：固定语料，覆盖全部 60 个 op 的正常值、边界值和非法值。
+- `corpus/wire.jsonl`：固定语料，覆盖全部 op 的正常值、边界值和非法值。
 - `fuzz.py`：随机差分测试。随机生成命令（含把 oracle 的编码结果回灌给 `ra_decode`、
   随机删除可选字段），比较两个实现。
 
@@ -20,42 +20,29 @@ rust/difftest/fuzz.py --seed 1 --count 4000
 ```
 
 要求：`clang++`（或 `CXX` 指定编译器）、`cargo`、OpenSSL（`mobile_device_trust.cpp`
-用 `pkg-config --cflags --libs openssl` 查找头文件与库）、zlib（终端渲染器的 Kitty
-压缩）。oracle 需要 nlohmann/json 3.11.3：
+用 `pkg-config --cflags --libs openssl` 查找头文件与库）。oracle 需要 nlohmann/json 3.11.3：
 脚本优先使用 `/tmp/difftest_deps`，否则下载到 `.build/deps/`（`DIFFTEST_DEPS` 可覆盖）。
 
 oracle 的编译命令与仓库一致：
 
 ```sh
 clang++ -std=c++20 -O1 -ffp-contract=off \
-  -I libs/wire/include -I libs/controller/include -I libs/terminal/include \
-  -I apps/cli -I deps/minirtc/src/api -I <nlohmann> \
+  -I libs/wire/include -I libs/controller/include \
+  -I deps/minirtc/src/api -I <nlohmann> \
   rust/difftest/cpp/main.cpp libs/wire/src/remote_action.cpp \
   libs/wire/src/app_version.cpp libs/wire/src/file_transfer.cpp \
   libs/controller/src/mobile_game_layout.cpp \
   libs/controller/src/mobile_device_trust.cpp \
-  libs/controller/src/controller_files.cpp apps/cli/automation_protocol.cpp \
-  libs/terminal/src/terminal_metrics.cpp libs/terminal/src/terminal_status.cpp \
-  libs/terminal/src/terminal_renderer.cpp libs/terminal/src/sixel_renderer.cpp \
-  libs/terminal/src/input.cpp -lz -pthread \
+  libs/controller/src/controller_files.cpp -lpthread \
   $(pkg-config --cflags --libs openssl) -o oracle
 ```
 
 `file_browser.cpp` 使用 C++20；oracle 在 `cpp/main.cpp` 里直接 `#include` 该文件，以便测试
 其文件内匿名命名空间的 `Page`/`ParseCursor`/`Text`/`Destination`/`WireDirectory`；
-`controller_files.cpp` 链接同一份 `FileBrowser` 符号。`apps/cli/automation_protocol.cpp` 只依赖
-`frame_image.h` 里的 `ImageRegion`（经 `controller_session.h` 间接引入）；oracle 直接链接该源码，
-无需桩。
+`controller_files.cpp` 链接同一份 `FileBrowser` 符号。
 
 `-ffp-contract=off` 让 oracle 与 Rust 都按严格 IEEE 双精度计算。C++ 正式构建默认
 允许 FMA 收缩，面积重采样在个别像素上可能相差 1 个 RGB 级，属量化噪声。
-
-Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头、分块合法性、
-解压后的 RGB 缓冲与尾部放置序列，而不比较压缩流本身。
-
-`term_input` 的 oracle 用记录桩替换 `ControllerSession` 的四个输入方法
-（`SetControl`/`Key`/`Text`/`Pointer`），不启动真实会话。`Feed("")` 的
-80 ms 逃逸键超时依赖墙钟，语料与 fuzz 只喂非空字节，超时路径由 Rust 单测覆盖。
 
 ## 命令
 
@@ -102,17 +89,6 @@ Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头
 | `cursor_display_scale` | `width`、`height`、`rgba`(hex) | `out`（`DisplayScale` 的 float） |
 | `device_trust` | `seed`、`device_id`、`name`、`challenges[]`、`checks[]`、`host`?、`secret`? | `ok`、`fingerprint`、`pairing`、`advertise`、`responses[]`、`challenges[]`、`secret_cleared`、`generated_ok` |
 | `ft_session` | `files{}`(hex)、`steps[]{do,...}`、`list[]`、`remove_source`?、`receive_subdirectory`?、`max_incoming`? | `steps[]{do,ret,state?}`、`packets[]{stream,hex}`、`events[]`、`receives[]`、`state`、`files[]{path,content}` |
-| `term_status` | `progress`、`compact_progress`、`error`、`view`、`network`、`fps`（hex）、`control`、`command_mode`、`columns` | `lines[]`（hex） |
-| `term_metrics` | `events[]{do:begin/report,hex}`、`columns`、`rows` | `known`、`cell_aspect`、`pixel_width`、`pixel_height` |
-| `term_render` | `width`、`height`、`seed`、`viewport{...}`、`points[]`、`previous_seed`?、`previous_viewport`?、`image`? | `layout{content,source,samples_x,samples_y}`、`cells`(hex)、`lines[]`(hex)、`difference`(hex)、`map[]`（float 位模式或 null）、`pixels{width,height,rgb}`（可选） |
-| `term_sixel` | `width`、`height`、`seed`、`viewport{...}` | `out`（hex）或 `error` |
-| `sixel_reply` | `hex`（终端回复） | `reply`（bool） |
-| `kitty` | `width`、`height`、`seed`、`viewport{...}`、`alternate`? | `head`(hex)、`framing`(bool)、`rgb`(hex，解压后)、`tail`(hex) 或 `error` |
-| `kitty_shared` | `name`(hex)、`width`、`height`、`alternate`?、`query`? | `out`(hex) 或 `error` |
-| `kitty_present` | `viewport{...}`、`alternate`? | `out`(hex) |
-| `kitty_ack` | `hex`（应答） | `parsed`、`image_id`、`ok` |
-| `kitty_reply` | `hex`（应答） | `reply`（bool） |
-| `term_input` | `steps[]`(hex)、`grid`?、`viewport{...}`、`width`、`height`、`seed`、`init{control,command_mode,native,zoom,center_x,center_y}`、`pointer_ok`?、`text_ok`? | `events[]`、`exit`、`control`、`native`、`command_mode`、`error`、`zoom`/`center_x`/`center_y`（位模式）、计数器、`kitty_ack` |
 | `fb_directory` | `path`（`@fixture` 指向测试目录；`@roots` 列出根） | `out`（目录 JSON） |
 | `fb_page` | `listing{path,parent,entries[]}`、`offset`、`snapshot` | `out`（分页 JSON）或 `error` |
 | `fb_cursor` | `cursor` | `token`、`offset` 或 `error` |
@@ -120,12 +96,7 @@ Kitty 的 zlib 字节流取决于压缩实现；`kitty` op 因此比较图片头
 | `fb_wire` | `relative`、`windows` | `out` 或 `error` |
 | `fb_destination` | `root`（`@dest`）、`relative`、`separator`（47/92/0） | `path`（相对 root）或 `error` |
 | `cf_command` | `commands[]`（控制器请求序列） | `results[]{out}` / `{error}` |
-| `auto_steps` | `action`、`geometry{width,height,source_width,source_height,region{x,y,width,height}}` | `steps[]{kind,delay,key,flag,wheel,x,y,down,text}` 或 `error` |
-| `auto_sequence` | `action{type,actions[],interval_ms}`、`geometry` | `out`（步骤组数组）或 `error` |
-| `auto_unlock` | `secret`、`macos` | `steps[]` 或 `error` |
 
-`auto_steps` 的 `x`/`y` 是 f32 位模式（`memcpy` 到 `uint32_t`），`text` 是十六进制；两者都
-避免浮点格式化差异。
 浮点参数除 JSON 数字外还接受字符串 `"nan"`、`"inf"`、`"-inf"`、`"bits:<hex>"`，
 与 C++ oracle 的读取方式一致。所有二进制输入输出都是小写十六进制。
 `cursor_display_scale` 的 `rgba` 必须正好是 `width * height * 4` 字节，与 C++ 的

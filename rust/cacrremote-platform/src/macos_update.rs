@@ -16,12 +16,9 @@ use sha2::{Digest as _, Sha256};
 pub const UPDATE_APPLICATION: &str = "/Applications/CaCrRemote.app/Contents/MacOS/CaCrRemote";
 pub const UPDATE_BUNDLE: &str = "/Applications/CaCrRemote.app";
 
-/// The helper is installed beside the application executable.
+/// The application executable also acts as the update helper.
 pub fn helper_path(application: &Path) -> PathBuf {
-    application
-        .parent()
-        .map(|parent| parent.join("cacrremote_updater"))
-        .unwrap_or_default()
+    application.to_path_buf()
 }
 
 pub fn is_privileged() -> bool {
@@ -299,12 +296,9 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn the_helper_sits_beside_the_application_executable() {
+    fn the_application_executable_is_the_helper() {
         let helper = helper_path(Path::new(UPDATE_APPLICATION));
-        assert_eq!(
-            helper,
-            Path::new("/Applications/CaCrRemote.app/Contents/MacOS/cacrremote_updater")
-        );
+        assert_eq!(helper, Path::new(UPDATE_APPLICATION));
     }
 
     #[test]

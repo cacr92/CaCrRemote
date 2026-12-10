@@ -4,13 +4,9 @@
 //! line. Every line must be byte-identical to the C++ oracle's output; the
 //! `run.sh` script runs both over the corpus and diffs them.
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 
-use cacrremote_cli::automation::{
-    build_input_sequence, build_input_steps, build_unlock_steps, ImageRegion, InputGeometry, Step,
-    StepKind,
-};
 use cacrremote_controller::controller_files::ControllerFiles;
 use cacrremote_controller::cursor_presentation::{CapturedCursorImage, MobileCursorPresentation};
 use cacrremote_controller::device_trust::DeviceTrustIdentity;
@@ -29,17 +25,6 @@ use cacrremote_controller::protocol::{
 };
 use cacrremote_controller::relative_mouse::RelativeMouseMotion;
 use cacrremote_controller::video_timing::video_latency_milliseconds;
-use cacrremote_terminal::input::{Input as TermInput, Session as TermSession};
-use cacrremote_terminal::render::{
-    convert as term_convert, difference as term_difference, image_pixels as term_image_pixels,
-    lines as term_lines, map_pointer as term_map_pointer, DecodedFrame,
-};
-use cacrremote_terminal::Viewport as TermViewport;
-use cacrremote_terminal::{
-    kitty as term_kitty, kitty_present, kitty_reply, kitty_shared_upload, parse_kitty_ack,
-    sixel as term_sixel, sixel_reply,
-};
-use cacrremote_terminal::{status_lines, StatusBar, TerminalMetrics, Viewport};
 use cacrremote_wire::app_version::{
     available_app_update, check_platform_app_update, extract_date_from_version,
     extract_numeric_part, is_newer_date, is_newer_version_with_metadata, is_valid_app_version,
@@ -221,175 +206,12 @@ fn ft_collect(dir: &std::path::Path, root: &std::path::Path, files: &mut Vec<(St
     }
 }
 
-fn from_base64(text: &[u8]) -> Option<Vec<u8>> {
-    let value = |c: u8| -> Option<u32> {
-        match c {
-            b'A'..=b'Z' => Some(u32::from(c - b'A')),
-            b'a'..=b'z' => Some(u32::from(c - b'a' + 26)),
-            b'0'..=b'9' => Some(u32::from(c - b'0' + 52)),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    let mut buffer = 0u32;
-    let mut bits = 0u32;
-    for &c in text {
-        if c == b'=' {
-            break;
-        }
-        let Some(v) = value(c) else { continue };
-        buffer = (buffer << 6) | v;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buffer >> bits) as u8);
-        }
-    }
-    Some(out)
-}
-
-fn kitty_canonical(image: &[u8]) -> Option<Value> {
-    let mut payload = Vec::new();
-    let mut flags = Vec::new();
-    let mut head = Vec::new();
-    let mut pos = 0;
-    while image.get(pos..pos + 3) == Some(b"\x1b_G") {
-        let rel = image[pos + 3..]
-            .windows(2)
-            .position(|window| window == b"\x1b\\")?;
-        let end = pos + 3 + rel;
-        let body = &image[pos + 3..end];
-        let separator = body.iter().position(|&b| b == b';')?;
-        let header = &body[..separator];
-        let flag = &header[header.len().saturating_sub(3)..];
-        if flag != b"m=0" && flag != b"m=1" {
-            return None;
-        }
-        if pos == 0 {
-            let mut trimmed = header.to_vec();
-            if let Some(comma) = trimmed.iter().rposition(|&b| b == b',') {
-                if trimmed[comma + 1..].starts_with(b"m=") {
-                    trimmed.truncate(comma + 1);
-                }
-            }
-            head = trimmed;
-        }
-        flags.push(String::from_utf8_lossy(flag).to_string());
-        payload.extend_from_slice(&body[separator + 1..]);
-        pos = end + 2;
-    }
-    let tail = &image[pos..];
-    let head_text = String::from_utf8_lossy(&head);
-    let number_after = |key: &str| -> Option<usize> {
-        let start = head_text.find(key)? + key.len();
-        let digits: String = head_text[start..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        (!digits.is_empty()).then(|| digits.parse().ok()).flatten()
-    };
-    let width = number_after("s=")?;
-    let height = number_after("v=")?;
-    let raw = from_base64(&payload)?;
-    let mut decoder = flate2::read::ZlibDecoder::new(&raw[..]);
-    let mut rgb = Vec::new();
-    decoder.read_to_end(&mut rgb).ok()?;
-    if rgb.len() != width * height * 3 {
-        return None;
-    }
-    let framing = flags.last().is_some_and(|flag| flag == "m=0")
-        && flags[..flags.len().saturating_sub(1)]
-            .iter()
-            .all(|flag| flag == "m=1");
-    Some(json!({
-        "head": to_hex(&head),
-        "framing": framing,
-        "rgb": to_hex(&rgb),
-        "tail": to_hex(tail),
-    }))
-}
-
-struct RecordingSession {
-    events: Vec<String>,
-    pointer_ok: bool,
-    text_ok: bool,
-}
-
-impl TermSession for RecordingSession {
-    fn key(&mut self, key: i32, down: bool) {
-        self.events.push(format!("key {key} {}", i32::from(down)));
-    }
-
-    fn set_control(&mut self, enabled: bool) {
-        self.events.push(format!("control {}", i32::from(enabled)));
-    }
-
-    fn pointer(&mut self, x: f32, y: f32, flag: i32, wheel: i32) -> bool {
-        self.events.push(format!(
-            "pointer {} {} {flag} {wheel} {}",
-            x.to_bits(),
-            y.to_bits(),
-            i32::from(self.pointer_ok)
-        ));
-        self.pointer_ok
-    }
-
-    fn text(&mut self, text: &[u8]) -> bool {
-        self.events
-            .push(format!("text {} {}", to_hex(text), i32::from(self.text_ok)));
-        self.text_ok
-    }
-}
-
-fn read_terminal_viewport(source: &Value) -> TermViewport {
-    TermViewport {
-        columns: value_i64(source, "columns", 80) as i32,
-        rows: value_i64(source, "rows", 23) as i32,
-        cell_aspect: value_f64(source, "cell_aspect", 0.5),
-        utf8: value_bool(source, "utf8", true),
-        colors: value_i64(source, "colors", 24) as i32,
-        detail: if value_i64(source, "detail", 0) != 0 {
-            cacrremote_terminal::AnsiDetail::Quadrant
-        } else {
-            cacrremote_terminal::AnsiDetail::Half
-        },
-        zoom: value_f64(source, "zoom", 1.0),
-        center_x: value_f64(source, "center_x", 0.5),
-        center_y: value_f64(source, "center_y", 0.5),
-        pixel_width: value_i64(source, "pixel_width", 0) as i32,
-        pixel_height: value_i64(source, "pixel_height", 0) as i32,
-        native: value_bool(source, "native", false),
-        pixel_mode: value_bool(source, "pixel_mode", false),
-        row_offset: value_i64(source, "row_offset", 0) as i32,
-    }
-}
-
-fn make_render_frame(width: u32, height: u32, seed: u64) -> DecodedFrame {
-    let size = width as usize * height as usize * 3 / 2;
-    DecodedFrame {
-        width,
-        height,
-        nv12: (0..size)
-            .map(|i| {
-                (i.wrapping_mul(37)
-                    .wrapping_add(seed.wrapping_mul(11) as usize)) as u8
-            })
-            .collect(),
-    }
-}
-
 fn value_i64(value: &Value, key: &str, default: i64) -> i64 {
     value.get(key).and_then(Value::as_i64).unwrap_or(default)
 }
 
 fn value_u64(value: &Value, key: &str, default: u64) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(default)
-}
-
-fn value_f64(value: &Value, key: &str, default: f64) -> f64 {
-    value.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
 fn value_bool(value: &Value, key: &str, default: bool) -> bool {
@@ -402,46 +224,6 @@ fn value_string(value: &Value, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
-}
-
-fn read_input_geometry(value: Option<&Value>) -> InputGeometry {
-    let value = value.unwrap_or(&Value::Null);
-    let region = value.get("region").unwrap_or(&Value::Null);
-    InputGeometry {
-        width: value_i64(value, "width", 0) as i32,
-        height: value_i64(value, "height", 0) as i32,
-        source_width: value_i64(value, "source_width", 0) as i32,
-        source_height: value_i64(value, "source_height", 0) as i32,
-        region: ImageRegion {
-            x: value_i64(region, "x", 0) as i32,
-            y: value_i64(region, "y", 0) as i32,
-            width: value_i64(region, "width", 0) as i32,
-            height: value_i64(region, "height", 0) as i32,
-        },
-    }
-}
-
-fn automation_step(step: &Step) -> Value {
-    let kind = match step.kind {
-        StepKind::Pointer => "pointer",
-        StepKind::Key => "key",
-        StepKind::Text => "text",
-    };
-    json!({
-        "kind": kind,
-        "delay": step.delay,
-        "key": step.key,
-        "flag": step.flag,
-        "wheel": step.wheel,
-        "x": step.x.to_bits(),
-        "y": step.y.to_bits(),
-        "down": step.down,
-        "text": to_hex(step.text.as_bytes()),
-    })
-}
-
-fn automation_steps(steps: &[Step]) -> Value {
-    Value::Array(steps.iter().map(automation_step).collect())
 }
 
 fn read_float_field(value: &Value, key: &str, default: f32) -> f32 {
@@ -1556,206 +1338,6 @@ fn handle(command: &Value) -> Value {
                 "files": files,
             })
         }
-        "term_status" => {
-            let bar = StatusBar {
-                progress: from_hex(&value_string(command, "progress")),
-                compact_progress: from_hex(&value_string(command, "compact_progress")),
-                error: from_hex(&value_string(command, "error")),
-                view: from_hex(&value_string(command, "view")),
-                network: from_hex(&value_string(command, "network")),
-                fps: from_hex(&value_string(command, "fps")),
-                control: value_bool(command, "control", false),
-                command_mode: value_bool(command, "command_mode", false),
-            };
-            let lines: Vec<Value> = status_lines(&bar, value_i64(command, "columns", 80) as i32)
-                .into_iter()
-                .map(|line| json!(to_hex(&line)))
-                .collect();
-            json!({ "lines": lines })
-        }
-        "term_metrics" => {
-            let mut metrics = TerminalMetrics::default();
-            if let Some(events) = command.get("events").and_then(Value::as_array) {
-                for event in events {
-                    match value_string(event, "do").as_str() {
-                        "begin" => metrics.begin_query(),
-                        "report" => metrics.report(&from_hex(&value_string(event, "hex"))),
-                        _ => {}
-                    }
-                }
-            }
-            let mut viewport = Viewport {
-                columns: value_i64(command, "columns", 80) as i32,
-                rows: value_i64(command, "rows", 23) as i32,
-                ..Viewport::default()
-            };
-            metrics.apply(&mut viewport);
-            json!({
-                "known": metrics.known(),
-                "cell_aspect": viewport.cell_aspect,
-                "pixel_width": viewport.pixel_width,
-                "pixel_height": viewport.pixel_height,
-            })
-        }
-        "term_render" => {
-            let width = value_i64(command, "width", 64) as u32;
-            let height = value_i64(command, "height", 48) as u32;
-            let seed = value_u64(command, "seed", 0);
-            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
-            let viewport = read_terminal_viewport(&viewport_json);
-            let grid = match term_convert(&make_render_frame(width, height, seed), viewport) {
-                Ok(grid) => grid,
-                Err(message) => return json!({ "error": message }),
-            };
-            let rect = |r: cacrremote_terminal::Rect| json!({"x": r.x, "y": r.y, "width": r.width, "height": r.height});
-            let mut cells = Vec::with_capacity(grid.cells.len() * 12);
-            for cell in &grid.cells {
-                cells.extend_from_slice(&cell.top.to_le_bytes());
-                cells.extend_from_slice(&cell.bottom.to_le_bytes());
-                cells.extend_from_slice(&cell.glyph.to_le_bytes());
-            }
-            let lines: Vec<Value> = term_lines(&grid)
-                .iter()
-                .map(|line| json!(to_hex(line)))
-                .collect();
-            let previous = match command.get("previous_seed") {
-                Some(p) => {
-                    let previous_json = command
-                        .get("previous_viewport")
-                        .cloned()
-                        .unwrap_or_else(|| viewport_json.clone());
-                    let previous_seed = p.as_u64().unwrap_or(0);
-                    match term_convert(
-                        &make_render_frame(width, height, previous_seed),
-                        read_terminal_viewport(&previous_json),
-                    ) {
-                        Ok(previous) => Some(previous),
-                        Err(message) => return json!({ "error": message }),
-                    }
-                }
-                None => None,
-            };
-            let difference = term_difference(&grid, previous.as_ref());
-            let points: Vec<Value> = command
-                .get("points")
-                .and_then(Value::as_array)
-                .map(|points| {
-                    points
-                        .iter()
-                        .map(|point| {
-                            let pair = point.as_array().filter(|pair| pair.len() == 2);
-                            let mapped = pair.and_then(|pair| {
-                                let x = pair[0].as_i64()? as i32;
-                                let y = pair[1].as_i64()? as i32;
-                                term_map_pointer(&grid, x, y)
-                            });
-                            match mapped {
-                                Some((x, y)) => json!([x.to_bits(), y.to_bits()]),
-                                None => Value::Null,
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let mut result = json!({
-                "layout": {
-                    "content": rect(grid.content),
-                    "source": rect(grid.source),
-                    "samples_x": grid.samples_x,
-                    "samples_y": grid.samples_y,
-                },
-                "cells": to_hex(&cells),
-                "lines": lines,
-                "difference": to_hex(&difference),
-                "map": points,
-            });
-            if value_bool(command, "image", false) {
-                match term_image_pixels(&make_render_frame(width, height, seed), &viewport) {
-                    Ok(pixels) => {
-                        result["pixels"] = json!({
-                            "width": pixels.width,
-                            "height": pixels.height,
-                            "rgb": to_hex(&pixels.rgb),
-                        });
-                    }
-                    Err(message) => return json!({ "error": message }),
-                }
-            }
-            result
-        }
-        "term_sixel" => {
-            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
-            let frame = make_render_frame(
-                value_i64(command, "width", 64) as u32,
-                value_i64(command, "height", 48) as u32,
-                value_u64(command, "seed", 0),
-            );
-            match term_sixel(&frame, &read_terminal_viewport(&viewport_json)) {
-                Ok(bytes) => json!({ "out": to_hex(&bytes) }),
-                Err(message) => json!({ "error": message }),
-            }
-        }
-        "sixel_reply" => {
-            json!({ "reply": sixel_reply(&from_hex(&value_string(command, "hex"))) })
-        }
-        "term_input" => {
-            let init = command.get("init").cloned().unwrap_or(Value::Null);
-            let mut input = TermInput::new();
-            input.control = value_bool(&init, "control", false);
-            input.command_mode = value_bool(&init, "command_mode", false);
-            input.native = value_bool(&init, "native", false);
-            input.zoom = value_f64(&init, "zoom", 1.0);
-            input.center_x = value_f64(&init, "center_x", 0.5);
-            input.center_y = value_f64(&init, "center_y", 0.5);
-            let grid = if value_bool(command, "grid", false) {
-                let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
-                match term_convert(
-                    &make_render_frame(
-                        value_i64(command, "width", 64) as u32,
-                        value_i64(command, "height", 48) as u32,
-                        value_u64(command, "seed", 0),
-                    ),
-                    read_terminal_viewport(&viewport_json),
-                ) {
-                    Ok(grid) => Some(grid),
-                    Err(message) => return json!({ "error": message }),
-                }
-            } else {
-                None
-            };
-            let mut session = RecordingSession {
-                events: Vec::new(),
-                pointer_ok: value_bool(command, "pointer_ok", true),
-                text_ok: value_bool(command, "text_ok", true),
-            };
-            if let Some(steps) = command.get("steps").and_then(Value::as_array) {
-                for step in steps {
-                    let bytes = from_hex(step.as_str().unwrap_or(""));
-                    input.feed(&bytes, &mut session, grid.as_ref());
-                }
-            }
-            let kitty_ack = input.kitty_ack.map_or(
-                Value::Null,
-                |ack| json!({ "image_id": ack.image_id, "ok": ack.ok }),
-            );
-            json!({
-                "events": session.events,
-                "exit": input.exit,
-                "control": input.control,
-                "native": input.native,
-                "command_mode": input.command_mode,
-                "error": input.error,
-                "zoom": input.zoom.to_bits(),
-                "center_x": input.center_x.to_bits(),
-                "center_y": input.center_y.to_bits(),
-                "view_revision": input.view_revision,
-                "mouse_reports": input.mouse_reports,
-                "mouse_legacy_reports": input.mouse_legacy_reports,
-                "mouse_forwarded": input.mouse_forwarded,
-                "mouse_send_failures": input.mouse_send_failures,
-                "kitty_ack": kitty_ack,
-            })
-        }
         "fb_directory" => {
             let path = fixture_path(&value_string(command, "path"));
             json!({ "out": fb_directory_fn(&path, None) })
@@ -1815,33 +1397,6 @@ fn handle(command: &Value) -> Value {
                 }
             }
         }
-        "auto_steps" | "auto_sequence" | "auto_unlock" => {
-            let geometry = read_input_geometry(command.get("geometry"));
-            if op == "auto_unlock" {
-                match build_unlock_steps(
-                    &value_string(command, "secret"),
-                    value_bool(command, "macos", false),
-                ) {
-                    Ok(steps) => json!({ "steps": automation_steps(&steps) }),
-                    Err(error) => json!({ "error": error }),
-                }
-            } else {
-                let action = command.get("action").cloned().unwrap_or(Value::Null);
-                if op == "auto_steps" {
-                    match build_input_steps(&action, &geometry) {
-                        Ok(steps) => json!({ "steps": automation_steps(&steps) }),
-                        Err(error) => json!({ "error": error }),
-                    }
-                } else {
-                    match build_input_sequence(&action, &geometry) {
-                        Ok(sequences) => {
-                            json!({ "out": sequences.iter().map(|steps| automation_steps(steps)).collect::<Vec<_>>() })
-                        }
-                        Err(error) => json!({ "error": error }),
-                    }
-                }
-            }
-        }
         "cf_command" => {
             let files = ControllerFiles::new(std::sync::Arc::new(|_, _| true));
             let mut results = Vec::new();
@@ -1854,55 +1409,6 @@ fn handle(command: &Value) -> Value {
                 }
             }
             json!({ "results": results })
-        }
-        "kitty_shared" => {
-            match kitty_shared_upload(
-                &from_hex(&value_string(command, "name")),
-                value_i64(command, "width", 10) as i32,
-                value_i64(command, "height", 20) as i32,
-                value_bool(command, "alternate", false),
-                value_bool(command, "query", false),
-            ) {
-                Ok(out) => json!({ "out": to_hex(&out) }),
-                Err(message) => json!({ "error": message }),
-            }
-        }
-        "kitty_present" => {
-            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
-            let out = kitty_present(
-                &read_terminal_viewport(&viewport_json),
-                value_bool(command, "alternate", false),
-            );
-            json!({ "out": to_hex(&out) })
-        }
-        "kitty_ack" => {
-            let ack = parse_kitty_ack(&from_hex(&value_string(command, "hex")));
-            json!({
-                "parsed": ack.is_some(),
-                "image_id": ack.map_or(0, |ack| ack.image_id),
-                "ok": ack.is_some_and(|ack| ack.ok),
-            })
-        }
-        "kitty_reply" => {
-            json!({ "reply": kitty_reply(&from_hex(&value_string(command, "hex"))) })
-        }
-        "kitty" => {
-            let viewport_json = command.get("viewport").cloned().unwrap_or(Value::Null);
-            let frame = make_render_frame(
-                value_i64(command, "width", 64) as u32,
-                value_i64(command, "height", 48) as u32,
-                value_u64(command, "seed", 0),
-            );
-            match term_kitty(
-                &frame,
-                &read_terminal_viewport(&viewport_json),
-                value_bool(command, "alternate", false),
-            ) {
-                Ok(out) => {
-                    kitty_canonical(&out).unwrap_or_else(|| json!({ "error": "kitty structure" }))
-                }
-                Err(message) => json!({ "error": message }),
-            }
         }
         _ => json!({ "error": "unknown op" }),
     }

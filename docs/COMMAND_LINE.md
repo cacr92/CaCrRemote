@@ -2,34 +2,15 @@
 
 [返回文档导航](README.md)
 
-本文介绍在被控电脑本机能执行的操作，以当前源码为准。要从终端连接另一台电脑，请使用 [cacrremote-cli 控制端](../apps/cli/README.md)。
+本文介绍在被控电脑本机能执行的操作，以当前源码为准。
 
-| 要做的事 | Windows | macOS | Linux 无头控制台 |
-| --- | --- | --- | --- |
-| 修改 ID 连接密码 | 无命令行参数。在主窗口「本桌面」点击密码旁的铅笔 | 同 Windows | `password` 手动输入，或用 `random` 随机生成 |
-| 切换自建信令服务器 | 无命令行参数。打开「设置 → 常规 → 自托管配置」 | 同 Windows | 用 `settings set` 配置 `server_host`、`server_port` 和 `self_hosted` |
-| 修改 ID 连接的中继方式 | 无命令行参数。在「设置 → 常规」的网络连接分组修改 | 同 Windows | `settings set turn <off\|auto\|udp\|tcp>` |
-| 查看设备 ID、密码和在线状态 | 主窗口可查看。已配置无人值守时，管理员也可运行 `CaCrRemote.exe --unattended-status` | 在主窗口查看 | `status` |
-| 用脚本检查 Windows 服务 | `cacrremote_service.exe --ping` 或 `--status`，从标准输出读取 JSON | 不适用 | 不适用 |
-
-## Linux 无头控制台
-
-无头模式只提供 ID 连接。如果主机已设为「仅 IP 直连」，程序会在进入控制台前退出。请先在桌面设置中切换到「仅 ID 连接」或「ID/IP 双模式」。双模式下，无头控制台也只查看和修改 ID 连接密码，IP 直连密码由普通桌面客户端单独管理。
-
-以运行 CaCrRemote 的用户执行 `cacrremote --headless`，从源码目录启动则用 `xmake r cacrremote --headless`。等待控制台启动，再在**同一个终端**输入下表中的命令。直接执行 `cacrremote settings set …` 无法修改设置。
-
-| 控制台命令 | 作用 |
-| --- | --- |
-| `status` | 查看设备 ID、在线状态和当前 ID 连接密码 |
-| `settings show` | 查看设置 |
-| `settings set server_host <地址>` | 设置自建信令服务器地址 |
-| `settings set server_port <端口>` | 设置端口，范围为 1–65535 |
-| `settings set self_hosted <on\|off>` | 填好地址和端口后用 `on` 启用自建服务器，用 `off` 切回公共服务器 |
-| `settings set turn <off\|auto\|udp\|tcp>` | 关闭中继、自动选择或强制使用 UDP / TCP 中继，下次远程连接生效 |
-| `password` / `random` | 输入 6 位英文字母或数字作为新密码，或生成随机密码，提交给信令服务器 |
-| `help` / `quit` | 查看命令或退出程序 |
-
-更改连接设置前，先结束远程会话并等待进行中的密码修改完成。启用自建服务器或更改正在使用的服务器地址、端口会触发重连。密码修改收到服务器确认后才会生效，随后客户端重新连接。非交互运行时，状态输出会隐藏明文密码。完整示例见 [Linux 无头控制台说明](HEADLESS.md#命令行控制台)。
+| 要做的事 | Windows | macOS |
+| --- | --- | --- |
+| 修改 ID 连接密码 | 无命令行参数。在主窗口「本桌面」点击密码旁的铅笔 | 同 Windows |
+| 切换自建信令服务器 | 无命令行参数。打开「设置 → 常规 → 自托管配置」 | 同 Windows |
+| 修改 ID 连接的中继方式 | 无命令行参数。在「设置 → 常规」的网络连接分组修改 | 同 Windows |
+| 查看设备 ID、密码和在线状态 | 主窗口可查看。已配置无人值守时，管理员也可运行 `CaCrRemote.exe --unattended-status` | 在主窗口查看 |
+| 用脚本检查 Windows 服务 | `cacrremote_service.exe --ping` 或 `--status`，从标准输出读取 JSON | 不适用 |
 
 ## Windows 服务、无人值守和驱动维护
 

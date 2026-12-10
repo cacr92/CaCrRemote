@@ -49,3 +49,9 @@
 24. 更新器必须验证签名、大小、哈希与精确下载地址；签名覆盖版本、平台、包名、URL；禁止同版本安装与降级。
 25. 交付前运行并报告：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、全部测试；Tauri 相关改动另跑 `cargo audit`。无法运行的平台测试必须如实说明原因。
 26. 每个迁移单元结束后，把新踩到的坑与用户纠正追加为一条规则；技能内容随迁移进展补充，保持本文件与代码同步。
+27. Tauri 前端使用 React + TypeScript + Vite；组件按视图拆分，IPC 载荷必须有类型定义，禁止 `any` 扩散；纯逻辑与格式化函数放 `src/lib/` 并配 Vitest 单测。
+28. 前端测试分三层：Vitest 单元/组件测试（jsdom + Testing Library）、Playwright 端到端与截图回归、Tauri 编译期检查；新增交互必须至少覆盖其中一层。
+29. 前端不得绕过 i18n 目录（`localization/catalog.json`）新增硬编码文案；不得用 `innerHTML` 渲染远端内容，链接由 React 节点构造。
+30. 支持平台只有 macOS、Windows、Android、HarmonyOS。不得新增 Linux 实现、构建分支、CI 任务、安装包或文档；遇到 Linux 专属代码直接删除，不迁移。协议解码所需的 `HostPlatform::Linux` 等枚举值保留。
+31. 所有端与代码必须在本仓库内完成：不得新增子模块、跨仓库源码依赖或构建期 clone 其他项目仓库；新增第三方库走包管理器并在 `DECISIONS.md` 记录。第三方许可证与来源声明中的上游 URL 不算依赖，保留。
+32. 已移除的能力（MCP、CLI、终端渲染）不得重新引入；差分语料只随功能删除而删除，禁止为通过测试修改保留语料的期望值。

@@ -1,17 +1,16 @@
 <div align="center">
   <img src="docs/images/cacrremote-banner.svg" width="420" alt="左にアイコン、右に 2 色のワードマークを配した CaCrRemote のロゴ" />
-  <p>コンピューター、ブラウザ、モバイルデバイス、ターミナルから使える軽量なクロスプラットフォームのリモートデスクトップです。DeskHub で複数のデスクトップをまとめて表示・操作できます。</p>
+  <p>コンピューター、ブラウザ、モバイルデバイスから使える軽量なクロスプラットフォームのリモートデスクトップです。DeskHub で複数のデスクトップをまとめて表示・操作できます。</p>
   <p><a href="https://github.com/cacr92/CaCrRemote">GitHub</a> · <a href="https://github.com/cacr92/CaCrRemote/releases">ダウンロード</a> · <a href="#quick-start">クイックスタート</a> · <a href="#build">ビルドガイド</a> · <a href="README.md">English</a> · <a href="README_ZH.md">中文</a> · <a href="README_RU.md">Русский</a></p>
 </div>
 
 <div align="center">
 
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20iOS%20%7C%20Android%20%7C%20HarmonyOS-blue?style=flat)](#download)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20HarmonyOS-blue?style=flat)](#download)
 
-[![Clients](https://img.shields.io/badge/client-Desktop%20%7C%20Mobile%20%7C%20CLI-2ea44f?style=flat)](#download)
+[![Clients](https://img.shields.io/badge/client-Desktop%20%7C%20Mobile-2ea44f?style=flat)](#download)
 
 [![Release](https://img.shields.io/github/v/release/cacr92/CaCrRemote?style=flat)](https://github.com/cacr92/CaCrRemote/releases)
-[![npm](https://img.shields.io/npm/v/%40cacr92%2Fcacrremote-cli?style=flat)](https://www.npmjs.com/package/@cacr92/cacrremote-cli)
 [![Build](https://img.shields.io/github/actions/workflow/status/cacr92/CaCrRemote/build.yml?style=flat&label=build)](https://github.com/cacr92/CaCrRemote/actions/workflows/build.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/cacr92/CaCrRemote?style=flat&label=stars)](https://github.com/cacr92/CaCrRemote/stargazers)
@@ -22,23 +21,21 @@
 
 ## 概要
 
-CaCrRemote は、デスクトップ、ブラウザ、モバイル、ターミナルのクライアントからコンピューターに接続でき、デスクトップウォールで複数のデバイスをまとめて表示・操作できます。[MiniRTC](https://github.com/cacr92/minirtc) をベースに構築されており、セルフホスティングに対応しています。
+CaCrRemote は、デスクトップ、ブラウザ、モバイルのクライアントからコンピューターに接続でき、デスクトップウォールで複数のデバイスをまとめて表示・操作できます。[MiniRTC](https://github.com/cacr92/minirtc) をベースに構築されており、セルフホスティングに対応しています。
 
-[機能](#features) · [ダウンロードと対応プラットフォーム](#download) · [ビルドガイド](#build) · [クイックスタート](#quick-start) · [ターミナル CLI](#cli) · [Agent / MCP](#mcp) · [IP 直接接続](#lan-direct) · [信頼済みデバイス](#trusted-devices) · [プレビュー](#preview) · [ユーザーガイド](docs/USER_GUIDE_EN.md) · [セルフホスティング](#self-hosting) · [ドキュメントとフィードバック](#development)
+[機能](#features) · [ダウンロードと対応プラットフォーム](#download) · [ビルドガイド](#build) · [クイックスタート](#quick-start) · [IP 直接接続](#lan-direct) · [信頼済みデバイス](#trusted-devices) · [プレビュー](#preview) · [ユーザーガイド](docs/USER_GUIDE_EN.md) · [セルフホスティング](#self-hosting) · [ドキュメントとフィードバック](#development)
 
 <a id="features"></a>
 
 ## 機能
 
-- **クロスプラットフォームのアクセス:** コンピューター、ブラウザ、またはネイティブの iOS / Android クライアントから、Windows、macOS、Linux のデスクトップを操作できます。HarmonyOS の PC 版とモバイル版のクライアントは開発中です。
-- **LAN での IP 直接接続:** クラウドのシグナリングサービスを使わずに、IP アドレス、ポート、6 文字のパスワードで、Android、iOS、HarmonyOS、または別のデスクトップからデスクトップに接続できます。ポートの変更やパスワードの記憶ができ、最近のデバイスはモードごとに分けて表示されます。
-- **ターミナルからの操作:** デバイス ID でリモートデスクトップを表示・操作できます。ANSI / Kitty / Sixel のレンダリング、ズームとパン、持続するローカルコマンドモード、Pi 拡張に対応し、デスクトップ GUI とは独立してビルドできます。
+- **クロスプラットフォームのアクセス:** コンピューター、ブラウザ、またはネイティブの Android クライアントから、Windows、macOS のデスクトップを操作できます。HarmonyOS の PC 版とモバイル版のクライアントは開発中です。
+- **LAN での IP 直接接続:** クラウドのシグナリングサービスを使わずに、IP アドレス、ポート、6 文字のパスワードで、Android、HarmonyOS、または別のデスクトップからデスクトップに接続できます。ポートの変更やパスワードの記憶ができ、最近のデバイスはモードごとに分けて表示されます。
 - **DeskHub:** 複数デバイスのライブプレビュー、グループ、拡大しての操作、グループ入力、ファイルの一括配布ができます。
-- **映像と音声:** デスクトップ版は両端末が対応していれば H.265 を優先し、それ以外は H.264 を使用します。設定で H.264 または AV1 も選べます。対応する GPU があれば、Windows と CUDA を有効にした Linux x86-64 で AV1 のハードウェアエンコードとデコードが可能です。対応する Mac でも AV1 をハードウェアデコードできます。HEVC のハードウェアデコードに対応したモバイル端末では H.265 を受信できます。ブラウザーはホストが選んだ H.265 または AV1 に対応していればその形式を使い、それ以外は H.264 を使用します。セッション中はリモート音声、画質、解像度を調整でき、対応ホストでは最大 144 FPS を選択できます。
+- **映像と音声:** デスクトップ版は両端末が対応していれば H.265 を優先し、それ以外は H.264 を使用します。設定で H.264 または AV1 も選べます。対応する GPU があれば、Windows で AV1 のハードウェアエンコードとデコードが可能です。対応する Mac でも AV1 をハードウェアデコードできます。HEVC のハードウェアデコードに対応したモバイル端末では H.265 を受信できます。ブラウザーはホストが選んだ H.265 または AV1 に対応していればその形式を使い、それ以外は H.264 を使用します。セッション中はリモート音声、画質、解像度を調整でき、対応ホストでは最大 144 FPS を選択できます。
 - **日常的な操作:** モニターの切り替え、キーボードとマウスの入力、ショートカット、テキストのクリップボードに対応しています。2 ペインのファイルブラウザでは、ディレクトリの移動、ファイルとフォルダーの双方向転送、ドラッグ＆ドロップ、転送の管理ができます。
-- **Agent / MCP:** ローカルの MCP サービスを通じて Agent を承認し、リモートコンピューターを観察・操作させることができます。ライブでの監視、手動での引き継ぎ、複数のセッション、クリップボード、ファイルツールに対応しています。ローカルのプラットフォームに合ったパッケージをインストールしてください。
 - **信頼済みデバイス:** パスワード認証に加えて、ペアリング用の公開鍵を登録したデバイスだけにデスクトップへのアクセスを許可できます。ペアリング情報をコピー＆ペーストして、接続前にデバイスを承認します。
-- **デプロイ:** P2P 直接接続、TURN リレー、SRTP によるメディア暗号化、セルフホスティング、Windows のサインイン前のアクセス、Linux のヘッドレス運用に対応しています。
+- **デプロイ:** P2P 直接接続、TURN リレー、SRTP によるメディア暗号化、セルフホスティング、Windows のサインイン前のアクセスに対応しています。
 
 <a id="download"></a>
 
@@ -50,20 +47,15 @@ CaCrRemote は、デスクトップ、ブラウザ、モバイル、ターミナ
 | --- | --- |
 | Windows | **操作側 + ホスト**。Windows 10 以降。x64 と x86 はいずれもインストーラーとポータブル版に対応。[ビルド手順](docs/BUILD_EN.md#windows) |
 | macOS | **操作側 + ホスト**。macOS 14.0 以降。Intel / Apple Silicon 向けの x64 / arm64 `.pkg` |
-| Linux | **操作側 + ホスト**。Ubuntu 20.04 以降、glibc 2.31 がベースライン。amd64 / arm64 `.deb` |
-| iOS / iPadOS | **操作側のみ**。このリポジトリからビルドして署名します。現在のソースは iOS 16.0 以降を対象としています |
 | Android | **操作側のみ**。Android 8.0 以降、arm64。署名済みの APK をインストールするか、ソースからビルドします |
 | HarmonyOS PC（開発中） | **操作側 + ホスト**。API 26、arm64。DevEco で HAP をビルドして署名します。実機での検証は進行中です |
 | HarmonyOS のスマートフォン / タブレット（開発中） | **操作側のみ**。API 20 以降、arm64。DevEco で HAP をビルドして署名します。実機での検証は進行中です |
 | Web | **操作側のみ**。Web クライアントは別途デプロイが必要で、このリポジトリには含まれません |
-| ターミナル CLI（開発中） | **操作側のみ**。配布対象: macOS / Linux（x64、arm64）と Windows（x64）。[npm からインストール](#cli-npm) するか、ソースからビルドします。システム要件と互換性は [CLI ガイド](apps/cli/README.md)（中国語）を参照してください |
-| MCP（開発中） | **操作側のみ**。Codex または DSH でリモートコンピューターを操作・監視します。DSH ではプラグインパッケージが 1 つ必要で、Codex ではさらに Node.js 22 以降が必要です。[インストールと使い方](apps/mcp/README.md)（中国語）を参照してください |
 
 この README は現在の開発ブランチの機能を説明しています。配布パッケージに含まれる機能は、そのバージョンのリリースノートで確認してください。
 
-- **Linux:** 既存のデスクトップで使う場合は `cacrremote-linux-…deb`、別の Xfce デスクトップが必要なサーバーでは `cacrremote-virtual-desktop-xfce-…deb` を使用します。どちらか一方を選んでください。[インストールの詳細](docs/USER_GUIDE_EN.md#installation) と [ヘッドレス運用](docs/HEADLESS_EN.md) を参照してください。
 - **macOS:** 初回起動時に求められたら、画面収録とアクセシビリティの権限を付与してください。これらはデスクトップのキャプチャとリモートからのキーボード/マウス入力に必要です。[権限](docs/USER_GUIDE_EN.md#installation) を参照してください。
-- **iOS:** このリポジトリからビルドして署名します。[iOS ビルドガイド](apps/ios/README.md) を参照してください。HarmonyOS では DevEco で署名したビルドが必要です。[HarmonyOS ガイド](apps/harmony/README.md)（中国語）を参照してください。
+- **HarmonyOS:** DevEco で署名したビルドが必要です。[HarmonyOS ガイド](apps/harmony/README.md)（中国語）を参照してください。
 
 <a id="build"></a>
 
@@ -76,10 +68,9 @@ git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
 ```
 
-- **デスクトップ:** [Windows](docs/BUILD_EN.md#windows)、[macOS](docs/BUILD_EN.md#macos)、[Linux](docs/BUILD_EN.md#linux) の手順に従って、設定、ビルド、実行を行います。パッケージング、署名、CI の設定については [完全なビルドガイド](docs/BUILD_EN.md) を参照してください。
-- **Rust / Tauri デスクトップ:** Rust + Tauri 2 版は [apps/desktop-tauri](apps/desktop-tauri/README.md) にあり、ビルド手順は [ビルドガイド](docs/BUILD_EN.md#rust--tauri-desktop)（英語）を参照してください。
+- **デスクトップ:** [Windows](docs/BUILD_EN.md#windows)、[macOS](docs/BUILD_EN.md#macos) の手順に従って、設定、ビルド、実行を行います。パッケージング、署名、CI の設定については [完全なビルドガイド](docs/BUILD_EN.md) を参照してください。
+- **Rust / Tauri デスクトップ:** Rust + Tauri 2 版（React + TypeScript UI）は [apps/desktop-tauri](apps/desktop-tauri/README.md) にあり、ビルド手順は [ビルドガイド](docs/BUILD_EN.md#rust--tauri-desktop)（英語）を参照してください。
 - **モバイルと HarmonyOS:** [iOS / iPadOS](apps/ios/README.md)、[Android](apps/android/README.md)、[HarmonyOS のスマートフォン / タブレット](apps/harmony/README.md)、[HarmonyOS PC](apps/harmony/desktop-port/README.md)（中国語）。
-- **ターミナルと連携:** [CLI のビルドと使い方](apps/cli/README.md) と [MCP のビルドと連携](apps/mcp/DEVELOPMENT.md)（中国語）。
 
 <a id="quick-start"></a>
 
@@ -119,7 +110,7 @@ LAN または VPN 上で両端末間の TCP と UDP の通信を許可してく�
 
 デバイスの追加や削除はすぐに反映されます。制限が有効な場合、**信頼を解除** するとそのデバイスのセッションが切断され、一覧が空の場合はすべての操作側が拒否されます。このダイアログでは、ID の確認を完了した接続中の操作側を追加することもできます。
 
-**互換性:** ペアリングに対応した最新のデスクトップ版、iOS 版、Android 版、または HarmonyOS のモバイル版クライアントを使用してください。スマートフォンやタブレットでは、**設定 → このデバイスのペアリング情報** でペアリング情報をコピーし、ホストのコンピューターに追加します。古いクライアント、現在のターミナル CLI および MCP は、この制限が有効なホストに接続できません。
+**互換性:** ペアリングに対応した最新のデスクトップ版、Android 版、または HarmonyOS のモバイル版クライアントを使用してください。スマートフォンやタブレットでは、**設定 → このデバイスのペアリング情報** でペアリング情報をコピーし、ホストのコンピューターに追加します。古いクライアントは、この制限が有効なホストに接続できません。
 
 再インストール、アプリケーションデータの消去、別のコンピューターへの移行を行う前に、[ID のバックアップと移行](docs/CONNECTIONS.md#backup)（中国語）を参照してください。紐付けられたデスクトップの ID は、ID とパスワードだけでは復元できません。デバイス ID が変わっても、同じペアリング鍵を使い続ける限り、既存のペアリングは有効です。ペアリング鍵が変わった場合は、再度ペアリングしてください。
 
@@ -170,9 +161,9 @@ LAN または VPN 上で両端末間の TCP と UDP の通信を許可してく�
 
 デスクトップの操作側では、タイトルバーのタブでリモートモニターを切り替えます。タブの切り離しボタンを使うと、そのモニターを別のウィンドウで表示・操作できます。そのウィンドウを閉じると、タブはメインウィンドウに戻ります。ツールバーではネットワーク統計の確認やプライバシー画面の切り替えもできます。
 
-ホスト上の会議・録音アプリで手元のマイクを使うには、デスクトップのセッションツールバーでマイクボタンを押します。iOS、Android、HarmonyOS のモバイル端末では、フローティングメニューの **マイクを共有** を選びます。共有はセッション開始時にはオフです。1 台のホストに同時にマイクを共有できるのは 1 台の操作端末です。[Windows、macOS、Linux ホストのマイク設定](docs/USER_GUIDE_EN.md#microphone-forwarding)
+ホスト上の会議・録音アプリで手元のマイクを使うには、デスクトップのセッションツールバーでマイクボタンを押します。Android、HarmonyOS のモバイル端末では、フローティングメニューの **マイクを共有** を選びます。共有はセッション開始時にはオフです。1 台のホストに同時にマイクを共有できるのは 1 台の操作端末です。[Windows、macOS ホストのマイク設定](docs/USER_GUIDE_EN.md#microphone-forwarding)
 
-Windows、macOS、Linux X11 のホストでは、**ビデオ設定 → 解像度** で、再接続せずに現在のリモートディスプレイが対応するモードを選択できます。デスクトップとネイティブのモバイルの操作側は、確定した選択を記憶し、再接続時にまだ対応していればそれを再適用します。最後の操作側が切断すると、ホストはその接続期間で最初に変更する前のディスプレイモードに戻します。Linux では X11 のキャプチャと RandR が必要です。Wayland / XWayland での解像度の変更には、現在対応していません。
+Windows、macOS のホストでは、**ビデオ設定 → 解像度** で、再接続せずに現在のリモートディスプレイが対応するモードを選択できます。デスクトップとネイティブのモバイルの操作側は、確定した選択を記憶し、再接続時にまだ対応していればそれを再適用します。最後の操作側が切断すると、ホストはその接続期間で最初に変更する前のディスプレイモードに戻します。
 
 <p align="center">
   <img src="docs/images/desktop-stream-video-settings-en.png" width="960" alt="セッションのビデオ設定: 画質、フレームレート、リモートディスプレイの解像度、映像の優先設定" />
@@ -182,104 +173,11 @@ Windows、macOS、Linux X11 のホストでは、**ビデオ設定 → 解像度
 - [クライアントの設定と更新](docs/USER_GUIDE_EN.md#settings): 一般オプション、DeskHub のビデオ設定、バージョンの確認。
 - [DeskHub ガイド](docs/deskhub.md)（中国語）: デバイスの整理、グループ操作、ファイルの配布、帯域使用量の削減。
 
-<a id="cli"></a>
-
-## ターミナルクライアント CLI
-
-`cacrremote-cli` は 9 桁のデバイス ID でホストに接続し、読み取り専用かつミュートのモードで起動します。標準的なターミナルでは ANSI の文字によるレンダリングを使用し、Kitty または Sixel のグラフィックスプロトコルに対応したターミナルではピクセルのグラフィックスを表示できます。CLI は、モニターの選択、画質の設定、詳細のズーム、パン、任意のキーボード/マウス操作に対応しています。デスクトップ GUI とは独立してビルドできます。ホストには引き続き CaCrRemote とキャプチャ可能なグラフィカルセッションが必要で、シグナリングサービスは一時的な `cli` ID に対応している必要があります。
-
-### 表示のプレビュー
-
-<table>
-  <tr>
-    <th width="50%">ANSI の文字によるレンダリング</th>
-    <th width="50%">Kitty のピクセルグラフィックス</th>
-  </tr>
-  <tr>
-    <td><img src="docs/images/cli-ansi-overview.png" width="480" alt="上部に読み取り専用モードと接続状態、下部にショートカットが表示された、CaCrRemote CLI の ANSI クアドラントによる全体表示" /></td>
-    <td><img src="docs/images/cli-kitty-overview.png" width="480" alt="同じリモートデスクトップをステータスバーとショートカットとともにピクセルで描画した、CaCrRemote CLI の Kitty プロトコルによる全体表示" /></td>
-  </tr>
-  <tr>
-    <td>標準的なターミナルでは、色付きの文字でデスクトップを表示します。<code>+/-</code> またはホイールで、マウスの位置を中心にズームできます。</td>
-    <td>Ghostty など Kitty グラフィックスプロトコルに対応したターミナルでは、ピクセルのグラフィックスでデスクトップを表示します。</td>
-  </tr>
-</table>
-
-ANSI は文字を、Kitty はピクセルを表示します。見た目はターミナルの対応状況、フォント、ウィンドウのサイズによって異なります。
-
-<a id="cli-npm"></a>
-
-### npm からインストールして接続する
-
-**Node.js 22 以降** と npm をインストールしてから、[@cacr92/cacrremote-cli](https://www.npmjs.com/package/@cacr92/cacrremote-cli) を入手します。npm がお使いの OS と CPU アーキテクチャに合ったネイティブの実行ファイルを選択するため、Xmake や C++ のツールチェーンは不要です。
-
-```sh
-npm install -g @cacr92/cacrremote-cli@latest
-cacrremote-cli doctor --json
-cacrremote-cli 123456789
-```
-
-`123456789` をホストの 9 桁のデバイス ID に置き換え、非表示のプロンプトでパスワードを入力します。接続は読み取り専用かつミュートのモードで始まります。`doctor` は接続せずにローカル環境を確認します。更新するには、もう一度 `npm install -g @cacr92/cacrremote-cli@latest` を実行します。
-
-グローバルにインストールせずに `npx` を使うこともできます。初回の実行時に、対応するプラットフォームのパッケージがダウンロードされます。
-
-```sh
-npx @cacr92/cacrremote-cli@latest doctor --json
-npx @cacr92/cacrremote-cli@latest 123456789
-```
-
-メインの `@cacr92/cacrremote-cli` パッケージは、npm の optional dependencies を有効にしてインストールしてください。`--omit=optional` は付けないでください。プラットフォームのパッケージだけをインストールしても、`cacrremote-cli` コマンドは登録されません。プラットフォームの要件、古いパッケージからの移行、トラブルシューティングについては [npm 配布ガイド](apps/cli/docs/npm-distribution.md)（中国語）を参照してください。
-
-### 日常的な操作
-
-接続は読み取り専用かつミュートの状態で始まります。読み取り専用モードで `c` を押すとキーボードとマウスの入力が有効になり、`+/-` またはホイールでズームし、`f` でデスクトップ全体の表示に戻ります。**ホストを操作中に終了するには、`Ctrl+]` を押してから `q` を押します**。それ以外の通常のキーはリモートコンピューターに送られます。
-
-```sh
-# Character graphics in a standard terminal
-cacrremote-cli 123456789 --renderer ansi
-
-# Pixel graphics in a terminal supporting the Kitty graphics protocol
-cacrremote-cli 123456789 --renderer kitty
-```
-
-CLI はデバイス ID で接続します。IP 直接接続、音声の再生、ファイル転送、クリップボードの同期、信頼済みデバイスの制限が有効なホストには、現在対応していません。ホストには CaCrRemote と利用可能なデスクトップセッションが必要です。セルフホストのサーバーは CLI での接続に対応している必要があります。
-
-[CLI の完全なガイド](apps/cli/README.md) · [オプション、Pi 拡張、ソースからのビルド](apps/cli/docs/terminal-client.md) · [インストールのトラブルシューティング](apps/cli/docs/npm-distribution.md)（中国語）
-
-<a id="mcp"></a>
-
-## Agent と MCP
-
-[CaCrRemote MCP](apps/mcp/README.md) を使うと、Codex または DeepSeek Harness のチャットでリモートのタスクを依頼し、右側でリモート画面を見守ることができます。リモートコンピューターで CaCrRemote を起動し、以下のローカルアプリ向けのインストールガイドに従ってから、パネルでデバイスを選んで承認します。
-
-<p align="center">
-  <img src="docs/images/mcp-minesweeper.gif" width="784" alt="Codex が CaCrRemote MCP でリモートの Mac mini に接続し、ブラウザで中級のマインスイーパーをクリアする様子" />
-</p>
-
-| ホスト | インストールと設定 | リモート映像 |
-| --- | --- | --- |
-| Codex デスクトップ | [Codex のセットアップ](apps/mcp/README.md#install-codex)（中国語）: MCP サーバーを登録します。追加のプラグインは不要です | Agent が右側の内蔵ブラウザを開きます |
-| DeepSeek Harness デスクトップ（DSH） | [DSH のセットアップ](apps/mcp/README.md#install-dsh)（中国語）: プラットフォーム用のプラグインパッケージを 1 つインストールします。MCP は自動で登録されます | プラグインが現在のチャットのブラウザサイドバーを自動で開きます |
-
-1. [ローカルコンピューター用のプラットフォームパッケージをダウンロード](apps/mcp/README.md#install-package) し、上の表にあるお使いのアプリ向けのガイドに従います。
-2. Agent に CaCrRemote を開くよう依頼します。ローカルの監視パネルでデバイスを選んでパスワードを入力し、表示のみまたは操作のアクセスを許可します。パスワードの保存と、今後の自動接続の許可は別々に選択します。
-3. Agent はスクリーンショット、キーボードとマウスの操作、構造化されたデスクトップツールを使用します。ライブで見守る、Agent を一時停止する、手動で引き継ぐ、切断する、といったことができます。
-
-このサービスは、最大 8 台のデバイスの同時セッション、複数ディスプレイの観察、リモートのテキストクリップボード、ファイルの参照と転送、音声、システムのロック、ローカルで入力したパスワードによるロック解除に対応しています。ウィンドウとアクセシビリティの操作は、リモートのプラットフォームと権限によって異なり、一部のツールには更新されたホストが必要です。ブラウザ、ターミナル、MCP Apps のパネルは、それぞれホストの要件が異なります。設定と互換性については [MCP ガイド](apps/mcp/README.md)（中国語）を参照してください。
-
 <a id="mobile"></a>
 
 ## モバイルと HarmonyOS
 
-iOS、Android、HarmonyOS のスマートフォンやタブレットでは、対応ホストへの接続中にフローティングメニューから **ネイティブタッチ** を選べます。リモートアプリがピンチ操作に対応していれば、地図や画像を指で拡大できます。**ゲームモード** ではスティックやボタンの配置と割り当てを変更できます。[タッチ操作とホストの対応条件（英語）](docs/USER_GUIDE_EN.md#mobile-input)
-
-<a id="ios"></a>
-
-### iOS / iPadOS
-
-ネイティブの操作側クライアントをこのリポジトリからビルドします。タッチと仮想マウス、複数のモニター、リモート音声、ファイル転送、テキストのクリップボードに対応しています。フローティングメニューの **クリップボード** をタップすると、ローカルのテキストを 1 回あたり最大 128 KiB まで送信できます。ビデオ設定では、対応しているリモートディスプレイの解像度を変更でき、確定した選択は記憶されます。iPhone と iPad は現在リモートホストとしては動作できません。アプリ内の更新確認は GitHub のリリースマニフェストを使用します。
-
-[ユーザーガイド](docs/USER_GUIDE_EN.md#ios) · [ビルドと署名](apps/ios/README.md)
+Android、HarmonyOS のスマートフォンやタブレットでは、対応ホストへの接続中にフローティングメニューから **ネイティブタッチ** を選べます。リモートアプリがピンチ操作に対応していれば、地図や画像を指で拡大できます。**ゲームモード** ではスティックやボタンの配置と割り当てを変更できます。[タッチ操作とホストの対応条件（英語）](docs/USER_GUIDE_EN.md#mobile-input)
 
 <a id="android"></a>
 
@@ -303,7 +201,6 @@ PC 版クライアントは操作側とホストの両方として動作し、�
 
 - **Windows:** CaCrRemote Service は、ロック画面、サインイン、セキュアデスクトップに対応しています。インストール版の Release ビルドで **オートスタート** を有効にすると、ID モードではサインインの前後で同じ ID とパスワードを使えます。**IP 直接接続のみ** の場合は、デバイス ID を取得していないホストにも、LAN アドレス、ポート、直接接続用パスワードでサインイン前から接続できます。サインイン後、クライアントはシステムトレイで起動し、既存のリモート接続は継続されます。ポータブル版と Debug ビルドにはこのスイッチがありません。モニターがない場合、ホストは仮想ディスプレイの準備を試み、以前に記録された解像度を復元します。機能、制限、コマンドについては [Windows 無人アクセスガイド](docs/USER_GUIDE_EN.md#windows-service) を参照してください。
 - **macOS** では、ディスプレイを接続していない Mac にログインしていれば、CaCrRemote が仮想ディスプレイを自動で作成できます。Snug を別途インストールする必要はありません。この機能は [Snug 2.8.0](https://github.com/zephyr4123/snug/tree/v2.8.0) の仮想ディスプレイ実装を基にしています。
-- **Linux** のヘッドレスコンソールはデバイス ID で接続を受け付けます。既存のデスクトップを共有するか、独立した Xvfb / Xfce セッションを起動できます。IP 直接接続のみの設定で起動すると、コンソールは終了します。[Linux のヘッドレス運用](docs/HEADLESS_EN.md)
 
 <a id="self-hosting"></a>
 
@@ -323,10 +220,10 @@ PC 版クライアントは操作側とホストの両方として動作し、�
 - [接続と信頼済みデバイス](docs/CONNECTIONS.md)（中国語）: 接続モード、ペアリング、ID の移行。
 - [クライアントの更新](docs/UPDATER.md)（中国語）: 更新の確認、インストール、更新の失敗からの復旧。
 - [ソースからビルド](docs/BUILD_EN.md): 依存関係、コンパイル、パッケージング、署名。
-- [アーキテクチャと連携](docs/README.md#构建与集成)（中国語）: GUI と接続のアーキテクチャ、CLI / MCP のインターフェイス、対応プラットフォーム。
+- [アーキテクチャと連携](docs/README.md#构建与集成)（中国語）: GUI と接続のアーキテクチャ、対応プラットフォーム。
 - [バージョンとリリース](docs/VERSIONING.md)（中国語）: コンポーネントのバージョン同期、リリース番号、更新マニフェスト。
 
-デスクトップでは **メインメニュー → フィードバック・ご提案 → 診断ログをエクスポート** を開きます。iOS、Android、HarmonyOS のモバイル端末で ID 接続に問題がある場合は、**設定 → 概要** で診断 ID や直近のエラー情報をコピーできます。報告には発生時刻、両端の OS とクライアントのバージョン、接続モード、再現手順を添えてください。共有前にログとスクリーンショットに個人情報が含まれていないか確認してください。[問題を報告](https://github.com/cacr92/CaCrRemote/issues) · [デスクトップの診断ログ](docs/USER_GUIDE_EN.md#feedback)
+デスクトップでは **メインメニュー → フィードバック・ご提案 → 診断ログをエクスポート** を開きます。Android、HarmonyOS のモバイル端末で ID 接続に問題がある場合は、**設定 → 概要** で診断 ID や直近のエラー情報をコピーできます。報告には発生時刻、両端の OS とクライアントのバージョン、接続モード、再現手順を添えてください。共有前にログとスクリーンショットに個人情報が含まれていないか確認してください。[問題を報告](https://github.com/cacr92/CaCrRemote/issues) · [デスクトップの診断ログ](docs/USER_GUIDE_EN.md#feedback)
 
 <a id="sponsor"></a>
 

@@ -1,0 +1,81 @@
+import { render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { App } from "../src/App";
+import { connectedSession, createMockApi } from "./testUtils";
+
+describe("SessionView", () => {
+  it("renders a connected snapshot and enables stop", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession(),
+      wheel_sensitivity: 120,
+    });
+    render(<App api={mock.api} />);
+
+    await waitFor(() => {
+      expect(document.querySelector("#session-status")?.textContent).toBe("已连接");
+    });
+    expect(document.querySelector("#session-local")?.textContent).toBe(
+      "10.0.0.1:5000 → 10.0.0.2:6000",
+    );
+    expect(document.querySelector("#session-rtt")?.textContent).toBe("12 ms");
+    expect(document.querySelector("#session-bitrate")?.textContent).toBe("250 kbps");
+    expect(
+      document.querySelector<HTMLButtonElement>("#session-connect")?.disabled,
+    ).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>("#session-stop")?.disabled).toBe(false);
+    expect(document.querySelector("#session-display-field")?.hasAttribute("hidden")).toBe(
+      false,
+    );
+    await waitFor(() => {
+      expect(document.querySelector<HTMLSelectElement>("#session-display")?.value).toBe("1");
+    });
+    expect(document.querySelector<HTMLSelectElement>("#session-resolution")?.value).toBe(
+      "0",
+    );
+    expect(document.querySelector<HTMLSelectElement>("#session-quality")?.value).toBe("1");
+    expect(document.querySelector<HTMLSelectElement>("#session-frame-rate")?.value).toBe(
+      "60",
+    );
+    expect(document.querySelector<HTMLSelectElement>("#session-preference")?.value).toBe(
+      "2",
+    );
+    expect(document.querySelector("#session-privacy")?.textContent).toBe("隐私屏：已开启");
+    expect(document.querySelector("#session-privacy-unlock")?.hasAttribute("hidden")).toBe(
+      false,
+    );
+    await waitFor(() => {
+      expect(document.querySelector<HTMLInputElement>("#session-wheel")?.value).toBe("120");
+    });
+  });
+
+  it("stops the session through the control and audio commands", async () => {
+    const mock = createMockApi({ session_snapshot: connectedSession() });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(
+        document.querySelector<HTMLButtonElement>("#session-stop")?.disabled,
+      ).toBe(false);
+    });
+    const stop = document.querySelector<HTMLButtonElement>("#session-stop");
+    if (!stop) throw new Error("stop button missing");
+    await user.click(stop);
+
+    await waitFor(() => {
+      expect(mock.calls.some((call) => call.command === "stop_session")).toBe(true);
+    });
+    expect(
+      mock.calls.some(
+        (call) =>
+          call.command === "session_set_control" && call.args?.enabled === false,
+      ),
+    ).toBe(true);
+    expect(
+      mock.calls.some(
+        (call) => call.command === "session_set_audio" && call.args?.enabled === false,
+      ),
+    ).toBe(true);
+  });
+});

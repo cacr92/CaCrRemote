@@ -244,7 +244,7 @@ struct Mobile {
   RecentCard(device: RecentDevice) {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
-        Text(device.platform === 'windows' ? 'Windows' : device.platform === 'macos' ? 'macOS' : device.platform === 'linux' ? 'Linux' : tr("远程电脑"))
+        Text(device.platform === 'windows' ? 'Windows' : device.platform === 'macos' ? 'macOS' : tr("远程电脑"))
           .fontSize(19).fontWeight(600).fontColor(Color.White).width('100%').height('100%').textAlign(TextAlign.Center)
         if (this.state.previews && device.preview) { Image(`file://${device.preview}`).objectFit(ImageFit.Cover).width('100%').height('100%') }
         Button({ type: ButtonType.Normal }) {
@@ -257,7 +257,7 @@ struct Mobile {
             .border({ width: 0.75, radius: 9, color: $r('sys.color.comp_divider') })
         }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
           .accessibilityText(tr("更多操作")).onClick(() => this.recentActions(device.id))
-      }.aspectRatio(16 / 9).width('100%').backgroundColor(device.platform === 'windows' ? '#316AB7' : device.platform === 'macos' ? '#8057B9' : device.platform === 'linux' ? '#AE642B' : '#677587')
+      }.aspectRatio(16 / 9).width('100%').backgroundColor(device.platform === 'windows' ? '#316AB7' : device.platform === 'macos' ? '#8057B9' : '#677587')
       Column({ space: 4 }) {
         Text(device.alias || device.name || device.id).fontSize(12).fontWeight(600).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         if (device.groups.length) {

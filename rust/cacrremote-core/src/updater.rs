@@ -137,15 +137,6 @@ pub fn expected_filename(platform: &str, version: &str) -> UpdateResult<String> 
         "windows-x64-portable" => format!("cacrremote-win-x64-portable-v{version}.zip"),
         "windows-x86-portable" => format!("cacrremote-win-x86-portable-v{version}.zip"),
         "macos-x64" | "macos-arm64" => format!("cacrremote-{platform}-v{version}.pkg"),
-        "linux-amd64" | "linux-arm64" => {
-            format!("cacrremote-{platform}-v{version}.deb")
-        }
-        "linux-amd64-virtual-desktop-xfce" => {
-            format!("cacrremote-virtual-desktop-xfce-linux-amd64-v{version}.deb")
-        }
-        "linux-arm64-virtual-desktop-xfce" => {
-            format!("cacrremote-virtual-desktop-xfce-linux-arm64-v{version}.deb")
-        }
         _ => return Err("Unsupported update platform".to_string()),
     };
     Ok(name)
@@ -177,45 +168,11 @@ pub fn platform_key(executable: &Path, portable: bool) -> String {
             "macos-x64".to_string()
         }
     }
-    #[cfg(all(
-        target_os = "linux",
-        any(target_arch = "aarch64", target_arch = "x86_64")
-    ))]
-    {
-        let _ = portable;
-        let key = if cfg!(target_arch = "aarch64") {
-            "linux-arm64"
-        } else {
-            "linux-amd64"
-        };
-        match package_name(executable).as_deref() {
-            Some("cacrremote") => key.to_string(),
-            Some("cacrremote-virtual-desktop-xfce") => format!("{key}-virtual-desktop-xfce"),
-            _ => String::new(),
-        }
-    }
-    #[cfg(not(any(
-        target_os = "windows",
-        target_os = "macos",
-        all(
-            target_os = "linux",
-            any(target_arch = "aarch64", target_arch = "x86_64")
-        )
-    )))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (executable, portable);
         String::new()
     }
-}
-
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-fn package_name(executable: &Path) -> Option<String> {
-    let parent = executable.parent()?;
-    let text = std::fs::read_to_string(parent.join("package-name")).ok()?;
-    Some(text.lines().next()?.trim().to_string())
 }
 
 /// Release asset URL; GitHub attaches assets to the `v{version}` tag.
@@ -642,10 +599,6 @@ mod tests {
         assert_eq!(
             expected_filename("windows-x64", "2.0.0").unwrap(),
             "cacrremote-win-x64-v2.0.0.exe"
-        );
-        assert_eq!(
-            expected_filename("linux-amd64-virtual-desktop-xfce", "2.0.0").unwrap(),
-            "cacrremote-virtual-desktop-xfce-linux-amd64-v2.0.0.deb"
         );
         let key = platform_key(&PathBuf::from("/app/cacrremote"), false);
         assert!(key == "macos-arm64" || key == "macos-x64");

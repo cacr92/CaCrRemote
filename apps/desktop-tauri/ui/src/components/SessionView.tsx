@@ -1,0 +1,457 @@
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import {
+  formatBitrate,
+  formatRtt,
+  mouseFlag,
+  pointerPosition,
+  sessionStatusKey,
+  wheelPixels,
+} from "../lib/format";
+import { useApp } from "../state/AppContext";
+
+export function SessionView() {
+  const {
+    api,
+    t,
+    settings,
+    saveSettings,
+    remoteId,
+    setRemoteId,
+    session,
+    connectBusy,
+    controlEnabled,
+    audioEnabled,
+    wheelSensitivity,
+    fileProgress,
+    canvasRef,
+    connectSession,
+    stopSession,
+    setControl,
+    setAudio,
+    saveWheelSensitivity,
+    selectDisplay,
+    changeResolution,
+    changeVideoSettings,
+    togglePrivacy,
+    dismissPrivacyUnlock,
+    openFileBrowser,
+  } = useApp();
+
+  const [wheelSlider, setWheelSlider] = useState(wheelSensitivity);
+  const [displayValue, setDisplayValue] = useState("0");
+  const [resolutionValue, setResolutionValue] = useState("-1");
+  const [qualityValue, setQualityValue] = useState("0");
+  const [frameRateValue, setFrameRateValue] = useState("30");
+  const [preferenceValue, setPreferenceValue] = useState("0");
+  const wheelSensitivityRef = useRef(wheelSensitivity);
+  const screenRef = useRef<HTMLCanvasElement | null>(null);
+
+  const connected = session?.signal === "connected";
+  const displays = Array.isArray(session?.displays) ? session.displays : [];
+  const resolution = session?.displayResolution;
+  const modes = Array.isArray(resolution?.modes) ? resolution.modes : [];
+  const video = session?.videoSettings;
+  const privacy = session?.privacy;
+  const supported = Boolean(connected && video?.supported);
+  const rates =
+    Array.isArray(video?.frameRates) && video.frameRates.length ? video.frameRates : [30, 60];
+  const resolutionMessage = resolution?.failed
+    ? "调整失败，请重试。"
+    : resolution?.pending
+      ? "正在应用…"
+      : "";
+  const videoMessage = video?.failed
+    ? "调整失败，请重试。"
+    : video?.pending
+      ? "正在应用…"
+      : video?.saveFailed
+        ? "保存失败，请重试"
+        : "";
+
+  useEffect(() => {
+    if (!session) return;
+    setDisplayValue(String(session.display));
+    setResolutionValue(String(session.displayResolution?.selected ?? -1));
+    const settingsSnapshot = session.videoSettings;
+    if (settingsSnapshot) {
+      setQualityValue(String(settingsSnapshot.quality));
+      setFrameRateValue(String(settingsSnapshot.frameRate));
+      setPreferenceValue(String(settingsSnapshot.preference));
+    }
+  }, [session]);
+
+  useEffect(() => {
+    wheelSensitivityRef.current = wheelSensitivity;
+    setWheelSlider(wheelSensitivity);
+  }, [wheelSensitivity]);
+
+  const setCanvasRef = (node: HTMLCanvasElement | null) => {
+    screenRef.current = node;
+    canvasRef.current = node;
+  };
+
+  useEffect(() => {
+    const screen = screenRef.current;
+    if (!screen) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const bounds = screen.getBoundingClientRect();
+      const { x, y } = pointerPosition(event.clientX, event.clientY, bounds);
+      for (const [vertical, delta] of [
+        [true, wheelPixels(event, true)],
+        [false, wheelPixels(event, false)],
+      ] as const) {
+        if (delta) {
+          api.invoke("session_wheel", { x, y, vertical, delta }).catch((error) => {
+            console.warn(error);
+          });
+        }
+      }
+    };
+    screen.addEventListener("wheel", handleWheel, { passive: false });
+    return () => screen.removeEventListener("wheel", handleWheel);
+  }, [api]);
+
+  const sendPointer = (
+    event: ReactPointerEvent<HTMLCanvasElement>,
+    flag: number,
+  ) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const { x, y } = pointerPosition(event.clientX, event.clientY, bounds);
+    api.invoke("session_pointer", { x, y, flag, wheel: 0 }).catch((error) => {
+      console.warn(error);
+    });
+  };
+
+  const sendKey = (event: KeyboardEvent<HTMLCanvasElement>, down: boolean) => {
+    const key = event.keyCode;
+    if (!key || key > 255) return;
+    event.preventDefault();
+    api.invoke("session_key", { key, down }).catch(() => undefined);
+  };
+
+  const commitWheel = async () => {
+    const value = wheelSlider;
+    if (value === wheelSensitivityRef.current) return;
+    if (!(await saveWheelSensitivity(value))) setWheelSlider(wheelSensitivityRef.current);
+  };
+
+  const changeVideo = (quality: string, frameRate: string, preference: string) => {
+    setQualityValue(quality);
+    setFrameRateValue(frameRate);
+    setPreferenceValue(preference);
+    changeVideoSettings(Number(quality), Number(frameRate), Number(preference));
+  };
+
+  const privacyText = privacy?.unsupported
+    ? t("隐私屏：不可用")
+    : privacy?.enabled
+      ? t("隐私屏：已开启")
+      : privacy?.off
+        ? t("隐私屏：已关闭")
+        : t("隐私屏");
+
+  const progressText = fileProgress
+    ? fileProgress.status === "completed"
+      ? t("已发送") + " " + fileProgress.name
+      : fileProgress.status === "failed"
+        ? t("发送失败") + " " + fileProgress.name
+        : t("正在发送") +
+          " " +
+          Math.max(0, Math.round(fileProgress.percent * 100)) +
+          "% " +
+          fileProgress.name
+    : "";
+
+  return (
+    <article className="panel session">
+      <div className="panel-heading">
+        <h2 data-i18n="连接">{t("连接")}</h2>
+        <span id="session-status" className="badge">
+          {session ? t(sessionStatusKey(session)) : t("未连接")}
+        </span>
+      </div>
+      <div className="device-id-row">
+        <input
+          id="remote-id"
+          type="text"
+          inputMode="numeric"
+          maxLength={9}
+          placeholder={t("设备 ID")}
+          data-i18n-placeholder="设备 ID"
+          value={remoteId}
+          onChange={(event) => setRemoteId(event.target.value)}
+        />
+        <button
+          id="session-connect"
+          className="primary"
+          type="button"
+          data-i18n="连接"
+          disabled={
+            connectBusy || session?.signal === "connected" || session?.signal === "connecting"
+          }
+          onClick={() => void connectSession()}
+        >
+          {t("连接")}
+        </button>
+        <button
+          id="session-stop"
+          className="ghost"
+          type="button"
+          data-i18n="断开"
+          disabled={session?.signal === "idle"}
+          onClick={() => void stopSession()}
+        >
+          {t("断开")}
+        </button>
+      </div>
+      <dl className="facts">
+        <div>
+          <dt data-i18n="本机 IP / 端口">{t("本机 IP / 端口")}</dt>
+          <dd id="session-local">
+            {session
+              ? [session.localEndpoint, session.remoteEndpoint].filter(Boolean).join(" → ") || "—"
+              : "—"}
+          </dd>
+        </div>
+        <div>
+          <dt>RTT</dt>
+          <dd id="session-rtt">{session ? formatRtt(session.rttMs) : "—"}</dd>
+        </div>
+        <div>
+          <dt data-i18n="码率">{t("码率")}</dt>
+          <dd id="session-bitrate">
+            {session ? formatBitrate(session.inboundBitrate) : "—"}
+          </dd>
+        </div>
+      </dl>
+      <label id="session-display-field" className="field" hidden={!connected || displays.length < 2}>
+        <span data-i18n="显示器">{t("显示器")}</span>
+        <select
+          id="session-display"
+          value={displayValue}
+          onChange={(event) => {
+            setDisplayValue(event.target.value);
+            selectDisplay(Number(event.target.value));
+          }}
+        >
+          {displays.map((display) => (
+            <option key={display.index} value={String(display.index)}>
+              {display.name || "Display " + (display.index + 1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label
+        id="session-resolution-field"
+        className="field"
+        hidden={!connected || !resolution?.supported || !modes.length}
+      >
+        <span data-i18n="分辨率">{t("分辨率")}</span>
+        <select
+          id="session-resolution"
+          value={resolutionValue}
+          disabled={Boolean(resolution?.pending)}
+          onChange={(event) => {
+            setResolutionValue(event.target.value);
+            changeResolution(Number(event.target.value));
+          }}
+        >
+          {modes.map((mode, index) => (
+            <option key={index} value={String(index)}>
+              {mode.width + " × " + mode.height}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p id="session-resolution-feedback" className="muted" hidden={!resolutionMessage}>
+        {resolutionMessage ? t(resolutionMessage) : ""}
+      </p>
+      <label id="session-quality-field" className="field" hidden={!supported}>
+        <span data-i18n="画面质量">{t("画面质量")}</span>
+        <select
+          id="session-quality"
+          value={qualityValue}
+          disabled={Boolean(video?.pending)}
+          onChange={(event) => changeVideo(event.target.value, frameRateValue, preferenceValue)}
+        >
+          <option value="0" data-i18n="低">
+            {t("低")}
+          </option>
+          <option value="1" data-i18n="中">
+            {t("中")}
+          </option>
+          <option value="2" data-i18n="高">
+            {t("高")}
+          </option>
+        </select>
+      </label>
+      <label id="session-frame-rate-field" className="field" hidden={!supported}>
+        <span data-i18n="帧率">{t("帧率")}</span>
+        <select
+          id="session-frame-rate"
+          value={frameRateValue}
+          disabled={Boolean(video?.pending)}
+          onChange={(event) => changeVideo(qualityValue, event.target.value, preferenceValue)}
+        >
+          {rates.map((rate) => (
+            <option key={rate} value={String(rate)}>
+              {rate + " fps"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label id="session-preference-field" className="field" hidden={!supported}>
+        <span data-i18n="画面偏好">{t("画面偏好")}</span>
+        <select
+          id="session-preference"
+          value={preferenceValue}
+          disabled={Boolean(video?.pending)}
+          onChange={(event) => changeVideo(qualityValue, frameRateValue, event.target.value)}
+        >
+          <option value="0" data-i18n="帧率优先">
+            {t("帧率优先")}
+          </option>
+          <option value="1" data-i18n="平衡">
+            {t("平衡")}
+          </option>
+          <option value="2" data-i18n="画质优先">
+            {t("画质优先")}
+          </option>
+        </select>
+      </label>
+      <p id="session-video-feedback" className="muted" hidden={!videoMessage}>
+        {videoMessage ? t(videoMessage) : ""}
+      </p>
+      <label
+        id="session-swap-field"
+        className="toggle"
+        hidden={!connected || !session?.swapModifier}
+      >
+        <input
+          id="session-swap"
+          type="checkbox"
+          checked={settings?.swapMacosCtrlCmd ?? false}
+          onChange={(event) => {
+            if (!settings) return;
+            void saveSettings({ ...settings, swapMacosCtrlCmd: event.target.checked });
+          }}
+        />
+        <span data-i18n="互换 Ctrl 与 Command">{t("互换 Ctrl 与 Command")}</span>
+      </label>
+      <label id="session-wheel-field" className="field" hidden={!connected}>
+        <span>
+          <span data-i18n="滚轮灵敏度">{t("滚轮灵敏度")}</span> ·{" "}
+          <output id="session-wheel-value">{wheelSlider}%</output>
+        </span>
+        <input
+          id="session-wheel"
+          type="range"
+          min={10}
+          max={500}
+          step={1}
+          value={wheelSlider}
+          onInput={(event) => setWheelSlider(Number(event.currentTarget.value))}
+          onPointerUp={() => void commitWheel()}
+          onKeyUp={() => void commitWheel()}
+          onBlur={() => void commitWheel()}
+        />
+      </label>
+      <canvas
+        id="remote-screen"
+        ref={setCanvasRef}
+        width={1280}
+        height={720}
+        tabIndex={0}
+        className={connected ? "is-live" : ""}
+        onPointerMove={(event) => sendPointer(event, 0)}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          sendPointer(event, mouseFlag(event.button, true));
+        }}
+        onPointerUp={(event) => sendPointer(event, mouseFlag(event.button, false))}
+        onKeyDown={(event) => sendKey(event, true)}
+        onKeyUp={(event) => sendKey(event, false)}
+      />
+      <label className="toggle">
+        <input
+          id="session-control"
+          type="checkbox"
+          checked={controlEnabled}
+          onChange={(event) => setControl(event.target.checked)}
+        />
+        <span data-i18n="远程控制">{t("远程控制")}</span>
+      </label>
+      <label className="toggle">
+        <input
+          id="session-audio"
+          type="checkbox"
+          checked={audioEnabled}
+          onChange={(event) => setAudio(event.target.checked)}
+        />
+        <span data-i18n="声音">{t("声音")}</span>
+      </label>
+      <div className="device-id-row">
+        <button
+          id="session-privacy"
+          className="ghost"
+          type="button"
+          disabled={!privacy?.canToggle}
+          data-i18n="隐私屏"
+          onClick={() => togglePrivacy(false)}
+        >
+          {privacyText}
+        </button>
+      </div>
+      <div id="session-privacy-unlock" className="session-notice" hidden={!privacy?.unlockNotice}>
+        <strong data-i18n="隐私屏已被解锁">{t("隐私屏已被解锁")}</strong>
+        <p
+          className="muted"
+          data-i18n="被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。"
+        >
+          {t("被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。")}
+        </p>
+        <div className="device-id-row">
+          <button
+            id="session-privacy-unlock-dismiss"
+            className="ghost"
+            type="button"
+            data-i18n="确认"
+            onClick={() => dismissPrivacyUnlock()}
+          >
+            {t("确认")}
+          </button>
+          <button
+            id="session-privacy-unlock-lock"
+            className="primary"
+            type="button"
+            data-i18n="锁定"
+            disabled={!privacy?.canLock}
+            onClick={() => togglePrivacy(true)}
+          >
+            {t("锁定")}
+          </button>
+        </div>
+      </div>
+      <div className="device-id-row">
+        <button
+          id="session-files"
+          className="ghost"
+          type="button"
+          data-i18n="文件"
+          disabled={!connected}
+          onClick={openFileBrowser}
+        >
+          {t("文件")}
+        </button>
+      </div>
+      <p id="file-send-hint" className="muted" data-i18n="拖入文件即可发送到被控电脑的桌面" hidden={!connected}>
+        {t("拖入文件即可发送到被控电脑的桌面")}
+      </p>
+      <p id="file-send-status" className="muted" hidden={!fileProgress}>
+        {progressText}
+      </p>
+    </article>
+  );
+}

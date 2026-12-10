@@ -16,18 +16,6 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Use CUDA for hardware codec acceleration")
     option_end()
 
-    option("USE_WAYLAND")
-        set_default(false)
-        set_showmenu(true)
-        set_description("Enable Wayland capture on Linux (assumes dependencies are installed)")
-    option_end()
-
-    option("USE_DRM")
-        set_default(false)
-        set_showmenu(true)
-        set_description("Enable DRM capture on Linux (assumes dependencies are installed)")
-    option_end()
-
     option("CACRREMOTE_PUBLIC_PROXY_WSS_PORT")
         set_default("9099")
         set_showmenu(true)
@@ -40,7 +28,6 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Build CaCrRemote as a portable package that stores data beside the executable")
     option_end()
 
-    -- Keep options discoverable when switching back from a CLI-only build.
     if enable_dependencies == false then
         return
     end
@@ -51,8 +38,6 @@ function setup_options_and_dependencies(enable_dependencies)
 
     add_defines("UNICODE")
     add_defines("USE_CUDA=" .. (is_config("USE_CUDA", true) and "1" or "0"))
-    add_defines("USE_WAYLAND=" .. (is_config("USE_WAYLAND", true) and "1" or "0"))
-    add_defines("USE_DRM=" .. (is_config("USE_DRM", true) and "1" or "0"))
     if is_mode("debug") then
         add_defines("CACRREMOTE_DEBUG", "SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_DEBUG")
     else
@@ -65,12 +50,7 @@ function setup_options_and_dependencies(enable_dependencies)
         {version = "3.3.2", system = false, override = true})
     add_requires("spdlog 1.14.1", {system = false})
     add_requires("slint 1.19.1", {configs = {shared = true}})
-    if is_plat("linux") then
-        add_requires("cacrremote_sdl3 3.2.26", {alias = "libsdl3", system = false,
-            configs = {shared = false}})
-    else
-        add_requires("libsdl3 3.2.26", {configs = {shared = false}})
-    end
+    add_requires("libsdl3 3.2.26", {configs = {shared = false}})
     add_requires("openssl3 3.3.2", {system = false})
     if not is_plat("macosx") then add_requires("libcurl 8.21.0") end
     -- cpp-httplib dropped 32-bit targets in 0.23.

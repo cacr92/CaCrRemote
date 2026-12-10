@@ -5,9 +5,8 @@
 //! the v2 layout; v1 and v2 are still written for older installations. Files
 //! are written atomically with mode 0600.
 //!
-//! shortcut: the Linux encrypted-cache generation and the Windows shared
-//! identity publish are platform units; reads here expect the plain layout the
-//! macOS and Windows builds write.
+//! shortcut: the Windows shared identity publish is a platform unit; reads here
+//! expect the plain layout the macOS and Windows builds write.
 
 use std::path::Path;
 

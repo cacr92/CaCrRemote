@@ -17,18 +17,27 @@ cd -
 ```
 
 ```sh
-cd apps/desktop-tauri/src-tauri
+cd apps/desktop-tauri/ui
+npm ci
+npm run build
+cd ../src-tauri
 cargo run
 ```
 
+The frontend is React + TypeScript built by Vite. Run `npm test` for the
+Vitest unit/component suite and `npm run test:e2e` for the Playwright visual
+and end-to-end suite.
+
 Set `MINIRTC_DIR` / `MINIRTC_BUILD_DIR` when the vendored MiniRTC source or its
 `build/macosx/arm64/release` output lives elsewhere. The first build compiles
-the Tauri runtime. `tauri build` (via the Tauri CLI)
-is not wired yet; `bundle.active` is off until installers are packaged.
+the Tauri runtime. `tauri build` packages the app with the icon set under
+`src-tauri/icons`; pass your signing identity through the usual Tauri
+environment variables.
 
 ## Current surface
 
-- Main window in `ui/` (plain HTML/CSS/JS, no Node build step).
+- Main window in `ui/` (React + TypeScript + Vite; Vitest for unit/component
+  tests, Playwright for visual and end-to-end tests).
 - Settings and identity commands in `src-tauri/src/lib.rs` persist
   `config.ini` through `cacrremote-core`.
 - UI strings come from `localization/catalog.json`, embedded at compile time.
@@ -63,9 +72,10 @@ is not wired yet; `bundle.active` is off until installers are packaged.
   panel with display selection, remote resolution and video settings, and a
   remote file browser, and an About page that exports a bounded diagnostic ZIP.
 - The About page checks `raw.githubusercontent.com/cacr92/CaCrRemote/main`, verifies the signed envelope and
-  downloads the package through the configured full proxy; the relocated
-  `cacrremote_updater` helper coordinates the macOS installer (administrator
-  dialog, maintenance lock, restart) exactly like the C++ updater.
+  downloads the package through the configured full proxy; a relocated copy of
+  the app executable, started as the update helper, coordinates the macOS
+  installer (administrator dialog, maintenance lock, restart) exactly like the
+  C++ updater.
 - Saving settings applies the macOS login item; the app starts hosting when an
   identity exists and shows a tray icon (show, settings, quit), hiding the
   window instead of exiting. One instance owns the same per-user `flock` roles
@@ -74,11 +84,9 @@ is not wired yet; `bundle.active` is off until installers are packaged.
 
 Release builds must set `CACRREMOTE_VERSION` and `CACRREMOTE_UPDATE_PUBLIC_KEY`
 (the same variables the C++ build uses) so that the compiled signing key and
-version match the release manifest; the `cacrremote_updater` binary has to sit
-next to the main executable inside the app bundle. The bundle identifier is
+version match the release manifest; the app executable doubles as the update
+helper, so the bundle needs no second binary. The bundle identifier is
 `com.cacr92.cacrremote`, the C++ client's, so macOS keeps existing screen
 recording and accessibility grants.
 
-Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows and
-Linux capture/input backends, the privacy overlay, microphone capture and
-conversation unlock still follow the platform units.
+Hosting currently requires macOS (ScreenCaptureKit + CGEvent). Windows capture/input backends remain pending; Linux is not supported. The privacy overlay, microphone capture and conversation unlock still follow the platform units.

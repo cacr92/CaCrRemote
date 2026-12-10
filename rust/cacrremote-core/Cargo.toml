@@ -24,3 +24,12 @@ flate2 = "1"
 argon2 = "0.5"
 cacrremote-minirtc-sys = { path = "../cacrremote-minirtc-sys" }
 openssl = "0.10"
+tungstenite = "0.24"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+] }

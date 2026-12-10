@@ -6,7 +6,7 @@
 //! process launching are platform work behind [`UpdateRuntime`], mirroring the
 //! injectable seam used by the controller session.
 //!
-//! shortcut: the Windows/Linux/macOS `UpdateRuntime` implementations live in
+//! shortcut: the Windows/macOS `UpdateRuntime` implementations live in
 //! the platform unit (8); the state machine is held to the C++ behavior here.
 
 use std::path::{Path, PathBuf};

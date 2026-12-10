@@ -25,7 +25,7 @@ final class RemoteMouseInput {
         return hardwareButtons | (gestureLeft || virtualLeft ? 1 : 0) | (virtualRight || !backButtonDevices.isEmpty() ? 2 : 0);
     }
     static boolean isRightButtonBack(KeyEvent event) {
-        // Linux BTN_RIGHT distinguishes the physical right button from a mouse's Back button.
+        // Physical right button uses a distinct scan code from Back.
         return event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getScanCode() == 0x111;
     }
     void backButtonDown(int device, int repeat) {
@@ -92,19 +92,11 @@ final class RemoteMouseInput {
         if (dx != 0) send(8, dx);
         if (dy != 0) send(7, dy);
     }
-    enum WheelBackend { DEFAULT, X11, WAYLAND }
-
-    void wheelAt(float x, float y, int dx, int dy, WheelBackend backend) {
+    void wheelAt(float x, float y, int dx, int dy) {
         if (dx == 0 && dy == 0) return;
-        if (backend == WheelBackend.DEFAULT) {
-            this.x = x;
-            this.y = y;
-        } else {
-            // Linux injects the wheel at the system cursor. Both packets use the ordered mouse stream.
-            move(x, y);
-        }
-        // X11 button 6 scrolls left. The Wayland portal's positive vertical axis scrolls down.
-        wheel(backend == WheelBackend.X11 ? -dx : dx, backend == WheelBackend.WAYLAND ? -dy : dy);
+        this.x = x;
+        this.y = y;
+        wheel(dx, dy);
     }
     void releaseAll() {
         int previous = buttons();

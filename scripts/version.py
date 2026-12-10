@@ -14,11 +14,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
-COMPONENTS = ("desktop", "android", "ios", "harmony", "cli", "mcp", "pi")
+COMPONENTS = ("desktop", "android", "ios", "harmony")
 MOBILE = ("android", "ios", "harmony")
 CLIENTS = ("desktop", *MOBILE)
 CLIENT_GROUPS = ("client", "mobile")
-TOOLS = ("cli", "mcp")
 COMPONENT_CHOICES = (*CLIENT_GROUPS, *COMPONENTS)
 
 
@@ -100,15 +99,6 @@ def package_fields(snapshot, directory):
 
 
 def fields(snapshot, component):
-    if component in ("cli", "mcp", "pi"):
-        directory = "apps/cli/plugins/pi" if component == "pi" else f"apps/{component}"
-        result = {"version": package_fields(snapshot, directory)}
-        if component == "cli":
-            result["version"].append(Field("apps/cli/xmake.lua", r'set_version\("(?P<value>[^"\n]+)"\)'))
-        elif component == "mcp":
-            result["version"].append(Field("apps/mcp/integrations/deepseek-harness/package.json", keys=("version",)))
-            result["native_version"] = [Field("apps/mcp/src/native.ts", r'^export const NATIVE_VERSION = "(?P<value>[^"\n]+)";')]
-        return result
     if component == "desktop":
         return {"version": [Field("apps/desktop/xmake/options.lua", r'option\("CACRREMOTE_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')]}
     if component == "android":
@@ -164,7 +154,7 @@ class Snapshot:
             if key == "build":
                 validate_build(component, value)
             else:
-                validate_version(value, component in ("cli", "mcp", "pi"))
+                validate_version(value)
                 if component == "desktop" and any(int(part) > 65535 for part in value.split(".")):
                     raise ValueError("Desktop version components must fit Windows version resources (0–65535)")
             result[key] = value
@@ -211,16 +201,9 @@ def atomic_write(file, text):
             temporary.unlink(missing_ok=True)
 
 
-def check_tools(snapshot):
-    cli, mcp = (snapshot.state(component) for component in TOOLS)
-    if not (cli["version"] == mcp["version"] == mcp["native_version"]):
-        raise ValueError(f"CLI/MCP versions differ: cli={cli['version']}, mcp={mcp['version']}, "
-                         f"mcp.native_version={mcp['native_version']}; use set cli X.Y.Z or set mcp X.Y.Z to synchronize them")
-
-
 def update_component(snapshot, component, version, build=None):
     previous = snapshot.state(component, check=False)
-    validate_version(version, component in ("cli", "mcp", "pi"))
+    validate_version(version)
     if build is not None and component not in MOBILE:
         raise ValueError("--build is only available for android, ios and harmony")
     values = {"version": version}
@@ -230,8 +213,6 @@ def update_component(snapshot, component, version, build=None):
         if int(build) < int(previous["build"]) or (version != previous["version"] and build == previous["build"]):
             raise ValueError(f"{component}: a changed app version requires a higher build number; build numbers cannot decrease")
         values["build"] = build
-    if component == "mcp":
-        values["native_version"] = version
     for key, value in values.items():
         for field in fields(snapshot, component)[key]:
             field.update(snapshot, value)
@@ -254,22 +235,17 @@ def update(snapshot, component, version, build=None,
     else:
         if any(value is not None for value in (android_build, ios_build, harmony_build)):
             raise ValueError("Platform-specific build options are only available for client")
-        if component in TOOLS:
-            for tool in TOOLS:
-                update_component(snapshot, tool, version, build)
-            check_tools(snapshot)
-        else:
-            update_component(snapshot, component, version, build)
+        update_component(snapshot, component, version, build)
 
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__,
-        epilog="Desktop, Android, iOS and HarmonyOS share one client version; build numbers remain independent. mobile is an alias for client. CLI, MCP, DSH and MCP's native CLI dependency share another version; set/bump cli or mcp updates all of them.")
+        epilog="Desktop, Android, iOS and HarmonyOS share one client version; build numbers remain independent. mobile is an alias for client.")
     sub = result.add_subparsers(dest="command", required=True)
     show = sub.add_parser("show", help="Show current versions")
     show.add_argument("component", nargs="?", choices=COMPONENT_CHOICES)
     show.add_argument("--json", action="store_true", help="Print machine-readable values")
-    show.add_argument("--field", choices=("version", "build", "native_version", "android_build", "ios_build", "harmony_build"), help="Print one field of one component")
+    show.add_argument("--field", choices=("version", "build", "android_build", "ios_build", "harmony_build"), help="Print one field of one component")
     check = sub.add_parser("check", help="Validate version formats and synchronized fields")
     check.add_argument("component", nargs="?", choices=COMPONENT_CHOICES)
     for name, description in (("set", "Set an exact version"), ("bump", "Increment a version or mobile build number")):
@@ -303,11 +279,6 @@ def main(argv=None, root=ROOT):
                 snapshot.state("client")
             except (ValueError, OSError) as error:
                 errors.append(str(error))
-        if any(component in TOOLS for component in selected) and not errors:
-            try:
-                check_tools(snapshot)
-            except (ValueError, OSError) as error:
-                errors.append(str(error))
         if errors:
             raise ValueError("\n".join(errors))
         if args.command == "check":
@@ -326,8 +297,6 @@ def main(argv=None, root=ROOT):
     if args.command == "bump":
         if args.component in CLIENTS:
             snapshot.state("client")
-        if args.component in TOOLS:
-            check_tools(snapshot)
         current = snapshot.state(args.component)
         version = current["version"]
         if args.part == "build":
@@ -351,8 +320,7 @@ def main(argv=None, root=ROOT):
                args.android_build, args.ios_build, args.harmony_build)
     snapshot.save(args.dry_run)
     reported = "client" if (args.component in CLIENTS or args.component in CLIENT_GROUPS) and not build_only else args.component
-    label = "cli/mcp/dsh" if reported in TOOLS else reported
-    print(f"{'Preview' if args.dry_run else 'Current'} {label}: " + json.dumps(snapshot.state(reported)))
+    print(f"{'Preview' if args.dry_run else 'Current'} {reported}: " + json.dumps(snapshot.state(reported)))
 
 
 if __name__ == "__main__":

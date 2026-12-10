@@ -1,4 +1,3 @@
-import { LinuxTitlebar, LinuxTitlebarStyle } from "linux_titlebar.slint";
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
@@ -489,7 +488,7 @@ component PasswordInput inherits FlatSurface {
 export component MainWindow inherits Window {
     title: root.window-title;
     out property <string> window-title: root.gallery-mode ? "CaCrRemote " + GalleryStrings.texts[54] : "CaCrRemote";
-    icon: @image-url("../../../resources/linux/cacrremote_256x256.png");
+    icon: @image-url("../../../resources/icons/cacrremote_256x256.png");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
     min-width: root.minimum-window-width;
@@ -600,7 +599,7 @@ export component MainWindow inherits Window {
     in property <bool> custom-titlebar: false;
     in property <bool> window-active: true;
     private property <length> titlebar-height:
-        root.custom-titlebar && !root.gallery-fullscreen ? LinuxTitlebarStyle.height : 0px;
+        root.custom-titlebar && !root.gallery-fullscreen ? 32px : 0px;
     out property <length> minimum-window-width: 640px;
     out property <length> minimum-window-height:
         (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
@@ -1346,25 +1345,10 @@ export component MainWindow inherits Window {
     window-surface := Rectangle {
         width: root.width;
         height: root.height;
-        background: root.custom-titlebar ? LinuxTitlebarStyle.background : transparent;
+        background: root.custom-titlebar ? #f6f5f4 : transparent;
         border-radius: root.custom-titlebar && !root.gallery-fullscreen && !root.maximized
-            ? LinuxTitlebarStyle.corner-radius : 0px;
+            ? 12px : 0px;
         clip: root.custom-titlebar;
-
-        if root.custom-titlebar && !root.gallery-fullscreen: LinuxTitlebar {
-            width: parent.width;
-            z: 100;
-            caption: root.title;
-            window-active: root.window-active;
-            minimize-label: UiStrings.window-minimize;
-            close-label: UiStrings.window-close;
-            drag(phase, x, y) => {
-                if phase == 1 { root.copy-feedback = CopyFeedback.idle; }
-                root.main-title-drag(phase, x, y);
-            }
-            minimize => { root.minimize-main-window(); }
-            close => { root.close-main-window(); }
-        }
 
     content-layer := Rectangle {
         x: 0px;
@@ -4025,7 +4009,7 @@ export component MainWindow inherits Window {
                             height: self.preferred-height; spacing: 10px;
                             Image {
                                 width: 32px; height: 32px;
-                                source: @image-url("../../../resources/linux/cacrremote_128x128.png");
+                                source: @image-url("../../../resources/icons/cacrremote_128x128.png");
                                 image-fit: contain;
                             }
                             Text {

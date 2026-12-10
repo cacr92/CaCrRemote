@@ -16,7 +16,7 @@ remain available. The native archive excludes GUPnP and its HTTP/XML dependencie
 
 ## Touch controls for games
 
-Open **Game mode** in the floating session menu. The stick defaults to WASD and supports diagonals. Action buttons can bind to keyboard keys or mouse buttons and default to LMB, RMB, Space and R. On a Windows, macOS or Linux host advertising relative mouse input, swipe open space to turn or drag while holding LMB or RMB to turn as you fire or aim. Older hosts and HarmonyOS PCs can also use the stick and action buttons. Mouse buttons then click at the controller’s current pointer position.
+Open **Game mode** in the floating session menu. The stick defaults to WASD and supports diagonals. Action buttons can bind to keyboard keys or mouse buttons and default to LMB, RMB, Space and R. On a Windows or macOS host advertising relative mouse input, swipe open space to turn or drag while holding LMB or RMB to turn as you fire or aim. Older hosts and HarmonyOS PCs can also use the stick and action buttons. Mouse buttons then click at the controller’s current pointer position.
 
 On a host that supports touch input, tap a waypoint outside the controls in **Game mode**, even while holding the stick. Swipe open space to turn. To drag the map or pinch to zoom, also turn on **Native touch**. The game then handles gestures outside the controls, and you can drag LMB or RMB to turn on hosts with relative mouse input.
 
@@ -106,7 +106,7 @@ identify its exact source.
 
 Install [Xmake](https://xmake.io/guide/quick-start.html) 3.1.1 or newer,
 CMake, and a current Python 3 with setuptools/wheel. Repository selection follows
-the Windows/macOS/Linux desktop build: Xmake uses its default package repository,
+the Windows/macOS desktop build: Xmake uses its default package repository,
 or an explicit `XMAKE_GLOBALDIR` / `XMAKE_MAIN_REPO` supplied by the caller.
 No repository commit is pinned, checked out, or required to have a clean worktree.
 You can build directly from Xcode without preparing a separate recipe checkout.
@@ -767,8 +767,7 @@ preselect an exemption.
 
 More replaces the keybed with Common, Keys, System and Mine groups, using the
 last measured native keyboard height. Copy/Paste and other semantic presets
-follow the remote OS: Ctrl on Windows/Linux and Cmd on macOS. Linux system
-presets require an explicit GNOME or KDE Plasma choice. Windows security
+follow the remote OS: Ctrl on Windows and Cmd on macOS. Windows security
 options use the existing Ctrl+Alt+Del service command. Unknown remote platforms
 expose generic keys until host information arrives.
 

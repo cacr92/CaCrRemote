@@ -117,7 +117,7 @@ fn platform() -> &'static str {
     } else if cfg!(target_env = "ohos") {
         "HarmonyOS"
     } else {
-        "Linux"
+        "Other"
     }
 }
 
