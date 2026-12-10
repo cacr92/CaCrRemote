@@ -98,6 +98,17 @@
           <label class="toggle"><input id="session-control" type="checkbox" /><span data-i18n="远程控制">远程控制</span></label>
           <label class="toggle"><input id="session-audio" type="checkbox" /><span data-i18n="声音">声音</span></label>
           <div class="device-id-row">
+            <button id="session-privacy" class="ghost" type="button" disabled data-i18n="隐私屏">隐私屏</button>
+          </div>
+          <div id="session-privacy-unlock" class="session-notice" hidden>
+            <strong data-i18n="隐私屏已被解锁">隐私屏已被解锁</strong>
+            <p class="muted" data-i18n="被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。">被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。</p>
+            <div class="device-id-row">
+              <button id="session-privacy-unlock-dismiss" class="ghost" type="button" data-i18n="确认">确认</button>
+              <button id="session-privacy-unlock-lock" class="primary" type="button" data-i18n="锁定">锁定</button>
+            </div>
+          </div>
+          <div class="device-id-row">
             <button id="session-files" class="ghost" type="button" data-i18n="文件">文件</button>
           </div>
           <p id="file-send-hint" class="muted" data-i18n="拖入文件即可发送到被控电脑的桌面" hidden>拖入文件即可发送到被控电脑的桌面</p>

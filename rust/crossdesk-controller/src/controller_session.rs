@@ -27,9 +27,11 @@ use crossdesk_wire::display_resolution::{
 use crossdesk_wire::display_stream_id::make_display_stream_id;
 use crossdesk_wire::first_frame_retry::FirstFrameRetry;
 use crossdesk_wire::preview_subscription::PreviewSubscription;
+use crossdesk_wire::privacy_control::privacy_control_state;
 use crossdesk_wire::remote_action::{
     make_host_information, valid_video_settings, HostDisplay, HostInfo, Key, KeyFlag, Mouse,
-    MouseFlag, Payload, RemoteAction, VideoSettings, MAX_TEXT_INPUT_BYTES,
+    MouseFlag, Payload, PrivacyCommand, PrivacyCommandFlag, PrivacyState, PrivacyStatus,
+    RemoteAction, VideoSettings, MAX_TEXT_INPUT_BYTES,
 };
 use crossdesk_wire::web_clipboard;
 use serde_json::{json, Value};
@@ -356,6 +358,20 @@ pub struct FilePushProgress {
     pub sending: bool,
 }
 
+/// What the window may show and do for the host's privacy screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrivacyView {
+    pub status: PrivacyStatus,
+    pub received: bool,
+    pub active: bool,
+    pub enabled: bool,
+    pub off: bool,
+    pub unsupported: bool,
+    pub can_toggle: bool,
+    pub can_lock: bool,
+    pub unlock_notice: bool,
+}
+
 pub struct ControllerSession {
     shared: Arc<Shared>,
     options: SessionOptions,
@@ -396,6 +412,13 @@ pub struct ControllerSession {
     text_supported: bool,
     preview_accepted: bool,
     host_platform: HostPlatform,
+    privacy_status: PrivacyStatus,
+    privacy_received: bool,
+    privacy_status_at: Instant,
+    privacy_command_pending: bool,
+    privacy_command_at: Instant,
+    privacy_request_revision: u32,
+    privacy_unlock_notice: bool,
     modifier_swap: MacosModifierSwap,
     modifier_swap_enabled: bool,
     host_name: String,
@@ -506,6 +529,13 @@ impl ControllerSession {
             text_supported: false,
             preview_accepted: false,
             host_platform: HostPlatform::Unknown,
+            privacy_status: PrivacyStatus::default(),
+            privacy_received: false,
+            privacy_status_at: Instant::now(),
+            privacy_command_pending: false,
+            privacy_command_at: Instant::now(),
+            privacy_request_revision: 0,
+            privacy_unlock_notice: false,
             modifier_swap: MacosModifierSwap::default(),
             modifier_swap_enabled: false,
             host_name: String::new(),
@@ -944,6 +974,7 @@ impl ControllerSession {
                 self.apply_resolution_status(change, action.display_resolutions.clone());
             }
             Payload::VideoSettingsStatus(settings) => self.apply_video_settings_status(*settings),
+            Payload::PrivacyStatus(status) => self.apply_privacy_status(status.clone()),
             _ => {}
         }
     }
@@ -1069,6 +1100,116 @@ impl ControllerSession {
         }
     }
 
+    /// Accepts the host's newest privacy report; an out-of-order or older
+    /// revision never rolls the state back.
+    fn apply_privacy_status(&mut self, status: PrivacyStatus) {
+        if self.privacy_received
+            && (status.revision.wrapping_sub(self.privacy_status.revision) as i32) < 0
+        {
+            return;
+        }
+        if self.privacy_received
+            && status.local_unlock_revision > self.privacy_status.local_unlock_revision
+        {
+            self.privacy_unlock_notice = true;
+        }
+        if status.state == PrivacyState::On {
+            self.privacy_unlock_notice = false;
+        }
+        self.privacy_status = status;
+        self.privacy_received = true;
+        self.privacy_status_at = Instant::now();
+        // The acknowledgment is any newer settled state; Starting and
+        // Stopping only repeat the pending command.
+        if self
+            .privacy_status
+            .revision
+            .wrapping_sub(self.privacy_request_revision) as i32
+            > 0
+            && !matches!(
+                self.privacy_status.state,
+                PrivacyState::Starting | PrivacyState::Stopping
+            )
+        {
+            self.privacy_command_pending = false;
+        }
+    }
+
+    /// The privacy state the window shows and the command admission.
+    pub fn privacy(&self, now: Instant) -> PrivacyView {
+        let status_age = now.saturating_duration_since(self.privacy_status_at);
+        let command_age = now.saturating_duration_since(self.privacy_command_at);
+        let controls = privacy_control_state(
+            &self.privacy_status,
+            self.privacy_received,
+            self.privacy_command_pending,
+            status_age.as_millis() as u64,
+            command_age.as_millis() as u64,
+        );
+        let connected = self.connected();
+        PrivacyView {
+            status: self.privacy_status.clone(),
+            received: self.privacy_received,
+            active: controls.active,
+            enabled: controls.enabled,
+            off: controls.off,
+            unsupported: controls.unsupported,
+            can_toggle: connected && self.control && controls.can_toggle,
+            // A view-only session may not move the local input block either.
+            can_lock: connected
+                && self.control
+                && self.privacy_received
+                && self.privacy_status.supported
+                && status_age <= Duration::from_secs(5)
+                && (!self.privacy_command_pending || command_age >= Duration::from_secs(15)),
+            unlock_notice: connected && self.privacy_unlock_notice,
+        }
+    }
+
+    /// Sends enable/disable (or relock) with local input blocking. Returns
+    /// false when the current state does not admit the command or the send
+    /// failed.
+    pub fn toggle_privacy(&mut self, relock: bool, now: Instant) -> bool {
+        let view = self.privacy(now);
+        if if relock {
+            !view.can_lock
+        } else {
+            !view.can_toggle
+        } {
+            return false;
+        }
+        let command = PrivacyCommand {
+            flag: if relock {
+                PrivacyCommandFlag::Lock
+            } else if view.active {
+                PrivacyCommandFlag::Disable
+            } else {
+                PrivacyCommandFlag::Enable
+            },
+            block_local_input: true,
+        };
+        let message = RemoteAction {
+            payload: Payload::PrivacyCommand(command),
+            ..RemoteAction::default()
+        }
+        .to_json();
+        if !self.send(CONTROL_STREAM, message.as_bytes()) {
+            self.privacy_command_pending = false;
+            if !relock {
+                self.privacy_received = false;
+            }
+            return false;
+        }
+        self.privacy_command_pending = true;
+        self.privacy_command_at = now;
+        self.privacy_request_revision = self.privacy_status.revision;
+        true
+    }
+
+    pub fn dismiss_privacy_unlock(&mut self) {
+        self.privacy_unlock_notice = false;
+    }
+
     fn accept_automation_result(&mut self, id: u64, message: Value) {
         if !self.remote_results.contains_key(&id) {
             return;
@@ -1172,6 +1313,13 @@ impl ControllerSession {
         self.close_peers();
         self.keys.clear();
         self.buttons.clear();
+        self.privacy_status = PrivacyStatus::default();
+        self.privacy_received = false;
+        self.privacy_status_at = Instant::now();
+        self.privacy_command_pending = false;
+        self.privacy_command_at = Instant::now();
+        self.privacy_request_revision = 0;
+        self.privacy_unlock_notice = false;
         self.state = "closed";
     }
 
@@ -3099,5 +3247,114 @@ mod tests {
         let view = decode_file_chunk(&chunk.1).expect("chunk");
         assert_eq!(view.header.total_size, data.len() as u64);
         assert_eq!(view.payload, data.as_slice());
+    }
+
+    fn privacy_status(
+        state: PrivacyState,
+        revision: u32,
+        local_unlock_revision: u32,
+    ) -> RemoteAction {
+        RemoteAction {
+            payload: Payload::PrivacyStatus(PrivacyStatus {
+                state,
+                supported: true,
+                input_block_supported: true,
+                overlay_active: state == PrivacyState::On,
+                revision,
+                local_unlock_revision,
+                ..PrivacyStatus::default()
+            }),
+            ..RemoteAction::default()
+        }
+    }
+
+    #[test]
+    fn older_privacy_revisions_never_roll_the_state_back() {
+        let mut harness = harness();
+        harness.connect();
+        feed(&mut harness, privacy_status(PrivacyState::On, 5, 0));
+        let now = Instant::now();
+        let view = harness.session.privacy(now);
+        assert!(view.received);
+        assert!(view.active);
+        assert!(view.enabled);
+
+        feed(&mut harness, privacy_status(PrivacyState::Off, 4, 0));
+        let view = harness.session.privacy(Instant::now());
+        assert_eq!(view.status.revision, 5);
+        assert!(view.enabled);
+    }
+
+    #[test]
+    fn unlock_notice_tracks_the_local_unlock_revision() {
+        let mut harness = harness();
+        harness.connect();
+        feed(&mut harness, privacy_status(PrivacyState::Off, 1, 0));
+        feed(&mut harness, privacy_status(PrivacyState::Off, 2, 1));
+        assert!(harness.session.privacy(Instant::now()).unlock_notice);
+
+        harness.session.dismiss_privacy_unlock();
+        assert!(!harness.session.privacy(Instant::now()).unlock_notice);
+
+        // Re-enabling the screen clears the notice itself.
+        feed(&mut harness, privacy_status(PrivacyState::Off, 3, 2));
+        assert!(harness.session.privacy(Instant::now()).unlock_notice);
+        feed(&mut harness, privacy_status(PrivacyState::On, 4, 2));
+        assert!(!harness.session.privacy(Instant::now()).unlock_notice);
+    }
+
+    #[test]
+    fn privacy_toggle_is_admitted_once_until_the_host_answers() {
+        let mut harness = harness();
+        harness.connect();
+        harness.session.set_control(true);
+        feed(&mut harness, privacy_status(PrivacyState::Off, 1, 0));
+
+        let now = Instant::now();
+        assert!(harness.session.toggle_privacy(false, now));
+        let command = harness.last_control();
+        assert_eq!(command["type"].as_i64(), Some(9));
+        assert_eq!(command["privacy_command"]["flag"].as_i64(), Some(1));
+        assert_eq!(
+            command["privacy_command"]["block_local_input"].as_bool(),
+            Some(true)
+        );
+        // A command in flight blocks a second click.
+        assert!(!harness.session.toggle_privacy(false, now));
+
+        feed(&mut harness, privacy_status(PrivacyState::On, 2, 0));
+        let view = harness.session.privacy(Instant::now());
+        assert!(view.enabled);
+        assert!(view.can_toggle);
+        assert!(harness.session.toggle_privacy(false, Instant::now()));
+        assert_eq!(
+            harness.last_control()["privacy_command"]["flag"].as_i64(),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn relock_needs_remote_control_and_a_fresh_supported_report() {
+        let mut harness = harness();
+        harness.connect();
+        feed(&mut harness, privacy_status(PrivacyState::Off, 1, 0));
+        // View-only sessions cannot send either command.
+        assert!(!harness.session.toggle_privacy(false, Instant::now()));
+        assert!(!harness.session.toggle_privacy(true, Instant::now()));
+
+        harness.session.set_control(true);
+        let now = Instant::now();
+        assert!(harness.session.privacy(now).can_lock);
+        assert!(harness.session.toggle_privacy(true, now));
+        assert_eq!(
+            harness.last_control()["privacy_command"]["flag"].as_i64(),
+            Some(3)
+        );
+
+        // Relocking is independent of the pending toggle gate once settled.
+        feed(&mut harness, privacy_status(PrivacyState::On, 2, 0));
+        let stale = Instant::now() + Duration::from_secs(6);
+        assert!(!harness.session.privacy(stale).can_lock);
+        assert!(!harness.session.toggle_privacy(true, stale));
     }
 }

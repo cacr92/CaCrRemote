@@ -169,6 +169,20 @@
     }
     displaySelect.value = String(snapshot.display);
     renderDisplaySettings(snapshot);
+    const privacy = snapshot.privacy || {};
+    const privacyButton = $("#session-privacy");
+    privacyButton.disabled = !privacy.canToggle;
+    privacyButton.textContent = i18n.t(
+      privacy.unsupported
+        ? "隐私屏：不可用"
+        : privacy.enabled
+          ? "隐私屏：已开启"
+          : privacy.off
+            ? "隐私屏：已关闭"
+            : "隐私屏"
+    );
+    $("#session-privacy-unlock").hidden = !privacy.unlockNotice;
+    $("#session-privacy-unlock-lock").disabled = !privacy.canLock;
     $("#session-files").disabled = snapshot.signal !== "connected";
     const browser = $("#file-browser");
     if (browser.open && snapshot.signal !== "connected") browser.close();
@@ -1858,6 +1872,22 @@
         toast(String(error), true)
       );
       if (event.target.checked && audioContext) audioContext.resume();
+    });
+
+    $("#session-privacy").addEventListener("click", () => {
+      invoke("session_toggle_privacy", { relock: false }).catch((error) =>
+        toast(String(error), true)
+      );
+    });
+
+    $("#session-privacy-unlock-dismiss").addEventListener("click", () => {
+      invoke("session_dismiss_privacy_unlock").catch(() => {});
+    });
+
+    $("#session-privacy-unlock-lock").addEventListener("click", () => {
+      invoke("session_toggle_privacy", { relock: true }).catch((error) =>
+        toast(String(error), true)
+      );
     });
 
     $("#session-wheel").addEventListener("input", (event) => {

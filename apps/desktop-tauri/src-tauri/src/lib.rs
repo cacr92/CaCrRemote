@@ -666,6 +666,16 @@ fn session_video_settings(
 }
 
 #[tauri::command]
+fn session_toggle_privacy(state: tauri::State<'_, AppState>, relock: bool) -> Result<(), String> {
+    state.session.toggle_privacy(relock)
+}
+
+#[tauri::command]
+fn session_dismiss_privacy_unlock(state: tauri::State<'_, AppState>) {
+    state.session.dismiss_privacy_unlock();
+}
+
+#[tauri::command]
 fn session_file_browser(
     state: tauri::State<'_, AppState>,
     request: Value,
@@ -1183,6 +1193,8 @@ pub fn run() {
             session_select_display,
             session_resolution,
             session_video_settings,
+            session_toggle_privacy,
+            session_dismiss_privacy_unlock,
             session_file_browser,
             session_clipboard,
             start_host,

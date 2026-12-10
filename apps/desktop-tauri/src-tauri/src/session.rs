@@ -55,6 +55,7 @@ pub struct SessionSnapshot {
     pub display: i32,
     pub display_resolution: DisplayResolutionSnapshot,
     pub video_settings: VideoSettingsSnapshot,
+    pub privacy: PrivacySnapshot,
     /// The remote OS is the opposite family, so Ctrl/Command can be swapped.
     pub swap_modifier: bool,
 }
@@ -104,6 +105,20 @@ pub struct VideoSettingsSnapshot {
     /// 0 frame rate, 1 quality, 2 balanced.
     pub preference: i32,
     pub frame_rates: Vec<i32>,
+}
+
+/// The host's privacy screen, as the viewer may show and drive it.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacySnapshot {
+    pub received: bool,
+    pub active: bool,
+    pub enabled: bool,
+    pub off: bool,
+    pub unsupported: bool,
+    pub can_toggle: bool,
+    pub can_lock: bool,
+    pub unlock_notice: bool,
 }
 
 /// Progress of the file the viewer is sending to the controlled host.
@@ -496,6 +511,20 @@ impl Session {
         }
     }
 
+    /// Sends enable/disable to the host, or relocks a locally unlocked screen.
+    pub fn toggle_privacy(&self, relock: bool) -> Result<(), String> {
+        let sent = self.with(|session| session.toggle_privacy(relock, Instant::now()))?;
+        if sent {
+            Ok(())
+        } else {
+            Err("Privacy screen unavailable".into())
+        }
+    }
+
+    pub fn dismiss_privacy_unlock(&self) {
+        let _ = self.with(|session| session.dismiss_privacy_unlock());
+    }
+
     /// The per-device preference key used for resolution and wheel settings.
     pub fn preference_key(&self) -> String {
         self.display_settings
@@ -821,6 +850,19 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
             frame_rate: video["frame_rate"].as_i64().unwrap_or(60) as i32,
             preference: video["preference"].as_i64().unwrap_or(1) as i32,
             frame_rates,
+        },
+        privacy: {
+            let privacy = session.privacy(Instant::now());
+            PrivacySnapshot {
+                received: privacy.received,
+                active: privacy.active,
+                enabled: privacy.enabled,
+                off: privacy.off,
+                unsupported: privacy.unsupported,
+                can_toggle: privacy.can_toggle,
+                can_lock: privacy.can_lock,
+                unlock_notice: privacy.unlock_notice,
+            }
         },
         swap_modifier: connected && macos_modifier_swap::applies_to(session.host_platform()),
     }

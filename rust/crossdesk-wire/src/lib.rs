@@ -17,6 +17,7 @@ pub mod file_transfer;
 pub mod first_frame_retry;
 pub mod nlohmann_float;
 pub mod preview_subscription;
+pub mod privacy_control;
 pub mod remote_action;
 pub mod resolution_prefs;
 pub mod web_clipboard;

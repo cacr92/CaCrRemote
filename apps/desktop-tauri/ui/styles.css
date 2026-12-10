@@ -804,3 +804,12 @@ input[type="radio"] {
   gap: 10px;
   margin-top: 14px;
 }
+
+.session-notice {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
