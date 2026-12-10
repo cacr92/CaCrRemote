@@ -9,6 +9,11 @@
 mod helper;
 mod registration;
 pub mod secure_input;
+mod shared_capture;
+
+pub use shared_capture::{
+    SecureDesktopNv12Cache, SharedCaptureConfiguration, SharedCaptureLifecycle, StartResult,
+};
 
 pub use secure_input::{
     build_secure_text_input_command, desktop_name_for_interactive_stage, desktop_switch_details,
