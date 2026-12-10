@@ -473,3 +473,31 @@ Rust 被控端从不广告模式列表，也不处理请求，导致该功能两
 ScreenCaptureKit 流（与原实现一致），输入坐标按归一化映射不受分辨率影响。
 Windows 被控端已具备等价后端并可广告该能力，但只做了交叉编译验证；Windows
 实机切换/恢复仍需补验。
+
+## ADR-019 Windows 原生触控：合成指针注入，能力按设备创建结果公告
+
+**状态**：已接受（2026-12-10）
+
+**背景**：Android/鸿蒙控制端在游戏模式与“原生触控”下会发送 `TouchFrame`
+（多点触点、压感、倾斜角、笔键），但 Rust 被控端此前把该消息当未知输入丢弃，
+且 `HostInfo.supports_native_touch` 恒为 false，移动端因此从不显示该开关。
+C++ 参考实现用 Win32 触摸注入处理，Windows 10 1803 起还提供合成指针注入
+（可带笔的压感与倾斜）。
+
+**决策**：
+- 可移植映射放在 `windows_input::windows_touch_point`：触点相位映射为
+  `POINTER_FLAG_*`（Down/Move/Stationary/Up/Cancel），归一化坐标落在所选显示器
+  像素内，压感 0..1 → 0..1024，倾斜角按 ±90° 截断，笔键映射到
+  `PEN_FLAG_ERASER`/`PEN_FLAG_BARREL`；触点 id 加一以避开 Windows 保留的 0。
+- `windows_send_input` 在构造时为触摸（最多 10 点）与笔各创建一个
+  `HSYNTHETICPOINTERDEVICE`，按设备类型分批调用 `InjectSyntheticPointerInput`；
+  设备不可用（旧系统/无触摸支持）时触摸注入失败。
+- 空 `TouchFrame` 视为取消手势；控制器断开或注入失败时由输入调度器触发
+  `release_all`，对仍按下的触点补发 UP|CANCELED，避免 Windows 留下按住状态。
+- `HostInfo.supports_native_touch` 取 `native_touch_available()`
+  （创建并销毁探测设备）的结果，只有 Windows 且注入可用时为 true；
+  macOS 仍按文档使用相对/绝对鼠标模式。
+
+**后果**：Windows 被控端可接收移动端的原生触控与笔输入；仅做了
+`x86_64-pc-windows-msvc` 交叉 check/clippy，实机注入、压感/倾斜与多控制端
+同时触控（触点 id 可能重叠）仍需 Windows 实机验证。

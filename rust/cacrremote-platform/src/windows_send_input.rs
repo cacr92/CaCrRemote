@@ -1,5 +1,8 @@
-//! Windows mouse, keyboard and text injection with `SendInput`, from
-//! `apps/desktop/src/platform/windows/input/{mouse,keyboard}/*`.
+//! Windows mouse, keyboard, text and native touch/pen injection, from
+//! `apps/desktop/src/platform/windows/input/{mouse,keyboard,touch,pen}/*`.
+//!
+//! Touch and pen use synthetic pointer devices (`InjectSyntheticPointerInput`);
+//! the rest use `SendInput`.
 //!
 //! Only the direct user-desktop path is ported: the host runs in the
 //! interactive session, so a locked or non-default desktop rejects injection
@@ -8,7 +11,14 @@
 
 use std::mem::size_of;
 
-use cacrremote_wire::remote_action::{Key, KeyFlag, Mouse, MouseFlag};
+use cacrremote_wire::remote_action::{
+    Key, KeyFlag, Mouse, MouseFlag, TouchContact, MAX_TOUCH_CONTACTS,
+};
+use windows_sys::Win32::Foundation::{POINT, RECT};
+use windows_sys::Win32::UI::Controls::{
+    CreateSyntheticPointerDevice, DestroySyntheticPointerDevice, HSYNTHETICPOINTERDEVICE,
+    POINTER_FEEDBACK_NONE, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC_EX, MOUSEEVENTF_ABSOLUTE,
@@ -16,15 +26,21 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
     MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT,
 };
+use windows_sys::Win32::UI::Input::Pointer::{
+    InjectSyntheticPointerInput, POINTER_CHANGE_NONE, POINTER_PEN_INFO, POINTER_TOUCH_INFO,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    WHEEL_DELTA,
+    GetSystemMetrics, PEN_FLAG_BARREL, PEN_FLAG_ERASER, PEN_MASK_PRESSURE, PEN_MASK_TILT_X,
+    PEN_MASK_TILT_Y, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, TOUCH_FLAG_NONE, TOUCH_MASK_CONTACTAREA,
+    TOUCH_MASK_PRESSURE, WHEEL_DELTA,
 };
 
 use crate::windows_input::{
     build_windows_keyboard_input, key_metadata_from_vk, mouse_display_coordinate,
-    normalize_absolute_mouse_coordinate, windows_text_input_keys, WindowsTextInputKey,
-    MAX_RELATIVE_MOUSE_DELTA,
+    normalize_absolute_mouse_coordinate, windows_text_input_keys, windows_touch_point,
+    WindowsPointer, WindowsTextInputKey, MAX_RELATIVE_MOUSE_DELTA, POINTER_FLAG_CANCELED,
+    POINTER_FLAG_UP, TOUCH_CONTACT_RADIUS,
 };
 
 /// `kInjectedKeyboardInputMarker`.
@@ -45,6 +61,40 @@ pub struct DisplayBounds {
 pub struct WindowsInputInjector {
     displays: Vec<DisplayBounds>,
     pressed_buttons: u8,
+    touch_device: Option<SyntheticDevice>,
+    pen_device: Option<SyntheticDevice>,
+    /// Contacts Windows still holds down, so a disconnect can lift them.
+    active_touch: Vec<WindowsPointer>,
+}
+
+/// Owns a `HSYNTHETICPOINTERDEVICE`; `None` where the system is too old.
+struct SyntheticDevice(usize);
+
+impl SyntheticDevice {
+    fn create(kind: POINTER_INPUT_TYPE, max_count: u32) -> Option<Self> {
+        // SAFETY: the feedback mode is a plain enum value; null means the
+        // system has no synthetic pointer support.
+        let handle =
+            unsafe { CreateSyntheticPointerDevice(kind, max_count, POINTER_FEEDBACK_NONE) };
+        (!handle.is_null()).then_some(Self(handle as usize))
+    }
+
+    fn handle(&self) -> HSYNTHETICPOINTERDEVICE {
+        self.0 as HSYNTHETICPOINTERDEVICE
+    }
+}
+
+impl Drop for SyntheticDevice {
+    fn drop(&mut self) {
+        // SAFETY: the handle was created once by `create` and is dropped once.
+        unsafe { DestroySyntheticPointerDevice(self.handle()) };
+    }
+}
+
+/// Whether the host can inject native touch at all; callers advertise the
+/// capability from this instead of the OS version.
+pub fn native_touch_available() -> bool {
+    SyntheticDevice::create(PT_TOUCH, MAX_TOUCH_CONTACTS as u32).is_some()
 }
 
 impl WindowsInputInjector {
@@ -52,6 +102,9 @@ impl WindowsInputInjector {
         Self {
             displays,
             pressed_buttons: 0,
+            touch_device: SyntheticDevice::create(PT_TOUCH, MAX_TOUCH_CONTACTS as u32),
+            pen_device: SyntheticDevice::create(PT_PEN, 1),
+            active_touch: Vec::new(),
         }
     }
 
@@ -304,8 +357,158 @@ impl WindowsInputInjector {
     }
 
     pub fn release_all(&mut self) -> bool {
+        // A disconnect leaves no contact behind for Windows to keep down.
+        self.cancel_touch();
         self.release_mouse(7)
     }
+
+    /// Injects one touch frame; an empty frame cancels the active gesture.
+    pub fn send_touch(&mut self, contacts: &[TouchContact], display_index: i32) -> bool {
+        if contacts.len() > MAX_TOUCH_CONTACTS {
+            return false;
+        }
+        let Some(display) = self.display(display_index) else {
+            return false;
+        };
+        if display.width <= 0 || display.height <= 0 {
+            return false;
+        }
+        if contacts.is_empty() {
+            self.cancel_touch();
+            return true;
+        }
+        let mut points = Vec::with_capacity(contacts.len());
+        for contact in contacts {
+            let Some(point) =
+                windows_touch_point(contact, display.x, display.y, display.width, display.height)
+            else {
+                return false;
+            };
+            points.push(point);
+        }
+        if !self.inject_pointers(&points) {
+            return false;
+        }
+        for point in points {
+            if point.flags & (POINTER_FLAG_UP | POINTER_FLAG_CANCELED) != 0 {
+                self.active_touch
+                    .retain(|active| active.id != point.id || active.pen != point.pen);
+            } else if let Some(active) = self
+                .active_touch
+                .iter_mut()
+                .find(|active| active.id == point.id && active.pen == point.pen)
+            {
+                *active = point;
+            } else {
+                self.active_touch.push(point);
+            }
+        }
+        true
+    }
+
+    fn cancel_touch(&mut self) {
+        if self.active_touch.is_empty() {
+            return;
+        }
+        let points: Vec<WindowsPointer> = self
+            .active_touch
+            .drain(..)
+            .map(|mut point| {
+                point.flags = POINTER_FLAG_UP | POINTER_FLAG_CANCELED;
+                point
+            })
+            .collect();
+        let _ = self.inject_pointers(&points);
+    }
+
+    fn inject_pointers(&self, points: &[WindowsPointer]) -> bool {
+        let mut injected = true;
+        for pen in [false, true] {
+            let records: Vec<POINTER_TYPE_INFO> = points
+                .iter()
+                .filter(|point| point.pen == pen)
+                .map(pointer_record)
+                .collect();
+            if records.is_empty() {
+                continue;
+            }
+            let device = if pen {
+                &self.pen_device
+            } else {
+                &self.touch_device
+            };
+            let Some(device) = device else {
+                injected = false;
+                continue;
+            };
+            // SAFETY: the records are initialized and live for the call.
+            let sent = unsafe {
+                InjectSyntheticPointerInput(device.handle(), records.as_ptr(), records.len() as u32)
+            };
+            injected &= sent != 0;
+        }
+        injected
+    }
+}
+
+fn pointer_record(point: &WindowsPointer) -> POINTER_TYPE_INFO {
+    let pointer_info = windows_sys::Win32::UI::Input::Pointer::POINTER_INFO {
+        pointerType: if point.pen { PT_PEN } else { PT_TOUCH },
+        pointerId: point.id,
+        frameId: 0,
+        pointerFlags: point.flags,
+        sourceDevice: std::ptr::null_mut(),
+        hwndTarget: std::ptr::null_mut(),
+        ptPixelLocation: POINT {
+            x: point.x,
+            y: point.y,
+        },
+        ptHimetricLocation: POINT { x: 0, y: 0 },
+        ptPixelLocationRaw: POINT {
+            x: point.x,
+            y: point.y,
+        },
+        ptHimetricLocationRaw: POINT { x: 0, y: 0 },
+        dwTime: 0,
+        historyCount: 0,
+        InputData: 0,
+        dwKeyStates: 0,
+        PerformanceCount: 0,
+        ButtonChangeType: POINTER_CHANGE_NONE,
+    };
+    let contact = RECT {
+        left: point.x - TOUCH_CONTACT_RADIUS,
+        top: point.y - TOUCH_CONTACT_RADIUS,
+        right: point.x + TOUCH_CONTACT_RADIUS,
+        bottom: point.y + TOUCH_CONTACT_RADIUS,
+    };
+    let mut record = POINTER_TYPE_INFO {
+        r#type: if point.pen { PT_PEN } else { PT_TOUCH },
+        Anonymous: POINTER_TYPE_INFO_0 {
+            touchInfo: POINTER_TOUCH_INFO {
+                pointerInfo: pointer_info,
+                touchFlags: TOUCH_FLAG_NONE,
+                touchMask: TOUCH_MASK_CONTACTAREA | TOUCH_MASK_PRESSURE,
+                rcContact: contact,
+                rcContactRaw: contact,
+                orientation: 0,
+                pressure: point.pressure,
+            },
+        },
+    };
+    if point.pen {
+        record.Anonymous.penInfo = POINTER_PEN_INFO {
+            pointerInfo: pointer_info,
+            penFlags: u32::from(point.eraser) * PEN_FLAG_ERASER
+                + u32::from(point.barrel) * PEN_FLAG_BARREL,
+            penMask: PEN_MASK_PRESSURE | PEN_MASK_TILT_X | PEN_MASK_TILT_Y,
+            pressure: point.pressure,
+            rotation: 0,
+            tiltX: point.tilt.0,
+            tiltY: point.tilt.1,
+        };
+    }
+    record
 }
 
 fn clamp_relative(value: f32) -> i32 {

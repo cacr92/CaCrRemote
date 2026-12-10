@@ -1243,6 +1243,9 @@ impl InputBackend for HostInput {
             Payload::Mouse(mouse) => self.injector.send_mouse(mouse, self.display),
             Payload::Keyboard(key) => self.injector.send_key(key),
             Payload::TextInput(text) => self.injector.send_text(text),
+            Payload::TouchFrame => self
+                .injector
+                .send_touch(&action.contacts, action.touch_display),
             _ => return InputOutcome::Ignored,
         };
         if applied {
@@ -2776,6 +2779,19 @@ fn host_platform() -> HostPlatform {
     }
 }
 
+/// Native touch exists only where the Windows synthetic-pointer backend does;
+/// macOS keeps the documented mouse modes.
+fn native_touch_supported() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        cacrremote_platform::windows_send_input::native_touch_available()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
 fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
     // The native file clipboard offer exists in the macOS backend for now.
     let file_clipboard = cfg!(target_os = "macos");
@@ -2794,6 +2810,7 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
             })
             .collect(),
         supports_privacy_screen: cfg!(target_os = "macos"),
+        supports_native_touch: native_touch_supported(),
         supports_video_settings: false,
         supports_high_frame_rate: false,
         supports_text_input: true,

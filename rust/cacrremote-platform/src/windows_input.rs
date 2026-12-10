@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use cacrremote_wire::cursor::{CursorHiddenReason, CursorRenderMode, RemoteCursorShape};
+use cacrremote_wire::remote_action::{TouchContact, TouchPhase, PEN_BARREL, PEN_ERASER};
 
 /// The system cursors `ShapeFromWindowsCursor` compares against.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,6 +137,85 @@ pub fn normalize_absolute_mouse_coordinate(value: i32, origin: i32, size: i32) -
     }
     let pixel = (i64::from(value) - i64::from(origin)).clamp(0, i64::from(size) - 1);
     (65_535i64.min((pixel * 65_536 + i64::from(size) - 1) / i64::from(size))) as i32
+}
+
+/// `POINTER_FLAG_*` bits the synthetic-pointer records carry.
+pub const POINTER_FLAG_INRANGE: u32 = 0x0000_0002;
+pub const POINTER_FLAG_INCONTACT: u32 = 0x0000_0004;
+pub const POINTER_FLAG_CANCELED: u32 = 0x0000_8000;
+pub const POINTER_FLAG_DOWN: u32 = 0x0001_0000;
+pub const POINTER_FLAG_UPDATE: u32 = 0x0002_0000;
+pub const POINTER_FLAG_UP: u32 = 0x0004_0000;
+
+/// Half-size of the contact rectangle reported to Windows, in pixels.
+pub const TOUCH_CONTACT_RADIUS: i32 = 2;
+pub const MAX_TOUCH_PRESSURE: u32 = 1024;
+
+/// One synthetic pointer, detached from the Win32 records so the mapping is
+/// tested on every host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowsPointer {
+    pub id: u32,
+    pub x: i32,
+    pub y: i32,
+    pub flags: u32,
+    pub pressure: u32,
+    pub pen: bool,
+    pub tilt: (i32, i32),
+    pub eraser: bool,
+    pub barrel: bool,
+}
+
+/// `TouchContact` to a synthetic pointer in display pixels; `None` rejects a
+/// position or id the injector cannot represent.
+pub fn windows_touch_point(
+    contact: &TouchContact,
+    origin_x: i32,
+    origin_y: i32,
+    width: i32,
+    height: i32,
+) -> Option<WindowsPointer> {
+    if width <= 0 || height <= 0 || !contact.x.is_finite() || !contact.y.is_finite() {
+        return None;
+    }
+    // Windows uses 0 for "no pointer id".
+    let id = u32::try_from(contact.id).ok()?.checked_add(1)?;
+    let flags = match contact.phase {
+        TouchPhase::Down => POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
+        TouchPhase::Move | TouchPhase::Stationary => {
+            POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT
+        }
+        TouchPhase::Up => POINTER_FLAG_UP,
+        TouchPhase::Cancel => POINTER_FLAG_UP | POINTER_FLAG_CANCELED,
+    };
+    let (pressure, tilt, eraser, barrel) = match contact.pen {
+        Some(pen) => (
+            scale_pressure(pen.pressure),
+            (pen.tilt_x.clamp(-90, 90), pen.tilt_y.clamp(-90, 90)),
+            pen.flags & PEN_ERASER != 0,
+            pen.flags & PEN_BARREL != 0,
+        ),
+        None => (MAX_TOUCH_PRESSURE, (0, 0), false, false),
+    };
+    Some(WindowsPointer {
+        id,
+        x: mouse_display_coordinate(contact.x, origin_x, width),
+        y: mouse_display_coordinate(contact.y, origin_y, height),
+        flags,
+        pressure,
+        pen: contact.pen.is_some(),
+        tilt,
+        eraser,
+        barrel,
+    })
+}
+
+fn scale_pressure(pressure: f32) -> u32 {
+    if pressure.is_finite() {
+        (pressure.clamp(0.0, 1.0) * MAX_TOUCH_PRESSURE as f32).round() as u32
+    } else {
+        0
+    }
 }
 
 /// `LockedMouseMotion`: a hidden pointer confined to one pixel converts the
@@ -307,6 +387,7 @@ pub fn windows_text_input_keys(text: &str) -> Option<Vec<WindowsTextInputKey>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cacrremote_wire::remote_action::PenSample;
 
     #[test]
     fn every_system_cursor_maps_to_a_wire_shape() {
@@ -516,5 +597,84 @@ mod tests {
         assert_eq!(windows_text_input_keys(""), None);
         assert_eq!(windows_text_input_keys("a\0b"), None);
         assert_eq!(windows_text_input_keys(&"a".repeat(16 * 1024 + 1)), None);
+    }
+
+    fn contact(id: i32, phase: TouchPhase, x: f32, y: f32) -> TouchContact {
+        TouchContact {
+            id,
+            phase,
+            x,
+            y,
+            pen: None,
+        }
+    }
+
+    #[test]
+    fn touch_phases_map_to_pointer_flags() {
+        let flags = |phase| {
+            windows_touch_point(&contact(0, phase, 0.5, 0.5), 0, 0, 100, 100)
+                .expect("valid")
+                .flags
+        };
+        assert_eq!(
+            flags(TouchPhase::Down),
+            POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT
+        );
+        assert_eq!(
+            flags(TouchPhase::Move),
+            POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT
+        );
+        assert_eq!(flags(TouchPhase::Up), POINTER_FLAG_UP);
+        assert_eq!(
+            flags(TouchPhase::Cancel),
+            POINTER_FLAG_UP | POINTER_FLAG_CANCELED
+        );
+    }
+
+    #[test]
+    fn touch_points_use_display_pixels_and_full_pressure() {
+        let point =
+            windows_touch_point(&contact(0, TouchPhase::Down, 0.5, 0.25), 100, 200, 800, 600)
+                .expect("valid");
+        assert_eq!((point.x, point.y), (500, 350));
+        // The wire id starts at zero; Windows reserves zero.
+        assert_eq!(point.id, 1);
+        assert_eq!(point.pressure, MAX_TOUCH_PRESSURE);
+        assert!(!point.pen);
+        // The far edge stays on the last pixel.
+        let edge = windows_touch_point(&contact(0, TouchPhase::Move, 1.0, 1.0), 0, 0, 800, 600)
+            .expect("valid");
+        assert_eq!((edge.x, edge.y), (799, 599));
+    }
+
+    #[test]
+    fn pen_samples_keep_pressure_tilt_and_button_flags() {
+        let mut pen = contact(3, TouchPhase::Down, 0.5, 0.5);
+        pen.pen = Some(PenSample {
+            pressure: 0.5,
+            tilt_x: -120,
+            tilt_y: 30,
+            flags: PEN_BARREL | PEN_ERASER,
+        });
+        let point = windows_touch_point(&pen, 0, 0, 100, 100).expect("valid");
+        assert!(point.pen);
+        assert_eq!(point.id, 4);
+        assert_eq!(point.pressure, 512);
+        assert_eq!(point.tilt, (-90, 30));
+        assert!(point.barrel && point.eraser);
+    }
+
+    #[test]
+    fn impossible_contacts_are_rejected() {
+        assert!(
+            windows_touch_point(&contact(0, TouchPhase::Down, f32::NAN, 0.5), 0, 0, 100, 100)
+                .is_none()
+        );
+        assert!(
+            windows_touch_point(&contact(-1, TouchPhase::Down, 0.5, 0.5), 0, 0, 100, 100).is_none()
+        );
+        assert!(
+            windows_touch_point(&contact(0, TouchPhase::Down, 0.5, 0.5), 0, 0, 0, 100).is_none()
+        );
     }
 }
