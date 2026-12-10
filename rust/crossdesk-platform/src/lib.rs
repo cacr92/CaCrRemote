@@ -39,6 +39,8 @@ pub mod sdr_color;
 pub mod single_instance;
 pub mod video_resolution;
 pub mod windows_capture;
+pub mod windows_input;
+pub mod windows_privacy;
 
 pub use captured_nv12_frame::{CapturedFrame, FramePool};
 pub use windows_capture::{DisplayInfo, DisplayPresence, ScreenCaptureMethod};
