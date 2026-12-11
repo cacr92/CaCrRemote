@@ -1,0 +1,215 @@
+name: Tests
+
+# 仓库规则（见 rust/RULES.md「CI 触发门禁（最重要）」）：测试 CI 只在客户端版本号实际
+# 变化时执行，与 build.yml 共用同一道版本门禁。普通代码提交不会触发本
+# 工作流；需要临时验证时使用 workflow_dispatch。
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+    paths:
+      - "version.json"
+      - "scripts/version.py"
+      - "apps/desktop-tauri/src-tauri/tauri.conf.json"
+      - "apps/desktop-tauri/src-tauri/Cargo.toml"
+      - "apps/android/gradle.properties"
+      - "apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj"
+      - "apps/harmony/AppScope/app.json5"
+  pull_request:
+    paths:
+      - "version.json"
+      - "scripts/version.py"
+      - "apps/desktop-tauri/src-tauri/tauri.conf.json"
+      - "apps/desktop-tauri/src-tauri/Cargo.toml"
+      - "apps/android/gradle.properties"
+      - "apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj"
+      - "apps/harmony/AppScope/app.json5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XMAKE_MIN_VERSION: "3.1.1"
+
+jobs:
+  # 版本门禁：只有客户端版本号相对基线发生变化（或标签、手动运行）时，
+  # 下面所有测试任务才会执行。
+  version-check:
+    name: Check client version change
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check shared client version
+        run: python3 scripts/version.py check client
+      - name: Compare client version with the baseline
+        id: check
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # 版本事件：标签与手动运行直接放行。
+          if [[ "${GITHUB_REF}" == refs/tags/* || "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          baseline="${BEFORE}"
+          # 新分支首次推送、强推等情况下基线不可比较，改用与默认分支的
+          # merge-base；普通提交相对主干没有版本变化时仍然不运行。
+          if [[ -z "${baseline}" || "${baseline}" =~ ^0+$ ]] ||
+            ! git cat-file -e "${baseline}^{commit}" 2>/dev/null; then
+            baseline=""
+            if [[ -n "${DEFAULT_BRANCH}" ]]; then
+              baseline=$(git merge-base HEAD "origin/${DEFAULT_BRANCH}" 2>/dev/null || true)
+            fi
+          fi
+          if [[ -z "${baseline}" ]] || ! git cat-file -e "${baseline}:scripts/version.py" 2>/dev/null; then
+            echo "::warning::No comparable baseline; treating the client version as unchanged."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git worktree add --detach "${RUNNER_TEMP}/previous" "${baseline}" >/dev/null 2>&1; then
+            echo "::warning::Cannot read the baseline worktree; treating the client version as unchanged."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          trap 'git worktree remove --force "${RUNNER_TEMP}/previous" >/dev/null 2>&1 || true' EXIT
+          if ! previous=$(cd "${RUNNER_TEMP}/previous" && python3 scripts/version.py show client --field version); then
+            echo "::warning::The baseline version files cannot be read; treating the client version as unchanged."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          current=$(python3 scripts/version.py show client --field version)
+          if [[ "${previous}" == "${current}" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  rust:
+    name: Rust crates, difftest and fuzz
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cache xmake dependencies
+        uses: actions/cache@v5
+        with:
+          path: ~/.xmake/packages
+          key: "${{ runner.os }}-xmake-deps-ci-${{ github.run_id }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-deps-
+
+      - name: Ensure minimum Xmake version
+        uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: ${{ env.XMAKE_MIN_VERSION }}
+
+      - name: Build MiniRTC
+        run: |
+          xmake repo -u
+          xmake f --USE_CUDA=false -vyD
+          xmake b -vy minirtc
+
+      - name: Format, lint and test every crate
+        shell: bash
+        env:
+          MINIRTC_BUILD_DIR: ${{ github.workspace }}/build/macosx/arm64/release
+          CARGO_TARGET_DIR: ${{ github.workspace }}/build/rust-target
+        run: |
+          set -euo pipefail
+          for dir in rust/*/ apps/desktop-tauri/src-tauri/; do
+            [[ -f "${dir}Cargo.toml" ]] || continue
+            echo "::group::${dir}"
+            cargo fmt --manifest-path "${dir}Cargo.toml" -- --check
+            cargo clippy --manifest-path "${dir}Cargo.toml" --all-targets -- -D warnings
+            cargo test --manifest-path "${dir}Cargo.toml"
+            echo "::endgroup::"
+          done
+
+      - name: Differential test against the C++ oracle
+        env:
+          MINIRTC_BUILD_DIR: ${{ github.workspace }}/build/macosx/arm64/release
+        run: rust/difftest/run.sh
+
+      - name: Randomized differential fuzz
+        run: python3 rust/difftest/fuzz.py --seed 7 --count 2000
+
+  ui:
+    name: Desktop UI and end-to-end tests
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop-tauri/ui/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: apps/desktop-tauri/ui
+        run: npm ci
+
+      - name: Type-check
+        working-directory: apps/desktop-tauri/ui
+        run: npm run typecheck
+
+      - name: Unit tests with coverage
+        working-directory: apps/desktop-tauri/ui
+        run: npm run test:coverage
+
+      - name: Production build
+        working-directory: apps/desktop-tauri/ui
+        run: npm run build
+
+      - name: Install Playwright browser
+        working-directory: apps/desktop-tauri/ui
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end and visual tests
+        working-directory: apps/desktop-tauri/ui
+        run: npm run test:e2e
+
+      - name: Upload coverage and test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-test-reports
+          path: |
+            apps/desktop-tauri/ui/coverage/
+            apps/desktop-tauri/ui/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  python:
+    name: Python helper tests
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run version and release helper tests
+        run: |
+          python3 -m unittest discover -s scripts -t scripts -p 'test_*.py' -v
+          python3 -m unittest discover -s .github/scripts -t .github/scripts -p 'test_*.py' -v

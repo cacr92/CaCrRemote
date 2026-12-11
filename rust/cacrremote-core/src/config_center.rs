@@ -1912,6 +1912,7 @@ fn parse_json(section: &str, ini: &Ini, key: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
+    use super::SECTION;
     use super::{
         ConfigCenter, Language, LoadError, LoadMode, PrivacyScreenMode, ProxyMode, ProxySettings,
         StreamWindowSize, TurnMode, VideoEncodeFormat,
@@ -2395,6 +2396,56 @@ mod tests {
             false,
             false
         ));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_failed_atomic_write_removes_its_temporary_and_rolls_back() {
+        let root = directory("atomic-failure");
+        // Renaming the temporary file over a directory fails after the write.
+        let path = root.join("config.ini");
+        std::fs::create_dir(&path).unwrap();
+        let mut config = ConfigCenter::new(&path);
+        assert!(!config.set_language(Language::English));
+        assert_eq!(config.language(), Language::System);
+        let leftovers: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary file was not cleaned up");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_store_restores_the_previous_key_text() {
+        let (mut config, path) = center("store-rollback");
+        std::fs::write(&path, "[Settings]\nlanguage = 4\n").unwrap();
+        config.load(LoadMode::ReadOnly).unwrap();
+        assert_eq!(config.language(), Language::Japanese);
+        // The parent is a regular file, so the atomic write cannot succeed.
+        config.path = path.join("blocked").join("config.ini");
+        assert!(!config.set_language(Language::English));
+        assert_eq!(config.language(), Language::Japanese);
+        assert_eq!(config.ini.get(SECTION, "language"), Some("4"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn malformed_json_values_fall_back_to_defaults() {
+        let (mut config, path) = center("malformed-json");
+        std::fs::write(
+            &path,
+            "[Settings]\n\
+             clipboard_disabled_devices = not-json\n\
+             device_wheel_sensitivity = {broken\n\
+             device_stream_window_sizes = [1,2]\n",
+        )
+        .unwrap();
+        config.load(LoadMode::ReadOnly).unwrap();
+        assert!(config.is_device_clipboard_sync_enabled("phone"));
+        assert_eq!(config.wheel_sensitivity_percent("phone"), 100);
+        assert_eq!(config.stream_window_size("phone"), None);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

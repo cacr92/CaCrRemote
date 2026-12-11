@@ -2681,4 +2681,64 @@ mod tests {
         assert_eq!(settings.language_setting, 4);
         let _ = std::fs::remove_dir_all(&directory);
     }
+
+    #[test]
+    fn settings_dto_serializes_the_camel_case_ui_contract() {
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-desktop-settings-contract-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let config = cacrremote_core::config_center::ConfigCenter::open(
+            directory.join("config.ini"),
+            cacrremote_core::config_center::LoadMode::RepairFile,
+        )
+        .0;
+        let value = serde_json::to_value(SettingsDto::load(&config)).expect("settings json");
+        let object = value.as_object().expect("object");
+        for key in [
+            "languageSetting",
+            "directIpMode",
+            "enableIpDirect",
+            "ipDirectOnly",
+            "videoEncodeFormat",
+            "directStartBitrateBps",
+            "relayStartBitrateBps",
+            "forceRelay",
+            "desktopRealtimeRateControl",
+            "proxyMode",
+            "proxyUrl",
+            "proxyUsername",
+            "proxyCredential",
+            "signalServerHost",
+            "signalServerPort",
+            "selfHosted",
+            "autostart",
+            "daemon",
+            "privacyScreen",
+            "privacyLocalUnlock",
+            "privacyMode",
+            "lockOnDisconnect",
+            "trustedDevicesOnly",
+            "saveRemotePreviews",
+            "autoVirtualDisplay",
+            "pauseVideoWhenMinimized",
+            "useRemoteCursor",
+            "clipboardSync",
+            "muteLocalAudio",
+            "muteLocalAudioAvailable",
+            "fileTransferSavePath",
+            "swapMacosCtrlCmd",
+            "swapMacosCtrlCmdAvailable",
+        ] {
+            assert!(object.contains_key(key), "missing settings field {key}");
+        }
+        assert_eq!(object.len(), 33);
+        assert!(!object.contains_key("language_setting"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }

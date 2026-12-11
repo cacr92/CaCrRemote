@@ -28,6 +28,8 @@ python3 scripts/version.py check
 
 `Check component versions` GitHub Action 在 push、PR 和手动运行时执行全部检查。各构建工作流也会检查对应分组，不一致时停止。
 
+构建与测试工作流（`Build and Release`、`Tests`、`Build iOS`、`Build Android`）只在客户端版本号实际变化、推送 `v*` 标签或手动运行时执行构建与测试；普通代码提交不会启动它们。版本校验（`Check component versions`）仍会在版本源文件被修改时运行。需要在不改版本的情况下验证，手动触发对应工作流（`workflow_dispatch`）。
+
 ## 可管理的组件
 
 | 组件参数 | 版本来源及同步范围 |

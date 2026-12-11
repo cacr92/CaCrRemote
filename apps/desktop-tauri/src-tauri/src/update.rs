@@ -728,7 +728,10 @@ pub fn run_helper(_arguments: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode_component, parse_manifest, proxy_from_route, update_proxy, ProxySettings};
+    use super::{
+        encode_component, parse_manifest, proxy_from_route, update_proxy, ProxySettings,
+        UpdateCheckDto,
+    };
     use cacrremote_core::config_center::ProxyMode;
     use cacrremote_core::update_controller::ProxyRoute;
     use serde_json::json;
@@ -825,5 +828,32 @@ mod tests {
             ..route
         };
         assert!(proxy_from_route(&invalid).is_err());
+    }
+
+    #[test]
+    fn update_check_dto_serializes_the_camel_case_ui_contract() {
+        let dto = UpdateCheckDto {
+            status: "available".into(),
+            current_version: "1.0.0".into(),
+            version: "1.1.0".into(),
+            release_name: "Autumn".into(),
+            release_notes: "Notes".into(),
+            release_date: "2026-12-01".into(),
+            download_url: "https://example.com/cacrremote.pkg".into(),
+            envelope: "e30=".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(dto).expect("update check json"),
+            json!({
+                "status": "available",
+                "currentVersion": "1.0.0",
+                "version": "1.1.0",
+                "releaseName": "Autumn",
+                "releaseNotes": "Notes",
+                "releaseDate": "2026-12-01",
+                "downloadUrl": "https://example.com/cacrremote.pkg",
+                "envelope": "e30="
+            })
+        );
     }
 }

@@ -298,4 +298,68 @@ mod tests {
         };
         assert!(decode_file_transfer_ack(&encode_file_transfer_ack(&bad)).is_none());
     }
+
+    #[test]
+    fn decode_rejects_bad_magic_and_oversized_header_fields() {
+        let payload = b"data";
+        let encoded = encode_file_chunk(1, 0, payload.len() as u64, payload, None, true, true);
+        let mut bad_magic = encoded.clone();
+        bad_magic[0] ^= 0xff;
+        assert!(decode_file_chunk(&bad_magic).is_none());
+
+        let header = |name_len: u16, chunk_size: u32, offset: u64, total: u64| {
+            encode_chunk_header(&FileChunkHeader {
+                magic: FILE_CHUNK_MAGIC,
+                file_id: 1,
+                offset,
+                total_size: total,
+                chunk_size,
+                name_len,
+                flags: FILE_FLAG_FIRST,
+            })
+            .to_vec()
+        };
+        // name_len beyond the available buffer
+        assert!(decode_file_chunk(&header(100, 0, 0, 0)).is_none());
+        // chunk_size beyond the declared total
+        assert!(decode_file_chunk(&header(0, 8, 0, 4)).is_none());
+        // chunk_size beyond the payload actually present
+        let mut oversized = header(0, 100, 0, 100);
+        oversized.extend_from_slice(payload);
+        assert!(decode_file_chunk(&oversized).is_none());
+        // offset beyond total_size
+        assert!(decode_file_chunk(&header(0, 0, 5, 4)).is_none());
+    }
+
+    #[test]
+    fn decode_accepts_header_only_chunk_at_end_offset() {
+        let encoded = encode_file_chunk(1, 8, 8, &[], None, false, false);
+        let view = decode_file_chunk(&encoded).expect("decodes");
+        assert_eq!(view.header.offset, 8);
+        assert_eq!(view.header.total_size, 8);
+        assert!(view.payload.is_empty());
+        assert!(view.file_name.is_empty());
+    }
+
+    #[test]
+    fn encode_ignores_name_without_first_flag() {
+        let encoded = encode_file_chunk(3, 0, 5, b"hello", Some("name.txt"), false, false);
+        let view = decode_file_chunk(&encoded).expect("decodes");
+        assert_eq!(view.header.name_len, 0);
+        assert!(view.file_name.is_empty());
+        assert_eq!(view.header.flags, 0);
+        assert_eq!(view.payload, b"hello");
+    }
+
+    #[test]
+    fn ack_rejects_wrong_magic() {
+        let ack = FileTransferAck {
+            magic: FILE_CHUNK_MAGIC,
+            file_id: 1,
+            acked_offset: 0,
+            total_size: 10,
+            flags: 0,
+        };
+        assert!(decode_file_transfer_ack(&encode_file_transfer_ack(&ack)).is_none());
+    }
 }

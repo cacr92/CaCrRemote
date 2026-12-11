@@ -3383,6 +3383,20 @@ mod tests {
     }
 
     #[test]
+    fn a_callback_overflow_fails_before_any_queued_event_runs() {
+        let mut harness = harness();
+        harness.connect();
+        for _ in 0..MAX_EVENTS {
+            harness.callbacks.connection(ConnectionStatus::Gathering);
+        }
+        // The queue is full, so the next callback only flags the overflow.
+        harness.callbacks.connection(ConnectionStatus::Gathering);
+        harness.session.tick(Instant::now());
+        assert_eq!(harness.session.status()["state"], "failed");
+        assert_eq!(harness.session.status()["error"], "control_event_overflow");
+    }
+
+    #[test]
     fn host_information_reports_chunked_clipboard_support() {
         let mut harness = harness();
         harness.connect();
@@ -3572,6 +3586,27 @@ mod tests {
             .pop()
             .expect("stop request");
         assert_eq!(off["microphone"]["request_id"], request);
+    }
+
+    #[test]
+    fn a_windows_microphone_request_waits_for_the_driver() {
+        let mut harness = harness();
+        harness.connect();
+        let mut hello = host_action_for(HostPlatform::Windows, Vec::new());
+        if let Payload::HostInformation(info) = &mut hello.payload {
+            info.supports_microphone = true;
+        }
+        feed(&mut harness, hello);
+        assert_eq!(harness.session.host_platform(), HostPlatform::Windows);
+        harness.session.set_microphone(true).expect("request");
+        let started = Instant::now();
+        // Windows hosts may install the audio driver and ask for elevation.
+        harness.session.tick(started + Duration::from_secs(149));
+        assert!(harness.session.microphone().pending);
+        harness.session.tick(started + Duration::from_secs(151));
+        let view = harness.session.microphone();
+        assert!(!view.pending);
+        assert_eq!(view.error, "connection_timeout");
     }
 
     #[test]
@@ -3848,6 +3883,51 @@ mod tests {
         assert!(harness.session.connected());
         assert!(harness.recorder.joined.lock().unwrap().is_empty());
         assert!(!harness.sent().is_empty());
+    }
+
+    #[test]
+    fn a_registering_session_times_out_before_signaling_connects() {
+        let mut harness = harness();
+        harness
+            .session
+            .connect(
+                SessionOptions {
+                    log_directory: "/tmp".into(),
+                    timeout: Duration::from_secs(10),
+                    ..SessionOptions::default()
+                },
+                "123456789".into(),
+                "secret".into(),
+                Box::new(ArcTransport(Arc::clone(&harness.recorder))),
+            )
+            .expect("connect");
+        let started = Instant::now();
+        harness.session.tick(started + Duration::from_secs(9));
+        assert_eq!(harness.session.status()["state"], "registering");
+        harness.session.tick(started + Duration::from_secs(10));
+        assert_eq!(harness.session.status()["state"], "failed");
+        assert_eq!(harness.session.status()["error"], "signaling_timeout");
+    }
+
+    #[test]
+    fn a_direct_session_times_out_before_the_peer_connects() {
+        let mut harness = harness();
+        harness
+            .session
+            .connect_direct(
+                SessionOptions {
+                    log_directory: "/tmp".into(),
+                    timeout: Duration::from_secs(10),
+                    ..SessionOptions::default()
+                },
+                "host-peer".into(),
+                Box::new(ArcTransport(Arc::clone(&harness.recorder))),
+            )
+            .expect("connect_direct");
+        let started = Instant::now();
+        harness.session.tick(started + Duration::from_secs(10));
+        assert_eq!(harness.session.status()["state"], "failed");
+        assert_eq!(harness.session.status()["error"], "connection_timeout");
     }
 
     #[test]

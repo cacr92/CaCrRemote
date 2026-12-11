@@ -295,6 +295,8 @@ export interface HarnessOptions {
   trustedDevices?: TrustedDeviceDto[];
   /** Command-name response overrides applied before the app boots. */
   responses?: Record<string, unknown>;
+  /** Commands whose invocations reject, to exercise error paths. */
+  errors?: string[];
 }
 
 export interface TauriHarness {
@@ -338,7 +340,7 @@ export async function installTauriMock(
   };
 
   await page.addInitScript(
-    ({ responses }) => {
+    ({ responses, errors }) => {
       const calls: MockInvocation[] = [];
       const responsesByName: Record<string, unknown> = { ...responses };
       let gallery = responsesByName.gallery_snapshot as Record<string, unknown>;
@@ -365,6 +367,8 @@ export async function installTauriMock(
         "gallery_stream",
       ]);
 
+      const failing = new Set(errors);
+
       const invoke = async (command: string, args?: Record<string, unknown>) => {
         // Channels and other non-cloneable args are reduced to JSON so the
         // Node side can read the recorded calls.
@@ -375,6 +379,7 @@ export async function installTauriMock(
           recorded = null;
         }
         calls.push({ command, args: recorded as Record<string, unknown> | null });
+        if (failing.has(command)) throw new Error(`mock failure: ${command}`);
 
         if (command === "gallery_snapshot") {
           return Object.prototype.hasOwnProperty.call(responsesByName, command)
@@ -436,7 +441,7 @@ export async function installTauriMock(
         for (const handler of listeners.get(event) ?? []) handler({ payload });
       };
     },
-    { responses },
+    { responses, errors: options.errors ?? [] },
   );
 
   const calls = () =>

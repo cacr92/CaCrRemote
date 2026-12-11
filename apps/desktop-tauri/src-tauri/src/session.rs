@@ -2104,4 +2104,113 @@ mod tests {
         assert!(encoded.len() > 32);
         assert!(!encoded.contains(' '));
     }
+
+    #[test]
+    fn session_snapshot_serializes_the_camel_case_ui_contract() {
+        let mut snapshot = SessionSnapshot::default();
+        snapshot.displays.push(DisplaySnapshot {
+            index: 1,
+            name: "Built-in".into(),
+            width: 1920,
+            height: 1080,
+        });
+        snapshot
+            .display_resolution
+            .modes
+            .push(ResolutionModeSnapshot {
+                width: 1920,
+                height: 1080,
+            });
+        snapshot.display_resolution.current = ResolutionModeSnapshot {
+            width: 1920,
+            height: 1080,
+        };
+        snapshot.video_settings.frame_rates.push(60);
+
+        let value = serde_json::to_value(snapshot).expect("session snapshot json");
+        let object = value.as_object().expect("object");
+        for key in [
+            "signal",
+            "peerId",
+            "connection",
+            "remoteId",
+            "localEndpoint",
+            "remoteEndpoint",
+            "inboundBitrate",
+            "outboundBitrate",
+            "rttMs",
+            "srtp",
+            "displays",
+            "display",
+            "displayResolution",
+            "videoSettings",
+            "privacy",
+            "swapModifier",
+            "hostPlatform",
+            "textInput",
+            "microphone",
+        ] {
+            assert!(object.contains_key(key), "missing session field {key}");
+        }
+        assert_eq!(object.len(), 19);
+        assert!(!object.contains_key("peer_id"));
+
+        let display = object["displays"][0].as_object().expect("display");
+        for key in ["index", "name", "width", "height"] {
+            assert!(display.contains_key(key), "missing display field {key}");
+        }
+
+        let resolution = object["displayResolution"].as_object().expect("resolution");
+        for key in [
+            "supported",
+            "pending",
+            "failed",
+            "modes",
+            "current",
+            "selected",
+        ] {
+            assert!(
+                resolution.contains_key(key),
+                "missing resolution field {key}"
+            );
+        }
+        assert!(resolution["current"].get("width").is_some());
+        assert!(resolution["modes"][0].get("height").is_some());
+
+        let video = object["videoSettings"].as_object().expect("video");
+        for key in [
+            "supported",
+            "pending",
+            "failed",
+            "saveFailed",
+            "quality",
+            "frameRate",
+            "preference",
+            "frameRates",
+        ] {
+            assert!(video.contains_key(key), "missing video field {key}");
+        }
+
+        let privacy = object["privacy"].as_object().expect("privacy");
+        for key in [
+            "received",
+            "active",
+            "enabled",
+            "off",
+            "unsupported",
+            "canToggle",
+            "canLock",
+            "unlockNotice",
+        ] {
+            assert!(privacy.contains_key(key), "missing privacy field {key}");
+        }
+
+        let microphone = object["microphone"].as_object().expect("microphone");
+        for key in ["supported", "state", "pending", "active", "error"] {
+            assert!(
+                microphone.contains_key(key),
+                "missing microphone field {key}"
+            );
+        }
+    }
 }

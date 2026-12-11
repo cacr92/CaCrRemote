@@ -1287,3 +1287,42 @@ CI 任务或脚本 `includes()`/`add_requires()`。`localization/catalog.json` �
 
 **后果**：仓库不再携带已删除桌面的构建输入；`python3 localization/generate.py
 --check` 仍通过，Rust/Tauri 构建与测试不受影响。
+
+## ADR-048 CI 只在客户端版本号变化时执行
+
+**状态**：已接受（2026-12-11）
+
+**背景**：新增的测试工作流曾按普通 push/PR 与代码路径触发，与仓库既有的
+`build.yml` 门禁不一致：任何人改一行 UI 或 Rust 代码都会启动 MiniRTC 构建、
+九个 crate 的 fmt/clippy/test、差分测试和 Playwright，成本高且与发布节奏脱节。
+用户明确要求：CI 的触发永远只在客户端版本号变化时发生。
+
+**决策**：
+- 所有构建与测试工作流（`ci.yml`、`build.yml`、`build-ios.yml`、
+  `build-android.yml`）使用同一判定原则：`version-check` 比较基线与当前
+  `python3 scripts/version.py show client --field version`，版本号相同就跳过
+  全部构建/测试任务。`ci.yml` 额外支持 `pull_request`（基线取
+  `pull_request.base.sha`）。
+- 触发路径只保留版本源文件：`version.json`、`scripts/version.py`、桌面
+  `tauri.conf.json` 与 `Cargo.toml`、Android `gradle.properties`、iOS
+  `project.pbxproj`、HarmonyOS `app.json5`。`ci.yml` 新增的路径过滤按此执行，
+  `build-ios.yml`/`build-android.yml` 原先包含移动端源码的 PR 路径也收敛到
+  同一清单（版本未变时它们本来就不会构建）。
+- 放行条件只有：版本号不同、推送 `v*` 标签、`workflow_dispatch`。新分支首次
+  推送、强推等 `github.event.before` 不可用的情况，所有工作流改用当前提交与
+  默认分支的 `merge-base` 作为基线；仍无法比较时按“未变化”处理，普通提交
+  不会因为“无法判断”而运行。
+- 所有测试任务（Rust、UI、Python）都 `needs: version-check` 并检查
+  `changed == 'true'`。
+- 顺带修正 `ci.yml` 与 `build.yml` 里不存在的 `actions/oyyacby@v4` 引用，
+  统一为 `actions/setup-node@v4` / `actions/setup-python@v6`。
+
+**后果**：普通代码提交不再触发任何构建或测试；准备发布时执行
+`scripts/version.py` 修改版本并推送，构建与全量测试同时开始。新增 CI 任务
+必须接入同一门禁；规则写入 `rust/RULES.md` 的“CI 触发门禁（最重要）”一节。
+
+## ADR-049: Attest 6 families: export, command, flag, route, env, error-path
+Status: accepted (2026-12-11)
+Context: the ledger cannot prove these families complete (`export`: partial, 4 listed, 341 not listed; `command`: unknown, 0 listed, 341 not listed; `flag`: unknown, 0 listed, 341 not listed; `route`: unknown, 0 listed, 341 not listed; `env`: unknown, 0 listed, 341 not listed; `error-path`: unknown, 0 listed, 341 not listed)
+Decision: attested by a person, because The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope. Re-attested unchanged after adding test-only sources.
+Consequences: `app lift` accepts the families as they are listed today; the attestation stops holding as soon as the ledger of any of them changes, and a new one is then needed

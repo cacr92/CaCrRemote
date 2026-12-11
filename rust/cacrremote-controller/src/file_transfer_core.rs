@@ -1048,9 +1048,13 @@ mod tests {
     }
 
     fn ack(total: u64, offset: u64, flags: u32) -> Vec<u8> {
+        ack_for(7, total, offset, flags)
+    }
+
+    fn ack_for(file_id: u32, total: u64, offset: u64, flags: u32) -> Vec<u8> {
         encode_file_transfer_ack(&FileTransferAck {
             magic: FILE_ACK_MAGIC,
-            file_id: 7,
+            file_id,
             acked_offset: offset,
             total_size: total,
             flags,
@@ -1371,5 +1375,192 @@ mod tests {
                 session,
             )
         }
+    }
+
+    #[test]
+    fn stalled_outgoing_transfer_fails() {
+        let root = tmp_root("stall");
+        let source = root.join("a.bin");
+        fs::write(&source, vec![1u8; 10]).unwrap();
+        let (harness, session) = Harness::new();
+        let t0 = Instant::now();
+        assert!(session.start_with_id(&source, b"a.bin", t0, 26));
+        assert!(session.pump(t0));
+        assert!(session.sending());
+        assert!(!session.pump(t0 + Duration::from_secs(31)));
+        assert_eq!(session.snapshot().status, Status::Failed);
+        assert!(harness
+            .events()
+            .iter()
+            .any(|(name, value, sending, _)| name == b"a.bin" && *value == -1.0 && *sending));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failing_transport_fails_the_send() {
+        let root = tmp_root("send-fail");
+        let source = root.join("a.bin");
+        fs::write(&source, b"data").unwrap();
+        let events: Events = Arc::new(Mutex::new(Vec::new()));
+        let recorded = events.clone();
+        let session = Session::new(
+            Some(Arc::new(|_: &str, _: &[u8]| -1)),
+            Some(Arc::new(
+                move |name: &[u8], value: f64, sending: bool, _: &Path| {
+                    recorded
+                        .lock()
+                        .unwrap()
+                        .push((name.to_vec(), value, sending, PathBuf::new()));
+                },
+            )),
+            None,
+            Options::default(),
+        );
+        let t0 = Instant::now();
+        assert!(session.start_with_id(&source, b"a.bin", t0, 27));
+        assert!(session.pump(t0));
+        assert_eq!(session.snapshot().status, Status::Failed);
+        assert!(!session.sending());
+        assert!(!session.pump(t0));
+        assert!(events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(name, value, sending, _)| name == b"a.bin" && *value == -1.0 && *sending));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn error_ack_fails_the_send() {
+        let root = tmp_root("error-ack");
+        let source = root.join("a.txt");
+        fs::write(&source, b"hello").unwrap();
+        let (_, session) = Harness::new();
+        let t0 = Instant::now();
+        assert!(session.start_with_id(&source, b"a.txt", t0, 7));
+        assert!(session.pump(t0));
+        session.ack(&ack(5, 5, 2), t0);
+        assert_eq!(session.snapshot().status, Status::Failed);
+        assert!(!session.sending());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn invalid_acks_are_ignored() {
+        let root = tmp_root("bad-ack");
+        let source = root.join("big.bin");
+        let total = 100_000u64;
+        fs::write(&source, vec![2u8; total as usize]).unwrap();
+        let (harness, session) = Harness::new();
+        let t0 = Instant::now();
+        assert!(session.start_with_id(&source, b"big.bin", t0, 7));
+        assert!(session.pump(t0));
+        // Wrong file id, wrong total, an offset beyond the bytes sent, unknown
+        // flag bits, and a completion flag before the last chunk was sent.
+        session.ack(&ack_for(8, total, 65_536, 0), t0);
+        session.ack(&ack(total - 1, 65_536, 0), t0);
+        session.ack(&ack(total, 70_000, 0), t0);
+        session.ack(&ack(total, 65_536, 4), t0);
+        session.ack(&ack(total, 65_536, 1), t0);
+        assert!(session.sending());
+        assert_eq!(session.snapshot().acknowledged, 0);
+
+        session.ack(&ack(total, 65_536, 0), t0);
+        assert_eq!(session.snapshot().acknowledged, 65_536);
+        let reported = harness.events().len();
+        // A duplicate acknowledgement does not report progress again.
+        session.ack(&ack(total, 65_536, 0), t0);
+        assert_eq!(session.snapshot().acknowledged, 65_536);
+        assert_eq!(harness.events().len(), reported);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn oversized_total_size_is_rejected() {
+        let root = tmp_root("huge");
+        let out = root.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let (harness, session) = Harness::new();
+        session.set_directory(out.clone());
+        let t0 = Instant::now();
+        let chunk = encode_file_chunk(
+            22,
+            0,
+            i64::MAX as u64 + 1,
+            b"x",
+            Some("big.bin"),
+            true,
+            true,
+        );
+        assert!(!chunk.is_empty());
+        assert!(!session.receive(&chunk, t0));
+        let ack = ack_of(&harness.packets().last().unwrap().1);
+        assert_eq!(ack.flags, 2);
+        assert_eq!(ack.file_id, 22);
+        assert!(fs::read_dir(&out).unwrap().next().is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn invalid_header_flags_are_rejected() {
+        let root = tmp_root("bad-flags");
+        let out = root.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let (harness, session) = Harness::new();
+        session.set_directory(out.clone());
+        let t0 = Instant::now();
+        let mut chunk = encode_file_chunk(23, 0, 5, b"hello", Some("a.txt"), true, true);
+        chunk[30] = 0x08; // unknown flag bits outside FIRST/LAST
+        assert!(!session.receive(&chunk, t0));
+        let ack = ack_of(&harness.packets().last().unwrap().1);
+        assert_eq!(ack.flags, 2);
+        assert!(fs::read_dir(&out).unwrap().next().is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn first_chunk_with_nonzero_offset_is_rejected() {
+        let root = tmp_root("first-offset");
+        let out = root.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let (harness, session) = Harness::new();
+        session.set_directory(out.clone());
+        let t0 = Instant::now();
+        let chunk = encode_file_chunk(24, 5, 10, b"hello", Some("a.txt"), true, false);
+        assert!(!session.receive(&chunk, t0));
+        assert_eq!(ack_of(&harness.packets().last().unwrap().1).flags, 2);
+        assert!(fs::read_dir(&out).unwrap().next().is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_non_last_chunk_is_rejected() {
+        let root = tmp_root("empty");
+        let out = root.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let (harness, session) = Harness::new();
+        session.set_directory(out.clone());
+        let t0 = Instant::now();
+        let chunk = encode_file_chunk(25, 0, 10, b"", Some("a.txt"), true, false);
+        assert!(!session.receive(&chunk, t0));
+        assert_eq!(ack_of(&harness.packets().last().unwrap().1).flags, 2);
+        assert!(fs::read_dir(&out).unwrap().next().is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn padded_chunk_size_mismatch_is_rejected() {
+        let root = tmp_root("padded");
+        let out = root.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let (harness, session) = Harness::new();
+        session.set_directory(out.clone());
+        let t0 = Instant::now();
+        let mut chunk = encode_file_chunk(26, 0, 5, b"hello", Some("a.txt"), true, true);
+        chunk.push(0);
+        assert!(!session.receive(&chunk, t0));
+        assert_eq!(ack_of(&harness.packets().last().unwrap().1).flags, 2);
+        assert!(fs::read_dir(&out).unwrap().next().is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -2,6 +2,15 @@
 
 本文件记录每个单元都必须遵守的规则。用户每次纠正行为后立即追加，后续单元与后续代理必须遵守。
 
+## CI 触发门禁（最重要）
+
+**仓库的所有构建与测试任务都只在客户端版本号实际变化时执行（版本事件）。** 普通代码提交不会启动任何构建或测试，这是用户的硬性要求，不是优化建议。
+
+- 每个构建/测试工作流都有 `version-check` 任务：比较基线与当前 `python3 scripts/version.py show client --field version`，结果相同就跳过全部构建/测试任务。允许直接放行的只有两类：推送 `v*` 标签（发布事件）和 `workflow_dispatch`（人工显式触发）。新分支首次推送、强推等拿不到 `github.event.before` 的情况，改用当前提交与默认分支的 `merge-base` 作为基线；仍无法比较时按“未变化”处理，绝不因“无法判断”而运行普通提交。
+- 所有工作流的 `push`/`pull_request` 触发路径只允许这七个版本相关文件：`version.json`（更新清单）、`scripts/version.py`（版本工具）、`apps/desktop-tauri/src-tauri/tauri.conf.json`、`apps/desktop-tauri/src-tauri/Cargo.toml`、`apps/android/gradle.properties`、`apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj`、`apps/harmony/AppScope/app.json5`。不得加入 `rust/**`、`libs/**`、`apps/desktop-tauri/ui/**` 等代码路径。
+- 新增测试、构建或发布任务时，必须 `needs: version-check` 并带 `if: needs.version-check.outputs.changed == 'true'`；不得为了“让 PR 有测试”而绕过版本门禁。
+- 需要在不改版本的情况下验证时，手动触发对应工作流（`workflow_dispatch`）；修改本约定必须先写 `rust/DECISIONS.md` 并说明理由。
+
 ## 流程
 
 1. 所有迁移工作在隔离工作树 `../CaCrRemote-rust`（分支 `rust-migration`）内推进；全部单元通过测试后才合并到 `main` 并推送。
