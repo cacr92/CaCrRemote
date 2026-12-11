@@ -61,6 +61,8 @@ export const sampleSettings: SettingsDto = {
   fileTransferSavePath: "/tmp/downloads",
   swapMacosCtrlCmd: false,
   swapMacosCtrlCmdAvailable: true,
+  macosImmersiveFullscreen: true,
+  macosImmersiveFullscreenAvailable: true,
 };
 
 export const idleSession: SessionSnapshot = {
@@ -128,8 +130,8 @@ export function connectedSession(overrides: Partial<SessionSnapshot> = {}): Sess
     inboundBitrate: 250000,
     rttMs: 12.4,
     displays: [
-      { index: 0, name: "Built-in", width: 1920, height: 1080 },
-      { index: 1, name: "External", width: 2560, height: 1440 },
+      { index: 0, name: "Built-in", left: 0, top: 0, right: 1920, bottom: 1080 },
+      { index: 1, name: "External", left: 1920, top: 0, right: 4480, bottom: 1440 },
     ],
     display: 1,
     displayResolution: {

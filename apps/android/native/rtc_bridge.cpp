@@ -442,7 +442,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* java_vm, void*) {
   if (MiniRtcSetAndroidJavaVm(java_vm) != 0) return JNI_ERR;
   return JNI_VERSION_1_6;
 }
-#define JNI_METHOD(name) Java_cn_cacrremote_mobile_NativeSession_##name
+#define JNI_METHOD(name) Java_com_cacr92_cacrremote_NativeSession_##name
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nGenerateTrustKey)(JNIEnv* env, jclass) {
   try {
     auto seed = mobile_controller::DeviceTrustIdentity::GeneratePrivateKey();

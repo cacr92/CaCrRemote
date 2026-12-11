@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { i18n, languageIndexFromSetting } from "../lib/i18n";
 import { createTauriApi } from "../lib/tauri";
 import type { TauriApi, TauriChannel } from "../lib/tauri";
-import { fileStateLabel, toArrayBuffer } from "../lib/format";
+import { fileStateLabel, remoteDropPoint, toArrayBuffer } from "../lib/format";
 import { isValidLanPassword, normalizeLanPassword, parseLanPort } from "../lib/lan";
 import { diagnosticsErrorMessage, describeUpdate, updateStateView } from "../lib/update";
 import type {
@@ -1343,22 +1343,56 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
       const paths = Array.isArray(drop.paths) ? drop.paths : [];
       const current = sessionRef.current;
       if (!paths.length || !current || current.signal !== "connected") return;
+      const queueFiles = () => {
+        api
+          .invoke<number>("session_files", { paths })
+          .then((queued) => {
+            if (!queued) showToast(i18n.t("未连接"), true);
+          })
+          .catch((error) => showToast(String(error), true));
+      };
       if (drop.position) {
         const scale = window.devicePixelRatio || 1;
-        const target = document.elementFromPoint(
-          drop.position.x / scale,
-          drop.position.y / scale,
-        );
-        if (!target || target !== canvasRef.current) return;
+        const clientX = drop.position.x / scale;
+        const clientY = drop.position.y / scale;
+        const canvas = canvasRef.current;
+        if (!canvas || document.elementFromPoint(clientX, clientY) !== canvas) return;
+        // Only the macOS host resolves a Finder window at the drop point.
+        const display =
+          current.hostPlatform === "macos"
+            ? current.displays.find((entry) => entry.index === current.display)
+            : undefined;
+        const point = display
+          ? remoteDropPoint(clientX, clientY, canvas.getBoundingClientRect(), display)
+          : null;
+        if (point) {
+          const operationId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+          void (async () => {
+            try {
+              await api.invoke("session_file_browser", {
+                request: {
+                  operation: "copy_to_point",
+                  operation_id: operationId,
+                  paths,
+                  x: point.x,
+                  y: point.y,
+                },
+              });
+            } catch {
+              // Older hosts can only deliver to their default destination.
+              queueFiles();
+              return;
+            }
+            fileOperationRef.current = operationId;
+            setFileBrowser((state) => ({ ...state, operationActive: true }));
+            await pollOperation(operationId);
+          })();
+          return;
+        }
       }
-      api
-        .invoke<number>("session_files", { paths })
-        .then((queued) => {
-          if (!queued) showToast(i18n.t("未连接"), true);
-        })
-        .catch((error) => showToast(String(error), true));
+      queueFiles();
     },
-    [api, sessionRef, showToast],
+    [api, pollOperation, sessionRef, showToast],
   );
 
   const selectView = useCallback(
@@ -1628,6 +1662,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     readListing,
     downloadEntry,
     uploadFiles,
+    transferFiles: startFileOperation,
     cancelFileOperation,
     updateStatus,
     updateState,

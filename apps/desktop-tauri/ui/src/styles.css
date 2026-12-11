@@ -684,6 +684,23 @@ input[type="radio"] {
   background: rgba(0, 0, 0, 0.55);
 }
 
+.file-browser-panes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.file-browser-pane {
+  min-width: 0;
+}
+
+.file-browser-pane code {
+  display: block;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
 .file-browser-list {
   display: flex;
   flex-direction: column;

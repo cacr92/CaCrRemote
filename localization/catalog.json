@@ -17331,6 +17331,34 @@
       "pt-BR": "Nenhuma sessão conectada",
       "tr": "Bağlı oturum yok",
       "he": "אין הפעלות מחוברות"
+    },
+    "本机文件": {
+      "zh-Hans": "本机文件",
+      "en": "Local files",
+      "ru": "Локальные файлы",
+      "zh-Hant": "本機檔案",
+      "ja": "ローカルファイル",
+      "ko": "로컬 파일",
+      "de": "Lokale Dateien",
+      "fr": "Fichiers locaux",
+      "es": "Archivos locales",
+      "pt-BR": "Arquivos locais",
+      "tr": "Yerel dosyalar",
+      "he": "קבצים מקומיים"
+    },
+    "上传选中": {
+      "zh-Hans": "上传选中",
+      "en": "Upload selected",
+      "ru": "Загрузить выбранное",
+      "zh-Hant": "上傳所選",
+      "ja": "選択項目をアップロード",
+      "ko": "선택 항목 업로드",
+      "de": "Auswahl hochladen",
+      "fr": "Téléverser la sélection",
+      "es": "Subir selección",
+      "pt-BR": "Enviar selecionados",
+      "tr": "Seçilenleri yükle",
+      "he": "העלה נבחרים"
     }
   },
   "desktop": {

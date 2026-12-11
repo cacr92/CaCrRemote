@@ -170,6 +170,7 @@ export interface AppContextValue {
   readListing(path: string): void;
   downloadEntry(path: string): void;
   uploadFiles(): void;
+  transferFiles(operation: "upload" | "download", paths: string[], destination: string): Promise<void>;
   cancelFileOperation(): void;
 
   updateStatus: string;

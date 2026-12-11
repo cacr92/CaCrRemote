@@ -159,6 +159,23 @@ export function pointerPosition(
   };
 }
 
+/// Maps a window point onto the remote display's screen coordinates.
+export function remoteDropPoint(
+  clientX: number,
+  clientY: number,
+  bounds: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  display: { left: number; top: number; right: number; bottom: number },
+): { x: number; y: number } | null {
+  const width = display.right - display.left;
+  const height = display.bottom - display.top;
+  if (bounds.width <= 0 || bounds.height <= 0 || width <= 0 || height <= 0) return null;
+  const { x, y } = pointerPosition(clientX, clientY, bounds);
+  return {
+    x: display.left + Math.min(Math.floor(x * width), width - 1),
+    y: display.top + Math.min(Math.floor(y * height), height - 1),
+  };
+}
+
 function isArrayBufferView(value: unknown): value is ArrayBufferView {
   return typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value);
 }

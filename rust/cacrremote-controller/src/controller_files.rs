@@ -349,9 +349,21 @@ impl ControllerFiles {
             }
             return Ok(state.lock().clone_snapshot());
         }
-        if command != "upload" && command != "download" {
+        if command != "upload" && command != "download" && command != "copy_to_point" {
             return Err("INVALID_ARGUMENT".into());
         }
+        let point = if command == "copy_to_point" {
+            let x = request.get("x").and_then(Value::as_i64);
+            let y = request.get("y").and_then(Value::as_i64);
+            match (x, y) {
+                (Some(x), Some(y)) if i32::try_from(x).is_ok() && i32::try_from(y).is_ok() => {
+                    Some((x as i32, y as i32))
+                }
+                _ => return Err("INVALID_ARGUMENT".into()),
+            }
+        } else {
+            None
+        };
         let operation = request
             .get("operation_id")
             .and_then(Value::as_str)
@@ -365,12 +377,20 @@ impl ControllerFiles {
             .map(|path| path.as_str().map(str::to_string))
             .collect::<Option<Vec<String>>>()
             .ok_or("INVALID_ARGUMENT")?;
-        let mut destination = request
-            .get("destination")
-            .and_then(Value::as_str)
-            .ok_or("INVALID_ARGUMENT")?
-            .to_string();
-        if paths.is_empty() || paths.len() > 256 || operation.is_empty() || destination.is_empty() {
+        let mut destination = match point {
+            // The host resolves the destination from the drop point.
+            Some(_) => String::new(),
+            None => request
+                .get("destination")
+                .and_then(Value::as_str)
+                .ok_or("INVALID_ARGUMENT")?
+                .to_string(),
+        };
+        if paths.is_empty()
+            || paths.len() > 256
+            || operation.is_empty()
+            || (point.is_none() && destination.is_empty())
+        {
             return Err("INVALID_ARGUMENT".into());
         }
         if command == "download" {
@@ -417,7 +437,11 @@ impl ControllerFiles {
             inner.uploads.clear();
         }
         if let Some(browser) = state.browser.get() {
-            browser.copy(&operation, &paths, &destination, command == "download", "");
+            if let Some((x, y)) = point {
+                browser.copy_to_point(&operation, paths, x, y, Some(Arc::new(|| {})), &operation);
+            } else {
+                browser.copy(&operation, &paths, &destination, command == "download", "");
+            }
         }
         Ok(json!({ "operation_id": operation, "state": "preparing" }))
     }
@@ -916,6 +940,56 @@ mod tests {
         // Without a transfer id the prepare request carries no per-file name.
         assert!(value["items"][0].get("name").is_none());
         assert_ne!(value["items"][0]["file_id"], 0);
+        drop(files);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dropping_asks_the_host_for_the_destination_directory() {
+        let root = std::env::temp_dir().join(format!("cacrremote-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let source = root.join("note.txt");
+        std::fs::write(&source, b"payload").unwrap();
+        let sent = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let captured = Arc::clone(&sent);
+        let files = ControllerFiles::new(Arc::new(move |stream, message| {
+            lock(&captured).push((stream.to_string(), message.to_string()));
+            true
+        }));
+        let command = json!({
+            "operation": "copy_to_point",
+            "operation_id": "op",
+            "paths": [utf8(&source)],
+            "x": 640,
+            "y": 360,
+        });
+        assert_eq!(files.command(&command).unwrap()["state"], "preparing");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut request = None;
+        while Instant::now() < deadline && request.is_none() {
+            files.tick();
+            request = lock(&sent)
+                .iter()
+                .find(|(_, message)| message.contains("\"op\":\"drop_directory\""))
+                .map(|(_, message)| message.clone());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let value: Json =
+            serde_json::from_str(&request.expect("drop_directory was not sent")).unwrap();
+        assert_eq!(value["x"], 640);
+        assert_eq!(value["y"], 360);
+        assert_eq!(
+            files
+                .command(&json!({
+                    "operation": "copy_to_point",
+                    "operation_id": "bad",
+                    "paths": [utf8(&source)],
+                    "x": 1,
+                }))
+                .unwrap_err(),
+            "INVALID_ARGUMENT"
+        );
         drop(files);
         let _ = std::fs::remove_dir_all(&root);
     }

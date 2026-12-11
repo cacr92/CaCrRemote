@@ -222,6 +222,8 @@ struct SettingsDto {
     file_transfer_save_path: String,
     swap_macos_ctrl_cmd: bool,
     swap_macos_ctrl_cmd_available: bool,
+    macos_immersive_fullscreen: bool,
+    macos_immersive_fullscreen_available: bool,
 }
 
 impl SettingsDto {
@@ -266,6 +268,8 @@ impl SettingsDto {
             file_transfer_save_path: config.file_transfer_save_path().to_string(),
             swap_macos_ctrl_cmd: config.is_swap_macos_ctrl_cmd(),
             swap_macos_ctrl_cmd_available: cacrremote_controller::macos_modifier_swap::SUPPORTED,
+            macos_immersive_fullscreen: config.is_macos_immersive_fullscreen_enabled(),
+            macos_immersive_fullscreen_available: cfg!(target_os = "macos"),
         }
     }
 
@@ -308,6 +312,9 @@ impl SettingsDto {
         config.set_clipboard_sync_enabled(self.clipboard_sync);
         config.set_mute_local_audio(self.mute_local_audio);
         config.set_swap_macos_ctrl_cmd(self.swap_macos_ctrl_cmd);
+        if config.is_macos_immersive_fullscreen_enabled() != self.macos_immersive_fullscreen {
+            config.set_macos_immersive_fullscreen(self.macos_immersive_fullscreen);
+        }
         if !config.set_file_transfer_save_path(&self.file_transfer_save_path) {
             return Err("Invalid file save path".into());
         }
@@ -410,6 +417,66 @@ struct BuildInfo {
 fn settings(state: tauri::State<'_, AppState>) -> Result<SettingsDto, String> {
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
     Ok(SettingsDto::load(&config))
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PermissionStatusDto {
+    accessibility: bool,
+    screen_recording: bool,
+    migration_running: bool,
+    migration_failed: bool,
+}
+
+#[tauri::command]
+fn macos_permission_status() -> PermissionStatusDto {
+    #[cfg(target_os = "macos")]
+    {
+        let status = cacrremote_platform::macos_permissions::status();
+        PermissionStatusDto {
+            accessibility: status.accessibility,
+            screen_recording: status.screen_recording,
+            migration_running: status.migration_running,
+            migration_failed: status.migration_failed,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    PermissionStatusDto::default()
+}
+
+/// `kind` is `screen` or `accessibility`.
+#[tauri::command]
+fn macos_request_permission(kind: String) {
+    #[cfg(target_os = "macos")]
+    {
+        use cacrremote_platform::macos_permissions::PermissionKind;
+        let kind = if kind == "accessibility" {
+            PermissionKind::Accessibility
+        } else {
+            PermissionKind::ScreenCapture
+        };
+        cacrremote_platform::macos_permissions::request(kind);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = kind;
+}
+
+#[tauri::command]
+fn macos_retry_permission_migration() {
+    #[cfg(target_os = "macos")]
+    cacrremote_platform::macos_permissions::start_migration(true);
+}
+
+#[cfg(target_os = "macos")]
+fn sync_immersive_fullscreen(window: &tauri::Window) {
+    let enabled = window
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|config| config.is_macos_immersive_fullscreen_enabled())
+        .unwrap_or(true);
+    let fullscreen = window.is_fullscreen().unwrap_or(false);
+    cacrremote_platform::macos_window::set_immersive_fullscreen(fullscreen && enabled);
 }
 
 #[tauri::command]
@@ -869,6 +936,75 @@ fn session_files(
     let session = state.session_for(window.label());
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(Into::into).collect();
     session.queue_files(&paths)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalEntryDto {
+    name: String,
+    path: String,
+    directory: bool,
+    size: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalListingDto {
+    path: String,
+    parent: String,
+    entries: Vec<LocalEntryDto>,
+}
+
+/// Lists a local directory for the file browser's left pane.
+#[tauri::command]
+fn local_directory(path: Option<String>) -> Result<LocalListingDto, String> {
+    let home = std::env::var("HOME").map_err(|_| "HOME unavailable")?;
+    let requested = path.filter(|value| !value.is_empty()).unwrap_or(home);
+    if requested.contains('\0') || !requested.starts_with('/') {
+        return Err("INVALID_PATH".into());
+    }
+    let directory = std::path::Path::new(&requested);
+    if !directory.is_dir() {
+        return Err("NOT_A_DIRECTORY".into());
+    }
+    let canonical = directory
+        .canonicalize()
+        .unwrap_or_else(|_| directory.to_path_buf());
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(&canonical)
+        .map_err(|error| error.to_string())?
+        .flatten()
+    {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_dir() && !metadata.is_file() {
+            continue;
+        }
+        if entries.len() >= 512 {
+            break;
+        }
+        entries.push(LocalEntryDto {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            path: entry.path().to_string_lossy().into_owned(),
+            directory: metadata.is_dir(),
+            size: if metadata.is_dir() { 0 } else { metadata.len() },
+        });
+    }
+    entries.sort_by(|left, right| {
+        right
+            .directory
+            .cmp(&left.directory)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+    Ok(LocalListingDto {
+        path: canonical.to_string_lossy().into_owned(),
+        parent: canonical
+            .parent()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        entries,
+    })
 }
 
 #[tauri::command]
@@ -2300,6 +2436,8 @@ pub fn run() {
         .manage(state)
         .setup(|app| {
             install_tray(app)?;
+            #[cfg(target_os = "macos")]
+            cacrremote_platform::macos_permissions::start_migration(false);
             #[cfg(target_os = "windows")]
             {
                 let enabled_handle = app.handle().clone();
@@ -2403,12 +2541,26 @@ pub fn run() {
                 if let Ok(mut pending) = state.pending.lock() {
                     pending.remove(window.label());
                 };
+                #[cfg(target_os = "macos")]
+                if window.label() != "main" {
+                    sync_immersive_fullscreen(window);
+                }
+            }
+            tauri::WindowEvent::Resized(_) =>
+            {
+                #[cfg(target_os = "macos")]
+                if window.label() != "main" {
+                    sync_immersive_fullscreen(window);
+                }
             }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             settings,
             save_settings,
+            macos_permission_status,
+            macos_request_permission,
+            macos_retry_permission_migration,
             localization_catalog,
             identity,
             trusted_devices,
@@ -2420,6 +2572,7 @@ pub fn run() {
             session_snapshot,
             session_files,
             session_files_cancel,
+            local_directory,
             session_file_progress,
             session_status,
             recent_connections,
@@ -2734,10 +2887,12 @@ mod tests {
             "fileTransferSavePath",
             "swapMacosCtrlCmd",
             "swapMacosCtrlCmdAvailable",
+            "macosImmersiveFullscreen",
+            "macosImmersiveFullscreenAvailable",
         ] {
             assert!(object.contains_key(key), "missing settings field {key}");
         }
-        assert_eq!(object.len(), 33);
+        assert_eq!(object.len(), 35);
         assert!(!object.contains_key("language_setting"));
         let _ = std::fs::remove_dir_all(&directory);
     }

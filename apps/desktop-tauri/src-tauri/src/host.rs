@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use cacrremote_controller::file_browser::{Callbacks as BrowserCallbacks, FileBrowser};
+use cacrremote_controller::file_browser::{
+    Callbacks as BrowserCallbacks, DropDirectoryFn, FileBrowser,
+};
 use cacrremote_controller::file_transfer_core::{
     Options as TransferOptions, SendFn, Session as TransferSession,
 };
@@ -1754,12 +1756,18 @@ fn spawn(
         });
         let cancel_sends = Arc::clone(&sends);
         let cancel = Arc::new(move |controller: &str, id: u32| cancel_sends.cancel(controller, id));
+        #[cfg(target_os = "macos")]
+        let drop_directory: Option<DropDirectoryFn> = Some(Arc::new(|x, y| {
+            cacrremote_platform::macos_drop_directory::drop_directory_at_point(x, y)
+        }));
+        #[cfg(not(target_os = "macos"))]
+        let drop_directory: Option<DropDirectoryFn> = None;
         let browser = FileBrowser::new(BrowserCallbacks {
             send: browser_send,
             enqueue,
             reserve,
             cancel: Some(cancel),
-            drop_directory: None,
+            drop_directory,
             observe: None,
         });
         let audio_sink = {

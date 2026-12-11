@@ -27,6 +27,7 @@ export interface SettingsForm {
   muteLocalAudio: boolean;
   pauseVideoWhenMinimized: boolean;
   swapMacosCtrlCmd: boolean;
+  macosImmersiveFullscreen: boolean;
   autostart: boolean;
   daemon: boolean;
   fileTransferSavePath: string;
@@ -60,6 +61,7 @@ export function settingsToForm(settings: SettingsDto): SettingsForm {
     muteLocalAudio: settings.muteLocalAudio,
     pauseVideoWhenMinimized: settings.pauseVideoWhenMinimized,
     swapMacosCtrlCmd: settings.swapMacosCtrlCmd,
+    macosImmersiveFullscreen: settings.macosImmersiveFullscreen,
     autostart: settings.autostart,
     daemon: settings.daemon,
     fileTransferSavePath: settings.fileTransferSavePath,
@@ -93,6 +95,7 @@ export function formToSettings(form: SettingsForm, settings: SettingsDto): Setti
     muteLocalAudio: form.muteLocalAudio,
     pauseVideoWhenMinimized: form.pauseVideoWhenMinimized,
     swapMacosCtrlCmd: form.swapMacosCtrlCmd,
+    macosImmersiveFullscreen: form.macosImmersiveFullscreen,
     autostart: form.autostart,
     daemon: form.daemon,
     fileTransferSavePath: form.fileTransferSavePath,

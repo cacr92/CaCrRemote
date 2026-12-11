@@ -101,7 +101,7 @@ Intel 构建把 `-a arm64` 与输出路径改为 `x86_64`。当前 CI 对两种�
 
 脚本默认读取 `${CARGO_TARGET_DIR:-apps/desktop-tauri/src-tauri/target}/release/bundle/macos/CaCrRemote.app`，可用 `CACRREMOTE_APP_BUNDLE` 指定其他位置，并生成包含虚拟麦克风的 `.app` 和 `.pkg`。正式版本持续使用同一团队的 Developer ID 签名、相同 Bundle ID 及兼容的签名要求时，正常升级通常可以沿用录屏、辅助功能等授权。测试被控能力时请使用固定路径下的应用包。
 
-Developer ID 安装包的 `preinstall` 会检查覆盖前的旧应用。检测到未签名或 ad-hoc 的 CaCrRemote 时，把迁移标记原子写入目标卷的 `/Library/Application Support/CaCrRemote/permission-migration.json`，标记支持离线卷安装和稍后登录的其他用户；迁移失败不会阻止安装。Rust 版尚未消费该标记，从旧版升级后可能需要在“系统设置 → 隐私与安全性”中重新授予录屏与辅助功能。已完成安装后遗留的异常授权、更换证书签名身份等情况，参照 [macOS 权限排查](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
+Developer ID 安装包的 `preinstall` 会检查覆盖前的旧应用。检测到未签名或 ad-hoc 的 CaCrRemote 时，把迁移标记原子写入目标卷的 `/Library/Application Support/CaCrRemote/permission-migration.json`，标记支持离线卷安装和稍后登录的其他用户；迁移失败不会阻止安装。Rust 版启动时会读取并消费该标记：按标记的迁移代号逐项检查辅助功能与录屏授权，未授权时弹出系统请求并记录进度；迁移失败时设置页“系统权限”面板会显示状态并提供重试。若系统仍要求重新授权，可在“系统设置 → 隐私与安全性”中手动开启。已完成安装后遗留的异常授权、更换证书签名身份等情况，参照 [macOS 权限排查](FAQ.md#macos-有连接但黑屏或无法操作键鼠)。
 
 ### Developer ID 签名与公证
 

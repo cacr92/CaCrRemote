@@ -8,6 +8,7 @@ import {
   linkify,
   mouseFlag,
   pointerPosition,
+  remoteDropPoint,
   sessionStatusKey,
   transferStatus,
   trimUrl,
@@ -103,6 +104,14 @@ describe("session and wheel helpers", () => {
     expect(
       pointerPosition(500, 500, { left: 100, top: 0, width: 100, height: 100 }),
     ).toEqual({ x: 1, y: 1 });
+  });
+
+  it("maps a drop onto the selected display's screen coordinates", () => {
+    const bounds = { left: 100, top: 50, width: 200, height: 100 };
+    const display = { left: 1920, top: 0, right: 4480, bottom: 1440 };
+    expect(remoteDropPoint(200, 100, bounds, display)).toEqual({ x: 3200, y: 720 });
+    expect(remoteDropPoint(500, 500, bounds, display)).toEqual({ x: 4479, y: 1439 });
+    expect(remoteDropPoint(0, 0, { left: 0, top: 0, width: 0, height: 10 }, display)).toBeNull();
   });
 
   it("translates file states and transfer progress", () => {

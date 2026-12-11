@@ -2,7 +2,7 @@ import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App";
-import type { FileBrowserReply } from "../src/lib/types";
+import type { FileBrowserReply, LocalListing } from "../src/lib/types";
 import { connectedSession, createMockApi } from "./testUtils";
 
 const listing = {
@@ -18,10 +18,24 @@ const listing = {
   ],
 };
 
+const localListing: LocalListing = {
+  path: "/Users/me",
+  parent: "/Users",
+  entries: [
+    { name: "Downloads", path: "/Users/me/Downloads", directory: true, size: 0 },
+    { name: "photo.png", path: "/Users/me/photo.png", directory: false, size: 1024 },
+  ],
+};
+
 function browserMock(reply: FileBrowserReply = listing) {
   const calls: Array<Record<string, unknown>> = [];
+  const localCalls: Array<Record<string, unknown>> = [];
   const mock = createMockApi({
     session_snapshot: connectedSession(),
+    local_directory: ((args?: Record<string, unknown>) => {
+      localCalls.push(args ?? {});
+      return localListing;
+    }) as (args?: Record<string, unknown>) => unknown,
     session_file_browser: ((args?: Record<string, unknown>) => {
       const request = (args?.request ?? {}) as Record<string, unknown>;
       calls.push(request);
@@ -49,7 +63,7 @@ function browserMock(reply: FileBrowserReply = listing) {
     }) as (args?: Record<string, unknown>) => unknown,
     "plugin:dialog|open": "/tmp/save",
   });
-  return { mock, calls };
+  return { mock, calls, localCalls };
 }
 
 async function openBrowser() {
@@ -61,6 +75,10 @@ async function openBrowser() {
   return user;
 }
 
+const remoteRows = () =>
+  [...document.querySelectorAll("#file-browser-list .file-browser-row")];
+const localRows = () => [...document.querySelectorAll("#local-browser-list .file-browser-row")];
+
 describe("FileBrowser", () => {
   it("lists a remote directory and navigates into a folder", async () => {
     const { mock, calls } = browserMock();
@@ -68,10 +86,10 @@ describe("FileBrowser", () => {
     const user = await openBrowser();
 
     await waitFor(() => {
-      expect(document.querySelectorAll(".file-browser-row").length).toBe(2);
+      expect(remoteRows().length).toBe(2);
     });
     expect(document.querySelector("#file-browser-path")?.textContent).toBe("/home/user");
-    const rows = [...document.querySelectorAll(".file-browser-row")];
+    const rows = remoteRows();
     expect(rows[0].querySelector("button")?.textContent).toBe("docs/");
     expect(rows[1].querySelector("button")?.textContent).toBe("notes.txt");
     expect(rows[1].querySelector(".file-browser-meta")?.textContent).toContain("2.0 KB");
@@ -88,6 +106,21 @@ describe("FileBrowser", () => {
         true,
       );
     });
+  });
+
+  it("lists the local directory next to the remote one", async () => {
+    const { mock } = browserMock();
+    render(<App api={mock.api} />);
+    await openBrowser();
+
+    await waitFor(() => {
+      expect(localRows().length).toBe(2);
+    });
+    expect(document.querySelector("#local-browser-path")?.textContent).toBe("/Users/me");
+    const rows = localRows();
+    expect(rows[0].querySelector("button")?.textContent).toBe("Downloads/");
+    expect(rows[1].querySelector("button")?.textContent).toBe("photo.png");
+    expect(document.querySelector<HTMLButtonElement>("#local-browser-up")?.disabled).toBe(false);
   });
 
   it("shows an empty root and keeps upload disabled there", async () => {
@@ -131,15 +164,15 @@ describe("FileBrowser", () => {
     expect(document.querySelector("#file-browser-status")?.hasAttribute("hidden")).toBe(false);
   });
 
-  it("downloads a file into the chosen local directory", async () => {
+  it("downloads a file into the local directory shown on the left", async () => {
     const { mock, calls } = browserMock();
     render(<App api={mock.api} />);
     const user = await openBrowser();
 
     await waitFor(() => {
-      expect(document.querySelectorAll(".file-browser-row").length).toBe(2);
+      expect(remoteRows().length).toBe(2);
     });
-    const fileRow = [...document.querySelectorAll(".file-browser-row")][1];
+    const fileRow = remoteRows()[1];
     const download = [...fileRow.querySelectorAll("button")].find(
       (button) => button.textContent === "下载",
     );
@@ -148,12 +181,40 @@ describe("FileBrowser", () => {
     await waitFor(() => {
       const started = calls.find((entry) => entry.operation === "download");
       expect(started?.paths).toEqual(["/home/user/notes.txt"]);
-      expect(started?.destination).toBe("/tmp/save");
+      expect(started?.destination).toBe("/Users/me");
     });
     await waitFor(() => {
       const row = document.querySelector("#file-browser-transfers .transfer-row");
       expect(row?.querySelector("strong")?.textContent).toBe("notes.txt");
       expect(row?.querySelector(".transfer-status")?.textContent).toBe("传输完成");
+    });
+  });
+
+  it("uploads the selected local files into the remote directory", async () => {
+    const { mock, calls } = browserMock();
+    render(<App api={mock.api} />);
+    const user = await openBrowser();
+
+    await waitFor(() => {
+      expect(localRows().length).toBe(2);
+    });
+    const checkbox = localRows()[1].querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(checkbox).not.toBeNull();
+    expect(document.querySelector<HTMLButtonElement>("#local-browser-upload")?.disabled).toBe(
+      true,
+    );
+    await user.click(checkbox!);
+    await waitFor(() => {
+      expect(document.querySelector<HTMLButtonElement>("#local-browser-upload")?.disabled).toBe(
+        false,
+      );
+    });
+    await user.click(document.querySelector<HTMLButtonElement>("#local-browser-upload")!);
+
+    await waitFor(() => {
+      const started = calls.find((entry) => entry.operation === "upload");
+      expect(started?.paths).toEqual(["/Users/me/photo.png"]);
+      expect(started?.destination).toBe("/home/user");
     });
   });
 });

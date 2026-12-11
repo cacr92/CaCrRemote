@@ -16,6 +16,8 @@ pub mod macos_capture;
 #[cfg(target_os = "macos")]
 pub mod macos_clipboard;
 #[cfg(target_os = "macos")]
+pub mod macos_drop_directory;
+#[cfg(target_os = "macos")]
 pub mod macos_file_offer;
 #[cfg(target_os = "macos")]
 pub mod macos_headless_display;
@@ -25,6 +27,8 @@ pub mod macos_input;
 pub mod macos_muted_tap;
 #[cfg(target_os = "macos")]
 pub mod macos_paths;
+#[cfg(target_os = "macos")]
+pub mod macos_permissions;
 #[cfg(target_os = "macos")]
 pub mod macos_privacy;
 #[cfg(target_os = "macos")]
@@ -43,6 +47,8 @@ pub mod macos_speaker;
 pub mod macos_system_info;
 #[cfg(target_os = "macos")]
 pub mod macos_update;
+#[cfg(target_os = "macos")]
+pub mod macos_window;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod microphone;
 pub mod nv12_scaler;

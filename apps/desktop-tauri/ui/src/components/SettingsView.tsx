@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SettingsDto } from "../lib/types";
+import type { PermissionStatus, SettingsDto } from "../lib/types";
 import {
   formToSettings,
   isMacController,
@@ -45,6 +45,8 @@ const EMPTY_SETTINGS: SettingsDto = {
   fileTransferSavePath: "",
   swapMacosCtrlCmd: false,
   swapMacosCtrlCmdAvailable: false,
+  macosImmersiveFullscreen: true,
+  macosImmersiveFullscreenAvailable: false,
 };
 
 const EMPTY_FORM = settingsToForm(EMPTY_SETTINGS);
@@ -67,7 +69,28 @@ export function SettingsView() {
     supported?: boolean;
   } | null>(null);
   const [unattendedBusy, setUnattendedBusy] = useState(false);
+  const [permissions, setPermissions] = useState<PermissionStatus | null>(null);
   const windowsHost = navigator.userAgent.includes("Windows");
+  const macHost = isMacController(navigator.userAgent);
+
+  useEffect(() => {
+    if (!macHost) return;
+    let active = true;
+    const load = () => {
+      api
+        .invoke<PermissionStatus>("macos_permission_status")
+        .then((value) => {
+          if (active) setPermissions(value);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [api, macHost]);
 
   useEffect(() => {
     if (settings) setForm(settingsToForm(settings));
@@ -247,6 +270,26 @@ export function SettingsView() {
               onChange={(event) => update("autoVirtualDisplay", event.target.checked)}
             />
           </label>
+          <label
+            className="row"
+            id="immersive-fullscreen-row"
+            hidden={!settings?.macosImmersiveFullscreenAvailable}
+          >
+            <span data-i18n="沉浸式全屏">{t("沉浸式全屏")}</span>
+            <input
+              type="checkbox"
+              id="immersive-fullscreen"
+              checked={form.macosImmersiveFullscreen}
+              onChange={(event) => update("macosImmersiveFullscreen", event.target.checked)}
+            />
+          </label>
+          <p
+            className="muted"
+            id="immersive-fullscreen-hint"
+            hidden={!settings?.macosImmersiveFullscreenAvailable}
+          >
+            {t("下次将远程会话切换到全屏时，Mac 的菜单栏和程序坞会保持隐藏，即使指针移到屏幕边缘。")}
+          </p>
         </article>
 
         <article className="panel">
@@ -368,6 +411,65 @@ export function SettingsView() {
             />
           </label>
         </article>
+
+        {macHost && (
+          <article className="panel" id="permission-panel">
+            <h2 data-i18n="系统权限">{t("系统权限")}</h2>
+            {(
+              [
+                ["accessibility", "辅助功能权限", permissions?.accessibility],
+                ["screen", "屏幕录制权限", permissions?.screenRecording],
+              ] as const
+            ).map(([kind, label, granted]) => (
+              <div className="row" key={kind}>
+                <span data-i18n={label}>{t(label)}</span>
+                {granted ? (
+                  <span className="muted" data-i18n="已授权">
+                    {t("已授权")}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="ghost"
+                    data-i18n="管理系统权限"
+                    onClick={() =>
+                      void api
+                        .invoke("macos_request_permission", { kind })
+                        .catch((error) => showToast(String(error), true))
+                    }
+                  >
+                    {t("管理系统权限")}
+                  </button>
+                )}
+              </div>
+            ))}
+            {permissions?.migrationRunning && (
+              <p className="muted" data-i18n="正在迁移旧版权限…">
+                {t("正在迁移旧版权限…")}
+              </p>
+            )}
+            {permissions?.migrationFailed && (
+              <>
+                <p className="muted" data-i18n="权限迁移未完成。请重试，或在系统设置中移除旧 CaCrRemote 后重新添加。">
+                  {t("权限迁移未完成。请重试，或在系统设置中移除旧 CaCrRemote 后重新添加。")}
+                </p>
+                <button
+                  type="button"
+                  className="ghost"
+                  data-i18n="重试权限迁移"
+                  onClick={() =>
+                    void api
+                      .invoke("macos_retry_permission_migration")
+                      .then(() => showToast(t("已保存并生效。")))
+                      .catch((error) => showToast(String(error), true))
+                  }
+                >
+                  {t("重试权限迁移")}
+                </button>
+              </>
+            )}
+          </article>
+        )}
 
         <article className="panel">
           <h2 data-i18n="输入">{t("输入")}</h2>

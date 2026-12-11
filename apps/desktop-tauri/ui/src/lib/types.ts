@@ -34,13 +34,37 @@ export interface SettingsDto {
   fileTransferSavePath: string;
   swapMacosCtrlCmd: boolean;
   swapMacosCtrlCmdAvailable: boolean;
+  macosImmersiveFullscreen: boolean;
+  macosImmersiveFullscreenAvailable: boolean;
+}
+
+export interface LocalEntry {
+  name: string;
+  path: string;
+  directory: boolean;
+  size: number;
+}
+
+export interface LocalListing {
+  path: string;
+  parent: string;
+  entries: LocalEntry[];
+}
+
+export interface PermissionStatus {
+  accessibility: boolean;
+  screenRecording: boolean;
+  migrationRunning: boolean;
+  migrationFailed: boolean;
 }
 
 export interface DisplaySnapshot {
   index: number;
   name: string;
-  width: number;
-  height: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 export interface ResolutionModeSnapshot {
