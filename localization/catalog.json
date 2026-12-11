@@ -7056,6 +7056,20 @@
       "tr": "Denetleme başarısız oldu. Daha sonra tekrar deneyin",
       "he": "הבדיקה נכשלה. נסו שוב מאוחר יותר."
     },
+    "检查更新失败，请稍后重试。": {
+      "zh-Hans": "检查更新失败，请稍后重试。",
+      "en": "Failed to check for updates. Please try again later.",
+      "ru": "Не удалось проверить обновления. Повторите позже.",
+      "zh-Hant": "檢查更新失敗，請稍後重試。",
+      "ja": "アップデートの確認に失敗しました。後でもう一度お試しください。",
+      "ko": "업데이트 확인에 실패했습니다. 나중에 다시 시도해 주세요.",
+      "de": "Updates konnten nicht geprüft werden. Bitte versuchen Sie es später noch einmal.",
+      "fr": "Échec de la vérification des mises à jour. Veuillez réessayer plus tard.",
+      "es": "No se pudo comprobar si hay actualizaciones. Inténtelo de nuevo más tarde.",
+      "pt-BR": "Falha ao verificar atualizações. Tente novamente mais tarde.",
+      "tr": "Güncellemeler denetlenemedi. Lütfen daha sonra tekrar deneyin.",
+      "he": "בדיקת העדכונים נכשלה. נסו שוב מאוחר יותר."
+    },
     "无法验证更新服务器的证书。请检查系统证书或 HTTPS 代理设置。": {
       "zh-Hans": "无法验证更新服务器的证书。请检查系统证书或 HTTPS 代理设置。",
       "en": "Could not verify the update server certificate. Check your system certificates or HTTPS proxy settings.",
