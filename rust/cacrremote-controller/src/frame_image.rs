@@ -465,4 +465,70 @@ mod tests {
         .unwrap();
         assert_ne!(before, after);
     }
+
+    #[test]
+    fn zero_sized_frames_are_rejected_by_every_converter() {
+        for (width, height) in [(0, 0), (0, 2), (2, 0)] {
+            let empty = frame(width, height, Vec::new());
+            assert_eq!(
+                encode_frame_image(&empty, ImageRegion::default(), 64, 4096).err(),
+                Some("INVALID_IMAGE_REQUEST")
+            );
+            assert_eq!(
+                frame_signature(&empty, full_region(width, height)).err(),
+                Some("INVALID_REGION")
+            );
+        }
+        assert!(nv12_to_rgba(&[], 0, 2).is_none());
+        assert!(nv12_to_rgba(&[0; 6], 2, 0).is_none());
+    }
+
+    #[test]
+    fn odd_and_oversized_dimensions_are_rejected_before_conversion() {
+        for (width, height, len) in [(3, 2, 9), (2, 3, 9), (5, 5, 37)] {
+            let odd = frame(width, height, vec![128; len]);
+            assert_eq!(
+                encode_frame_image(&odd, ImageRegion::default(), 64, 4096).err(),
+                Some("INVALID_IMAGE_REQUEST")
+            );
+        }
+        let oversized = frame(8194, 2, vec![128; 8194 * 2 * 3 / 2]);
+        assert_eq!(
+            encode_frame_image(&oversized, ImageRegion::default(), 64, 4096).err(),
+            Some("INVALID_IMAGE_REQUEST")
+        );
+    }
+
+    #[test]
+    fn a_region_with_only_one_zero_axis_is_invalid() {
+        let source = gray_frame(4, 4, 128);
+        for region in [
+            ImageRegion {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 2,
+            },
+            ImageRegion {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 0,
+            },
+        ] {
+            assert_eq!(
+                encode_frame_image(&source, region, 64, 4096).err(),
+                Some("INVALID_REGION")
+            );
+        }
+    }
+
+    #[test]
+    fn a_truncated_buffer_cannot_be_signed() {
+        let short = frame(4, 4, vec![0; 4 * 4 * 3 / 2 - 1]);
+        assert_eq!(
+            frame_signature(&short, full_region(4, 4)).err(),
+            Some("INVALID_REGION")
+        );
+    }
 }

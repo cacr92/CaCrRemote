@@ -565,4 +565,37 @@ mod tests {
             "{\"a\":\"\\u4e2d\",\"b\":[1.5,true]}"
         );
     }
+
+    fn render(value: f64) -> String {
+        let mut out = Vec::new();
+        to_chars(&mut out, value);
+        String::from_utf8(out).expect("to_chars emits ASCII")
+    }
+
+    #[test]
+    fn denormal_and_min_normal_formatting() {
+        // Smallest denormal: shortest digits with the full negative exponent.
+        assert_eq!(render(f64::from_bits(1)), "5e-324");
+        assert_eq!(render(-f64::from_bits(1)), "-5e-324");
+        // Smallest normal value keeps its 17 significant digits.
+        assert_eq!(render(f64::MIN_POSITIVE), "2.2250738585072014e-308");
+    }
+
+    #[test]
+    fn extreme_exponents_use_scientific_form() {
+        // Three-digit positive and negative exponents exercise append_exponent's
+        // last branch.
+        assert_eq!(render(1e200), "1e+200");
+        assert_eq!(render(1e-300), "1e-300");
+        assert_eq!(render(f64::MAX), "1.7976931348623157e+308");
+    }
+
+    #[test]
+    fn non_finite_is_null_in_ascii_dump_too() {
+        // `to_chars` is only defined for finite values; the serializers report
+        // nlohmann's non-finite handling as JSON null.
+        assert_eq!(to_json_string_ascii(&json!(f64::NAN)), "null");
+        assert_eq!(to_json_string_ascii(&json!(f64::INFINITY)), "null");
+        assert_eq!(to_json_string_ascii(&json!(f64::NEG_INFINITY)), "null");
+    }
 }

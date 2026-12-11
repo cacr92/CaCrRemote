@@ -236,4 +236,27 @@ mod tests {
         transfers.cancel_all();
         assert!(lock(&transfers.receivers).is_empty());
     }
+
+    #[test]
+    fn file_transfer_rows_serialize_the_ui_contract() {
+        let dto = FileTransferDto {
+            id: 7,
+            remote: "123456789".into(),
+            name: "report.pdf".into(),
+            total: 2048,
+            received: 512,
+            status: "receiving".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(dto).expect("file transfer json"),
+            serde_json::json!({
+                "id": 7,
+                "remote": "123456789",
+                "name": "report.pdf",
+                "total": 2048,
+                "received": 512,
+                "status": "receiving"
+            })
+        );
+    }
 }

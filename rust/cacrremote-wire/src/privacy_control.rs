@@ -88,4 +88,81 @@ mod tests {
         assert!(!unreceived.off);
         assert!(!unreceived.enabled);
     }
+
+    #[test]
+    fn unsupported_covers_unsupported_host_and_failed_state() {
+        // An out-of-range wire value normalizes to Failed; both it and a host
+        // that says "not supported" must surface as unsupported, skipping the
+        // active/enabled table below entirely.
+        let unsupported_host = PrivacyStatus {
+            state: PrivacyState::On,
+            supported: false,
+            overlay_active: true,
+            ..PrivacyStatus::default()
+        };
+        let unsupported = privacy_control_state(&unsupported_host, true, false, 100, 0);
+        assert!(unsupported.unsupported);
+        assert!(!unsupported.active);
+        assert!(!unsupported.can_toggle);
+
+        let failed = privacy_control_state(&status(PrivacyState::Failed), true, false, 100, 0);
+        assert!(failed.unsupported);
+        assert!(!failed.active);
+    }
+
+    #[test]
+    fn age_thresholds_are_exclusive() {
+        // Exactly at the threshold: still supported, and a pending command is
+        // merely gated, not timed out.
+        let st = privacy_control_state(&status(PrivacyState::On), true, false, 5_000, 0);
+        assert!(!st.unsupported);
+        assert!(st.enabled);
+
+        let st = privacy_control_state(&status(PrivacyState::On), true, true, 100, 15_000);
+        assert!(!st.unsupported);
+        assert!(!st.can_toggle);
+    }
+
+    #[test]
+    fn active_and_enabled_follow_overlay_and_pause_flags() {
+        // Overlay active while the state is Off: active wins, off does not.
+        let overlay = PrivacyStatus {
+            state: PrivacyState::Off,
+            supported: true,
+            overlay_active: true,
+            ..PrivacyStatus::default()
+        };
+        let st = privacy_control_state(&overlay, true, false, 100, 0);
+        assert!(st.active);
+        assert!(!st.off);
+
+        // Remote pause suppresses enabled even when On and the overlay is up.
+        let paused = PrivacyStatus {
+            state: PrivacyState::On,
+            supported: true,
+            overlay_active: true,
+            remote_paused: true,
+            ..PrivacyStatus::default()
+        };
+        let st = privacy_control_state(&paused, true, false, 100, 0);
+        assert!(st.active);
+        assert!(!st.enabled);
+    }
+
+    #[test]
+    fn default_unknown_state_falls_back_safely() {
+        // Wire value 0 / unknown normalizes to Unsupported: no display state is
+        // claimed, only that a toggle is possible once a status arrived.
+        let st = privacy_control_state(&status(PrivacyState::Unsupported), true, false, 100, 0);
+        assert!(!st.unsupported);
+        assert!(!st.active);
+        assert!(!st.enabled);
+        assert!(!st.off);
+        assert!(st.can_toggle);
+
+        // Without a received status nothing is claimable at all.
+        let st = privacy_control_state(&status(PrivacyState::Unsupported), false, false, 0, 0);
+        assert!(!st.can_toggle);
+        assert!(!st.off);
+    }
 }

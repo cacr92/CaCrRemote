@@ -267,4 +267,148 @@ mod tests {
         assert!(!send_text("", 1, 4096, |_| true));
         assert!(!send_text("hi", 1, HEADER_BYTES, |_| true));
     }
+
+    #[test]
+    fn valid_text_boundary_codepoints() {
+        assert!(valid_text(&[0xf4, 0x8f, 0xbf, 0xbf], MAX_TEXT_BYTES)); // U+10FFFF
+        assert!(!valid_text(&[0xf5, 0x80, 0x80, 0x80], MAX_TEXT_BYTES)); // lead above U+10FFFF
+        assert!(!valid_text(&[0xc2], MAX_TEXT_BYTES)); // truncated 2-byte sequence
+        assert!(!valid_text(&[0xe4, 0xa0], MAX_TEXT_BYTES)); // truncated 3-byte sequence
+        assert!(!valid_text(&[0xf0, 0x90, 0x80], MAX_TEXT_BYTES)); // truncated 4-byte sequence
+        assert!(!valid_text(&[0xe0, 0x80, 0x80], MAX_TEXT_BYTES)); // overlong 3-byte
+        assert!(valid_text(&[0xc2, 0x80], MAX_TEXT_BYTES)); // U+0080
+        assert!(valid_text(b"abc", 3)); // exactly at the limit
+    }
+
+    #[test]
+    fn send_text_chunks_to_message_limit() {
+        let payload = "x".repeat(20);
+        let mut frames = Vec::new();
+        assert!(send_text(&payload, 1, HEADER_BYTES + 4, |f| {
+            frames.push(f.to_vec());
+            true
+        }));
+        assert_eq!(frames.len(), 5);
+        for frame in &frames {
+            assert_eq!(frame.len(), HEADER_BYTES + 4);
+        }
+    }
+
+    #[test]
+    fn send_text_stops_on_send_failure() {
+        let payload = "x".repeat(CHUNK_BYTES + 10);
+        let mut sent = 0;
+        assert!(!send_text(&payload, 1, HEADER_BYTES + CHUNK_BYTES, |_| {
+            sent += 1;
+            sent < 2
+        }));
+        assert_eq!(sent, 2);
+    }
+
+    #[test]
+    fn cancel_drops_the_in_flight_value() {
+        let payload = "x".repeat(CHUNK_BYTES + 10);
+        let mut frames = Vec::new();
+        assert!(send_text(&payload, 42, HEADER_BYTES + CHUNK_BYTES, |f| {
+            frames.push(f.to_vec());
+            true
+        }));
+        let mut assembler = Assembler::default();
+        assert!(assembler
+            .receive_text(&frames[0], MAX_TEXT_BYTES)
+            .is_empty());
+        assert_eq!(assembler.cancel(), 42);
+        // A stale continuation chunk of the cancelled value is rejected.
+        assert!(assembler
+            .receive_text(&frames[1], MAX_TEXT_BYTES)
+            .is_empty());
+
+        // The assembler accepts a fresh value afterwards.
+        let mut fresh = Vec::new();
+        assert!(send_text("hello", 7, 4096, |f| {
+            fresh.push(f.to_vec());
+            true
+        }));
+        assert_eq!(assembler.receive_text(&fresh[0], MAX_TEXT_BYTES), b"hello");
+    }
+
+    #[test]
+    fn offset_zero_frame_supersedes_in_flight_value() {
+        let mut old = Vec::new();
+        assert!(send_text(
+            &"x".repeat(CHUNK_BYTES + 10),
+            1,
+            HEADER_BYTES + CHUNK_BYTES,
+            |f| {
+                old.push(f.to_vec());
+                true
+            }
+        ));
+        let mut fresh = Vec::new();
+        assert!(send_text("replacement", 2, 4096, |f| {
+            fresh.push(f.to_vec());
+            true
+        }));
+        let mut assembler = Assembler::default();
+        assert!(assembler.receive_text(&old[0], MAX_TEXT_BYTES).is_empty());
+        assert_eq!(
+            assembler.receive_text(&fresh[0], MAX_TEXT_BYTES),
+            b"replacement"
+        );
+        // The superseded value's continuation is rejected.
+        assert!(assembler.receive_text(&old[1], MAX_TEXT_BYTES).is_empty());
+    }
+
+    #[test]
+    fn assembler_rejects_malformed_frames() {
+        let mut assembler = Assembler::default();
+        let mut partial = Vec::new();
+        assert!(send_text(
+            &"x".repeat(CHUNK_BYTES + 10),
+            5,
+            HEADER_BYTES + CHUNK_BYTES,
+            |f| {
+                partial.push(f.to_vec());
+                true
+            }
+        ));
+        assert!(assembler
+            .receive_text(&partial[0], MAX_TEXT_BYTES)
+            .is_empty());
+
+        let rejects: [Vec<u8>; 9] = [
+            frame(READ, 5, 10, 0, b"0123456789"),               // wrong kind
+            frame(TEXT, 5, 0, 0, b"x"),                         // zero total
+            frame(TEXT, 5, MAX_TEXT_BYTES as u32 + 1, 0, b"x"), // total above limit
+            frame(TEXT, 5, 5, 10, b"x"),                        // offset beyond total
+            frame(TEXT, 5, 10, 0, b"a\0b"),                     // NUL in payload
+            frame(TEXT, 5, 10, 0, b"0123456789a"),              // payload beyond total
+            frame(TEXT, 5, 10, 0, b""),                         // empty payload
+            vec![0u8; HEADER_BYTES + CHUNK_BYTES + 1],          // oversized frame
+            vec![0u8; 8],                                       // too short
+        ];
+        for reject in &rejects {
+            assert!(assembler.receive_text(reject, MAX_TEXT_BYTES).is_empty());
+        }
+        // Every rejection reset the in-flight value.
+        assert!(assembler
+            .receive_text(&partial[1], MAX_TEXT_BYTES)
+            .is_empty());
+    }
+
+    #[test]
+    fn receive_returns_empty_for_malformed_frames() {
+        let mut assembler = Assembler::default();
+        assert!(assembler
+            .receive(&frame(READ, 1, 5, 0, b"hello"))
+            .is_empty());
+        assert!(assembler.receive(&[0u8; 4]).is_empty());
+        // State was reset, so a well-formed frame assembles normally.
+        let mut ok = Vec::new();
+        assert!(send_text("hello", 2, 4096, |f| {
+            ok.push(f.to_vec());
+            true
+        }));
+        assert_eq!(assembler.receive(&ok[0]), frame(TEXT, 2, 5, 0, b"hello"));
+    }
 }

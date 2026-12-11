@@ -26,18 +26,13 @@ on:
         value: ${{ jobs.build.outputs.version }}
   pull_request:
     paths:
-      - ".github/workflows/build-android.yml"
-      - ".github/workflows/build.yml"
-      - ".github/workflows/release-mobile.yml"
-      - ".github/workflows/sign-android.yml"
-      - ".gitmodules"
-      - "LICENSE"
-      - "PRIVACY.md"
-      - "apps/android/**"
-      - "apps/ios/CaCrRemoteMobile/Resources/ThirdPartyLicenses.json"
-      - "apps/ios/licenses/**"
-      - "deps/minirtc"
-      - "libs/wire/**"
+      - "version.json"
+      - "scripts/version.py"
+      - "apps/desktop-tauri/src-tauri/tauri.conf.json"
+      - "apps/desktop-tauri/src-tauri/Cargo.toml"
+      - "apps/android/gradle.properties"
+      - "apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj"
+      - "apps/harmony/AppScope/app.json5"
 
 permissions:
   contents: read

@@ -396,6 +396,12 @@ impl MacMutedTapCapturer {
     }
 }
 
+impl Default for MacMutedTapCapturer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SpeakerCapturer for MacMutedTapCapturer {
     fn start(&mut self, sink: SpeakerSink) -> bool {
         self.stop();

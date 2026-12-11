@@ -437,6 +437,8 @@ mod tests {
         job: PathBuf,
         key: SigningKey,
         supported: bool,
+        download_error: Option<String>,
+        wait_for_cancel: bool,
         downloads: Mutex<Vec<PathBuf>>,
         launches: Mutex<Vec<Vec<String>>>,
     }
@@ -453,6 +455,8 @@ mod tests {
                 job,
                 key: SigningKey::from_bytes(&[7u8; 32]),
                 supported: true,
+                download_error: None,
+                wait_for_cancel: false,
                 downloads: Mutex::new(Vec::new()),
                 launches: Mutex::new(Vec::new()),
             }
@@ -482,9 +486,17 @@ mod tests {
             _artifact: &Artifact,
             destination: &Path,
             progress: &AtomicI32,
-            _cancel: &AtomicBool,
+            cancel: &AtomicBool,
             _proxy: &ProxyRoute,
         ) -> crate::updater::UpdateResult<()> {
+            if self.wait_for_cancel {
+                while !cancel.load(Ordering::SeqCst) {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+            if let Some(error) = &self.download_error {
+                return Err(error.clone());
+            }
             std::fs::write(destination, b"package").unwrap();
             progress.store(100, Ordering::SeqCst);
             self.downloads
@@ -740,5 +752,86 @@ mod tests {
         controller.confirm_startup();
         // Test binaries carry no build version, so the receipt stays.
         assert!(cache.join("last-update").exists());
+    }
+
+    #[test]
+    fn a_download_error_fails_and_removes_the_job() {
+        let mut runtime = FakeRuntime::new("download-error");
+        runtime.download_error = Some("network unreachable".to_string());
+        let runtime = Arc::new(runtime);
+        let mut controller =
+            Controller::new(temporary_directory("cache-download-error"), runtime.clone());
+        controller.start(&runtime.envelope(), ProxyRoute::default());
+        assert!(!pumped(&mut controller, 200));
+        assert_eq!(controller.state(), State::Failed);
+        assert_eq!(controller.error(), "network unreachable");
+        // The worker owns and removes the failed job directory.
+        assert!(!runtime.job.exists());
+        assert!(runtime.launches.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cancelling_while_downloading_returns_to_idle() {
+        let mut runtime = FakeRuntime::new("cancel-download");
+        runtime.wait_for_cancel = true;
+        let runtime = Arc::new(runtime);
+        let mut controller = Controller::new(
+            temporary_directory("cache-cancel-download"),
+            runtime.clone(),
+        );
+        controller.start(&runtime.envelope(), ProxyRoute::default());
+        controller.cancel();
+        assert!(!pumped(&mut controller, 200));
+        assert_eq!(controller.state(), State::Idle);
+        assert!(controller.error().is_empty());
+        assert!(!runtime.job.exists());
+    }
+
+    #[test]
+    fn invalid_helper_result_metadata_fails_the_update() {
+        let runtime = Arc::new(FakeRuntime::new("invalid-result"));
+        let mut controller =
+            Controller::new(temporary_directory("cache-invalid-result"), runtime.clone());
+        controller.start(&runtime.envelope(), ProxyRoute::default());
+        assert!(wait_preparing(&mut controller));
+        write_text(&runtime.job.join("result.json"), "{not json").unwrap();
+        assert!(!controller.poll());
+        assert_eq!(controller.state(), State::Failed);
+        assert_eq!(controller.error(), "Invalid update metadata");
+    }
+
+    #[test]
+    fn invalid_previous_result_metadata_is_ignored() {
+        let runtime = Arc::new(FakeRuntime::new("invalid-previous"));
+        let cache = temporary_directory("cache-invalid-previous");
+        let job = cache.join("previous");
+        std::fs::create_dir_all(&job).unwrap();
+        write_text(&job.join("result.json"), "{not json").unwrap();
+        write_text(&cache.join("last-update"), &job.to_string_lossy()).unwrap();
+        let controller = Controller::new(cache.clone(), runtime);
+        assert_eq!(controller.state(), State::Idle);
+        assert!(controller.error().is_empty());
+        assert!(cache.join("last-update").exists());
+    }
+
+    #[test]
+    fn starting_again_while_ready_is_ignored() {
+        let runtime = Arc::new(FakeRuntime::new("start-again"));
+        let mut controller =
+            Controller::new(temporary_directory("cache-start-again"), runtime.clone());
+        let envelope = runtime.envelope();
+        controller.start(&envelope, ProxyRoute::default());
+        assert!(wait_preparing(&mut controller));
+        write_text(&runtime.job.join("ready"), "ready\n").unwrap();
+        assert!(pumped(&mut controller, 200));
+        assert_eq!(controller.state(), State::Ready);
+        let downloads = runtime.downloads.lock().unwrap().len();
+        let launches = runtime.launches.lock().unwrap().len();
+
+        controller.start(&envelope, ProxyRoute::default());
+        assert_eq!(controller.state(), State::Ready);
+        assert_eq!(controller.progress(), 100);
+        assert_eq!(runtime.downloads.lock().unwrap().len(), downloads);
+        assert_eq!(runtime.launches.lock().unwrap().len(), launches);
     }
 }

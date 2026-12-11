@@ -3932,4 +3932,135 @@ mod tests {
         assert!(ids.iter().any(|id| id.starts_with("incoming-")));
         let _ = std::fs::remove_dir_all(directory);
     }
+
+    fn host_peer_config_for(config: &ConfigCenter, self_hosted: bool) -> PeerConfig {
+        host_peer_config(
+            config,
+            "/tmp/cacrremote-test",
+            "123456789@secret",
+            self_hosted,
+        )
+    }
+
+    #[test]
+    fn host_snapshot_serializes_the_camel_case_ui_contract() {
+        let value = serde_json::to_value(HostSnapshot::default()).expect("host snapshot json");
+        let object = value.as_object().expect("object");
+        for key in [
+            "running",
+            "signal",
+            "peerId",
+            "controllers",
+            "displays",
+            "error",
+            "managed",
+        ] {
+            assert!(object.contains_key(key), "missing host field {key}");
+        }
+        assert_eq!(object.len(), 7);
+        assert!(!object.contains_key("peer_id"));
+    }
+
+    #[test]
+    fn host_peer_config_maps_the_host_settings() {
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-host-peer-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).expect("config directory");
+        let path = directory.join("config.ini");
+        std::fs::write(
+            &path,
+            "[Settings]\nsignal_server_host = signal.example.org\nsignal_server_port = 9443\n",
+        )
+        .expect("config file");
+        let config =
+            ConfigCenter::open(&path, cacrremote_core::config_center::LoadMode::RepairFile).0;
+
+        let peer = host_peer_config_for(&config, false);
+        assert_eq!(peer.signal_server, "signal.example.org");
+        assert_eq!(peer.signal_server_port, 9443);
+        assert_eq!(peer.user_id, "123456789@secret");
+        assert_eq!(peer.log_path, "/tmp/cacrremote-test");
+        assert!(peer.hardware_acceleration);
+        assert!(!peer.native_video_output);
+        assert!(peer.enable_srtp);
+        assert_eq!(peer.turn_mode, TurnMode::AutoUdpTcp);
+        assert!(peer.low_load_encoding);
+        assert!(peer.proxy.is_none());
+        // The desktop default encoding is H.265.
+        assert_eq!(peer.codec, VideoCodec::H265);
+
+        let self_hosted = host_peer_config_for(&config, true);
+        assert_eq!(self_hosted.turn_mode, TurnMode::Disabled);
+
+        let fallback = ConfigCenter::open(
+            directory.join("missing.ini"),
+            cacrremote_core::config_center::LoadMode::RepairFile,
+        )
+        .0;
+        let peer = host_peer_config_for(&fallback, false);
+        assert_eq!(peer.signal_server, fallback.default_server_host());
+        assert_eq!(
+            peer.signal_server_port,
+            fallback.default_signal_server_port()
+        );
+
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn host_peer_config_follows_codec_proxy_and_rate_control_switches() {
+        let directory = std::env::temp_dir().join(format!(
+            "cacrremote-host-peer-switches-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).expect("config directory");
+        let mut config = ConfigCenter::open(
+            directory.join("config.ini"),
+            cacrremote_core::config_center::LoadMode::RepairFile,
+        )
+        .0;
+
+        assert!(config.set_video_encode_format(VideoEncodeFormat::H264));
+        assert!(config.set_desktop_realtime_rate_control(false));
+        let peer = host_peer_config_for(&config, false);
+        assert_eq!(peer.codec, VideoCodec::H264Only);
+        assert!(!peer.low_load_encoding);
+
+        assert!(config.set_video_encode_format(VideoEncodeFormat::Av1));
+        assert_eq!(host_peer_config_for(&config, false).codec, VideoCodec::Av1);
+
+        assert!(config.set_proxy_settings(ProxySettings {
+            mode: ProxyMode::SignalingOnly,
+            url: "http://127.0.0.1:3128".into(),
+            username: "user".into(),
+            credential: "secret".into(),
+        }));
+        let proxy = host_peer_config_for(&config, false)
+            .proxy
+            .expect("signaling proxy");
+        assert_eq!(proxy.url, "http://127.0.0.1:3128");
+        assert_eq!(proxy.username, "user");
+        assert_eq!(proxy.credential, "secret");
+        assert!(proxy.signaling_only);
+
+        assert!(config.set_proxy_settings(ProxySettings {
+            mode: ProxyMode::Off,
+            url: "http://127.0.0.1:3128".into(),
+            username: "user".into(),
+            credential: "secret".into(),
+        }));
+        assert!(host_peer_config_for(&config, false).proxy.is_none());
+
+        let _ = std::fs::remove_dir_all(directory);
+    }
 }

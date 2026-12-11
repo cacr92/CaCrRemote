@@ -232,9 +232,29 @@ impl Transport for PeerTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::controller_peer_config;
-    use cacrremote_controller::controller_session::{RelayMode, SessionOptions};
-    use cacrremote_minirtc::{TurnMode, VideoCodec};
+    use super::{controller_peer_config, PeerBridge};
+    use cacrremote_controller::controller_session::{
+        ControllerSession, RelayMode, SessionOptions, Transport,
+    };
+    use cacrremote_minirtc::{ConnectionStatus, PeerEvents, SignalStatus, TurnMode, VideoCodec};
+    use std::time::Instant;
+
+    /// Accepts every transport call so the session reaches the registering state.
+    struct NullTransport;
+
+    impl Transport for NullTransport {
+        fn join(&self, _transmission_id: &str) -> bool {
+            true
+        }
+        fn leave(&self, _transmission_id: &str) {}
+        fn send(&self, _stream: &str, _payload: &[u8]) -> bool {
+            true
+        }
+        fn request_video_keyframe(&self, _device: &str, _stream: &str) {}
+        fn signal(&self, _message: &[u8]) -> bool {
+            true
+        }
+    }
 
     #[test]
     fn the_controller_logs_in_as_cli_with_h264() {
@@ -256,6 +276,22 @@ mod tests {
     }
 
     #[test]
+    fn the_saved_proxy_reaches_the_peer() {
+        let options = SessionOptions {
+            network_proxy: "socks5://127.0.0.1:1080".into(),
+            proxy_username: "user".into(),
+            proxy_credential: "secret".into(),
+            ..SessionOptions::default()
+        };
+        let proxy = controller_peer_config(&options).proxy.expect("proxy");
+        assert_eq!(proxy.url, "socks5://127.0.0.1:1080");
+        assert_eq!(proxy.username, "user");
+        assert_eq!(proxy.credential, "secret");
+        // The peer proxies media too, not only signaling.
+        assert!(!proxy.signaling_only);
+    }
+
+    #[test]
     fn the_saved_relay_mode_reaches_the_peer() {
         let modes = [
             (RelayMode::AutoUdpTcp, TurnMode::AutoUdpTcp),
@@ -271,5 +307,94 @@ mod tests {
             };
             assert_eq!(controller_peer_config(&options).turn_mode, turn_mode);
         }
+    }
+
+    /// A registering session plus the bridge MiniRTC callbacks would reach.
+    fn bridge() -> (ControllerSession, PeerBridge) {
+        let mut session = ControllerSession::new();
+        let callbacks = session.callbacks();
+        session
+            .connect(
+                SessionOptions {
+                    log_directory: "/tmp".into(),
+                    ..SessionOptions::default()
+                },
+                "123456789".into(),
+                "secret".into(),
+                Box::new(NullTransport),
+            )
+            .expect("connect");
+        (session, PeerBridge { callbacks })
+    }
+
+    #[test]
+    fn every_connection_status_reaches_the_session_as_its_own_reason() {
+        let cases = [
+            (ConnectionStatus::IncorrectPassword, "incorrect_credential"),
+            (ConnectionStatus::NoSuchTransmissionId, "device_not_found"),
+            (
+                ConnectionStatus::RemoteUnavailable,
+                "device_offline_or_unavailable",
+            ),
+            (
+                ConnectionStatus::ProxyRelayUnavailable,
+                "proxy_relay_unavailable",
+            ),
+            (ConnectionStatus::Disconnected, "remote_disconnected"),
+            (ConnectionStatus::Closed, "remote_disconnected"),
+        ];
+        for (peer_status, error) in cases {
+            let (mut session, events) = bridge();
+            events.connection_status(peer_status, "");
+            session.tick(Instant::now());
+            let status = session.status();
+            assert_eq!(status["state"], "failed", "{peer_status:?}");
+            assert_eq!(status["error"], error, "{peer_status:?}");
+        }
+    }
+
+    #[test]
+    fn signaling_failures_reach_the_session_as_their_own_reason() {
+        let cases = [
+            (SignalStatus::TlsCertError, "tls_certificate_error"),
+            (SignalStatus::Failed, "signaling_login_failed"),
+            (SignalStatus::Closed, "signaling_disconnected"),
+            (SignalStatus::ServerClosed, "signaling_disconnected"),
+        ];
+        for (signal_status, error) in cases {
+            let (mut session, events) = bridge();
+            events.signal_status(signal_status, "");
+            session.tick(Instant::now());
+            let status = session.status();
+            assert_eq!(status["state"], "failed", "{signal_status:?}");
+            assert_eq!(status["error"], error, "{signal_status:?}");
+        }
+    }
+
+    #[test]
+    fn a_reconnecting_signaling_transport_does_not_fail_registration() {
+        // The signaling link may drop before the join is sent; the pending
+        // event is dropped instead of turning into a failed session.
+        for status in [SignalStatus::Reconnecting, SignalStatus::ServerRestarting] {
+            let (mut session, events) = bridge();
+            events.signal_status(status, "");
+            session.tick(Instant::now());
+            assert_eq!(session.status()["state"], "registering", "{status:?}");
+        }
+    }
+
+    #[test]
+    fn the_cli_identity_is_validated_before_joining() {
+        let (mut session, events) = bridge();
+        events.signal_status(SignalStatus::Connected, "cli-123456789");
+        session.tick(Instant::now());
+        // A valid CLI identity moves the session on to the join.
+        assert_eq!(session.status()["state"], "connecting");
+
+        let (mut session, events) = bridge();
+        events.signal_status(SignalStatus::Connected, "cli-1234");
+        session.tick(Instant::now());
+        assert_eq!(session.status()["state"], "failed");
+        assert_eq!(session.status()["error"], "cli_identity_not_supported");
     }
 }
