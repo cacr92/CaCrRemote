@@ -33,6 +33,7 @@ describe("settings form mapping", () => {
         privacyMode: 2,
         forceRelay: true,
         autoVirtualDisplay: false,
+        muteLocalAudio: true,
       },
       sampleSettings,
     );
@@ -46,6 +47,7 @@ describe("settings form mapping", () => {
     expect(next.privacyMode).toBe(2);
     expect(next.forceRelay).toBe(true);
     expect(next.autoVirtualDisplay).toBe(false);
+    expect(next.muteLocalAudio).toBe(true);
     expect(next.languageSetting).toBe(sampleSettings.languageSetting);
   });
 

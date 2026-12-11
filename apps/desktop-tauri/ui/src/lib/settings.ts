@@ -24,6 +24,7 @@ export interface SettingsForm {
   autoVirtualDisplay: boolean;
   useRemoteCursor: boolean;
   clipboardSync: boolean;
+  muteLocalAudio: boolean;
   pauseVideoWhenMinimized: boolean;
   swapMacosCtrlCmd: boolean;
   autostart: boolean;
@@ -56,6 +57,7 @@ export function settingsToForm(settings: SettingsDto): SettingsForm {
     autoVirtualDisplay: settings.autoVirtualDisplay,
     useRemoteCursor: settings.useRemoteCursor,
     clipboardSync: settings.clipboardSync,
+    muteLocalAudio: settings.muteLocalAudio,
     pauseVideoWhenMinimized: settings.pauseVideoWhenMinimized,
     swapMacosCtrlCmd: settings.swapMacosCtrlCmd,
     autostart: settings.autostart,
@@ -88,6 +90,7 @@ export function formToSettings(form: SettingsForm, settings: SettingsDto): Setti
     autoVirtualDisplay: form.autoVirtualDisplay,
     useRemoteCursor: form.useRemoteCursor,
     clipboardSync: form.clipboardSync,
+    muteLocalAudio: form.muteLocalAudio,
     pauseVideoWhenMinimized: form.pauseVideoWhenMinimized,
     swapMacosCtrlCmd: form.swapMacosCtrlCmd,
     autostart: form.autostart,

@@ -103,6 +103,8 @@ struct SettingsDto {
     pause_video_when_minimized: bool,
     use_remote_cursor: bool,
     clipboard_sync: bool,
+    mute_local_audio: bool,
+    mute_local_audio_available: bool,
     file_transfer_save_path: String,
     swap_macos_ctrl_cmd: bool,
     swap_macos_ctrl_cmd_available: bool,
@@ -144,6 +146,9 @@ impl SettingsDto {
             pause_video_when_minimized: config.is_pause_video_when_minimized(),
             use_remote_cursor: config.use_remote_cursor(),
             clipboard_sync: config.is_clipboard_sync_enabled(),
+            mute_local_audio: config.is_mute_local_audio(),
+            mute_local_audio_available:
+                cacrremote_platform::speaker_capture::platform_supports_muted_output(),
             file_transfer_save_path: config.file_transfer_save_path().to_string(),
             swap_macos_ctrl_cmd: config.is_swap_macos_ctrl_cmd(),
             swap_macos_ctrl_cmd_available: cacrremote_controller::macos_modifier_swap::SUPPORTED,
@@ -187,6 +192,7 @@ impl SettingsDto {
         config.set_pause_video_when_minimized(self.pause_video_when_minimized);
         config.set_use_remote_cursor(self.use_remote_cursor);
         config.set_clipboard_sync_enabled(self.clipboard_sync);
+        config.set_mute_local_audio(self.mute_local_audio);
         config.set_swap_macos_ctrl_cmd(self.swap_macos_ctrl_cmd);
         if !config.set_file_transfer_save_path(&self.file_transfer_save_path) {
             return Err("Invalid file save path".into());
@@ -380,6 +386,7 @@ fn save_settings(
     state
         .host
         .set_lock_on_disconnect(settings.lock_on_disconnect);
+    state.host.set_mute_local_audio(settings.mute_local_audio);
     #[cfg(target_os = "macos")]
     state
         .host

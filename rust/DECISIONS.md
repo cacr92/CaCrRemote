@@ -1152,3 +1152,34 @@ RDP 移交与无人值守开机流程仍需在真实 Windows 机器上验证；h
 创建时读取 `displayID`，之后仅做 retain/release，跨线程持有由互斥锁串行化
 （`OwnedDisplay` 的 `unsafe impl Send` 附 SAFETY 注释）。无显示器与热插拔
 仍需 macOS 实机验证；Windows 走既有的 usbmmidd 路径，不受此设置影响。
+
+## ADR-041 仅在控制端播放音频（静音本地输出）
+
+**状态**：已接受（2026-12-11）
+
+**背景**：原被控端提供 `mute_local_audio`（“仅在控制端播放音频”）：有控制端
+收听系统声音时，被控端采集系统混音并在本机静音，控制端仍能听到。Rust 迁移
+此前只在设置存储里保留该配置，设置页不暴露，也不静音；macOS 的静音采集
+（`muted_audio_tap.mm`）没有移植，Windows 也没有端点静音。
+
+**决策**：
+- 采集控制器新增 `set_mute_local_output`：静音模式变化时重启采集（代次
+  递增），后端在启动前收到模式；静音采集连续 3 次启动失败时记录失败，
+  由主机循环取出后发 `host-warning`，UI 以错误提示显示。
+- 主机在请求者集合变化（开始/停止收听、拒绝、断开）时统一更新：
+  `mute = 设置开启 && 平台支持 && 至少一名控制端收听`。设置保存后写入
+  共享开关，运行中的主机在下次收听状态变化时应用。
+- macOS 新增 `macos_muted_tap`：`CATapDescription`
+  `initMonoGlobalTapButExcludeProcesses:` + `setMuteBehavior:2`
+  （`CATapMutedWhenTapped`），私有 aggregate 暴露 tap，`AudioDeviceIOProc`
+  取 mono float32 并线性重采样到 48k S16；仅 14.2+ 可用（设置页隐藏）。
+- Windows 在 `windows_speaker` 中对默认渲染端点调用
+  `IAudioEndpointVolume::SetMute`；用户在系统里手动取消静音后，只要模式
+  不变就不再强制恢复（与原实现一致）。
+- 设置页“输入”面板新增该开关（`mute_local_audio`），随设置保存并即时
+  下发到运行中的主机。
+
+**后果**：控制端可在不打扰被控端的情况下收听声音；关闭开关或最后一名
+控制端停止收听即恢复本机播放。macOS 需要 14.2+ 与系统音频录制权限，
+权限不足会以启动失败与提示呈现。Windows 只静音默认输出，单独指定其他
+输出设备的应用仍可能在本机播放；两平台运行时仍需实机验证。

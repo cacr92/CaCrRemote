@@ -40,6 +40,8 @@ const EMPTY_SETTINGS: SettingsDto = {
   pauseVideoWhenMinimized: false,
   useRemoteCursor: false,
   clipboardSync: false,
+  muteLocalAudio: false,
+  muteLocalAudioAvailable: false,
   fileTransferSavePath: "",
   swapMacosCtrlCmd: false,
   swapMacosCtrlCmdAvailable: false,
@@ -100,6 +102,7 @@ export function SettingsView() {
   const macController = isMacController(navigator.userAgent);
   const swapText = swapModifierText(macController, t);
   const swapAvailable = Boolean(settings?.swapMacosCtrlCmdAvailable);
+  const muteAvailable = Boolean(settings?.muteLocalAudioAvailable);
 
   const browse = async () => {
     try {
@@ -384,6 +387,15 @@ export function SettingsView() {
               id="clipboard-sync"
               checked={form.clipboardSync}
               onChange={(event) => update("clipboardSync", event.target.checked)}
+            />
+          </label>
+          <label className="row" hidden={!muteAvailable}>
+            <span data-i18n="仅在控制端播放音频">{t("仅在控制端播放音频")}</span>
+            <input
+              type="checkbox"
+              id="mute-local-audio"
+              checked={form.muteLocalAudio}
+              onChange={(event) => update("muteLocalAudio", event.target.checked)}
             />
           </label>
           <label className="row">

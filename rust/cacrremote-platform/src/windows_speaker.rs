@@ -11,19 +11,25 @@ use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::core::{implement, Interface, Ref, Result as WinResult};
-use windows::Win32::Foundation::{CloseHandle, E_POINTER, HANDLE, WAIT_OBJECT_0};
+use windows::core::{implement, IUnknown, Interface, Ref, Result as WinResult, GUID};
+use windows::Win32::Foundation::{
+    CloseHandle, E_POINTER, HANDLE, RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
+};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
+    eConsole, eRender, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
-    IAudioCaptureClient, IAudioClient, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS,
+    IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
     PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     WAVEFORMATEX, WAVE_FORMAT_PCM,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+};
 use windows::Win32::System::Threading::{
     CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
 };
@@ -35,6 +41,9 @@ use crate::speaker_capture::{SpeakerCapturer, SpeakerSink};
 const BUFFER_DURATION: i64 = 200_000;
 const ACTIVATION_TIMEOUT_MS: u32 = 3_000;
 const SAMPLE_RATE: u32 = 48_000;
+
+/// Fixed event context, as in the C++ capturer, so our mute is attributable.
+const MUTE_CONTEXT: GUID = GUID::from_u128(0x4f93877b_e30a_4887_b619_b1e2c4208f04);
 
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct ActivationHandler {
@@ -52,6 +61,52 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for ActivationHandler_Impl {
             let _ = SetEvent(HANDLE(self.ready as *mut c_void));
         }
         Ok(())
+    }
+}
+
+/// Initializes COM on this thread; `Some(true)` means this call owns the
+/// apartment and must balance it with `CoUninitialize`. `RPC_E_CHANGED_MODE`
+/// means another apartment is already active and must be reused as is.
+fn initialize_com() -> Option<bool> {
+    // SAFETY: no pointers are passed; COM is process-wide.
+    let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    if result == RPC_E_CHANGED_MODE {
+        Some(false)
+    } else if result.is_ok() {
+        // S_FALSE is a successful call too and needs its CoUninitialize.
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Mutes the default render endpoint and returns its volume interface when
+/// this call owns the mute; `None` means the endpoint was already muted.
+fn mute_default_endpoint() -> WinResult<Option<IAudioEndpointVolume>> {
+    // SAFETY: runs on the capture thread after `initialize_com`; the COM
+    // objects stay alive through their interface pointers.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL)?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
+        if volume.GetMute()?.as_bool() {
+            return Ok(None);
+        }
+        volume.SetMute(true, &MUTE_CONTEXT)?;
+        Ok(Some(volume))
+    }
+}
+
+/// Unmutes the endpoint this capturer muted, unless it is already unmuted.
+fn restore_default_endpoint(volume: &IAudioEndpointVolume) {
+    // shortcut: external unmute is detected here at stop instead of live via
+    // IAudioEndpointVolumeCallback; upgrade to the callback if a future change
+    // must react while capture runs.
+    // SAFETY: `volume` is the endpoint handle this capturer muted on this
+    // thread, never a re-resolved device.
+    if unsafe { volume.GetMute() }.is_ok_and(|muted| muted.as_bool()) {
+        let _ = unsafe { volume.SetMute(false, &MUTE_CONTEXT) };
     }
 }
 
@@ -176,6 +231,7 @@ pub struct WindowsSpeakerCapturer {
     stop: Option<HANDLE>,
     thread: Option<JoinHandle<()>>,
     running: Arc<AtomicBool>,
+    mute_local_output: bool,
 }
 
 impl WindowsSpeakerCapturer {
@@ -184,6 +240,7 @@ impl WindowsSpeakerCapturer {
             stop: None,
             thread: None,
             running: Arc::new(AtomicBool::new(false)),
+            mute_local_output: false,
         }
     }
 }
@@ -206,14 +263,28 @@ impl SpeakerCapturer for WindowsSpeakerCapturer {
         let (sender, receiver) = mpsc::channel();
         let running = Arc::clone(&self.running);
         let stop_raw = stop.0 as usize;
+        let mute = self.mute_local_output;
         let thread = thread::spawn(move || {
             // SAFETY: the capture thread owns COM and both event handles; the
             // stop handle stays open until `stop` joined this thread.
             let stop = HANDLE(stop_raw as *mut c_void);
-            if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+            let Some(uninit_com) = initialize_com() else {
                 let _ = sender.send(false);
                 return;
-            }
+            };
+            // Mute before capture starts, so a failed mute fails the start.
+            let muted = if mute {
+                let Ok(volume) = mute_default_endpoint() else {
+                    let _ = sender.send(false);
+                    if uninit_com {
+                        unsafe { CoUninitialize() };
+                    }
+                    return;
+                };
+                volume
+            } else {
+                None
+            };
             match open_client() {
                 Ok((client, capture, available)) => {
                     running.store(true, Ordering::Relaxed);
@@ -227,7 +298,14 @@ impl SpeakerCapturer for WindowsSpeakerCapturer {
                     let _ = sender.send(false);
                 }
             }
-            unsafe { CoUninitialize() };
+            // `stop` joins this thread, so the endpoint is restored before
+            // stop returns; Drop goes through stop too.
+            if let Some(volume) = muted {
+                restore_default_endpoint(&volume);
+            }
+            if uninit_com {
+                unsafe { CoUninitialize() };
+            }
         });
         let started = receiver
             .recv_timeout(Duration::from_millis(ACTIVATION_TIMEOUT_MS as u64 + 500))
@@ -264,6 +342,10 @@ impl SpeakerCapturer for WindowsSpeakerCapturer {
                 let _ = CloseHandle(stop);
             }
         }
+    }
+
+    fn set_mute_local_output(&mut self, mute: bool) {
+        self.mute_local_output = mute;
     }
 }
 

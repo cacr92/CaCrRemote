@@ -56,6 +56,8 @@ export const sampleSettings: SettingsDto = {
   pauseVideoWhenMinimized: true,
   useRemoteCursor: false,
   clipboardSync: true,
+  muteLocalAudio: false,
+  muteLocalAudioAvailable: true,
   fileTransferSavePath: "/tmp/downloads",
   swapMacosCtrlCmd: false,
   swapMacosCtrlCmdAvailable: true,

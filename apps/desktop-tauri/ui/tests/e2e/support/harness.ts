@@ -60,6 +60,8 @@ export const baseSettings: SettingsDto = {
   pauseVideoWhenMinimized: false,
   useRemoteCursor: false,
   clipboardSync: false,
+  muteLocalAudio: false,
+  muteLocalAudioAvailable: true,
   fileTransferSavePath: "",
   swapMacosCtrlCmd: false,
   swapMacosCtrlCmdAvailable: true,

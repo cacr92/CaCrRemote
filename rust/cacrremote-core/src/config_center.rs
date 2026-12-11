@@ -1053,6 +1053,10 @@ impl ConfigCenter {
         true
     }
 
+    pub fn is_mute_local_audio(&self) -> bool {
+        self.mute_local_audio
+    }
+
     pub fn set_mute_local_audio(&mut self, enabled: bool) -> bool {
         if self.mute_local_audio == enabled {
             return true;

@@ -1350,6 +1350,9 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
             }
           });
           await listen("tauri://drag-drop", sendDroppedFiles);
+          await listen<string>("host-warning", (message) =>
+            showToast(i18n.t(message), true),
+          );
         }
         await loadTrustedDevices();
         await loadRecentConnections();

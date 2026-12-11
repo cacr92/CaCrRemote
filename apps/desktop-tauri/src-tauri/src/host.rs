@@ -50,7 +50,9 @@ use cacrremote_platform::privacy_controller::{
     Factory as PrivacyFactory, PrivacyController, PrivacyScreenText,
 };
 use cacrremote_platform::session_microphone_defaults::PlatformSessionMicrophoneDefaults;
-use cacrremote_platform::speaker_capture::{platform_speaker, SpeakerCaptureController};
+use cacrremote_platform::speaker_capture::{
+    platform_speaker, platform_supports_muted_output, SpeakerCaptureController,
+};
 #[cfg(target_os = "macos")]
 use cacrremote_platform::{
     macos_capture::CaptureInterruption,
@@ -77,6 +79,8 @@ use crate::display_modes::{HostResolution, NativeDisplay};
 use crate::transfers::{FileTransferDto, Transfers};
 
 const AUDIO_STREAM: &str = "control_audio";
+/// Shown once when a muted capture never started.
+const MUTE_LOCAL_AUDIO_FAILED: &str = "本机音频输出静音失败。请检查输出设备和系统音频录制权限。";
 const TICK: Duration = Duration::from_millis(10);
 const STATUS_INTERVAL: Duration = Duration::from_millis(200);
 const PRESENCE_REFRESH: Duration = Duration::from_secs(30);
@@ -503,6 +507,7 @@ pub struct Host {
     presence: Arc<Mutex<DevicePresenceCache>>,
     transfers: Arc<Transfers>,
     lock_on_disconnect: Arc<AtomicBool>,
+    mute_local_audio: Arc<AtomicBool>,
     privacy: Arc<Mutex<Option<Arc<PrivacyController>>>>,
     automatic_privacy: Arc<AtomicBool>,
     peers: Arc<Mutex<PeerSet>>,
@@ -592,6 +597,8 @@ impl Host {
         let displays = self.ensure_display(displays)?;
         self.lock_on_disconnect
             .store(config.is_lock_on_disconnect(), Ordering::Relaxed);
+        self.mute_local_audio
+            .store(config.is_mute_local_audio(), Ordering::Relaxed);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
         let save_path = config.file_transfer_save_path();
         self.transfers
@@ -681,6 +688,7 @@ impl Host {
             Arc::clone(&self.presence),
             Arc::clone(&self.transfers),
             Arc::clone(&self.lock_on_disconnect),
+            Arc::clone(&self.mute_local_audio),
             trust,
             recent_directory.to_path_buf(),
             privacy,
@@ -790,6 +798,11 @@ impl Host {
     /// Applies the lock-on-disconnect setting to a running host.
     pub fn set_lock_on_disconnect(&self, enabled: bool) {
         self.lock_on_disconnect.store(enabled, Ordering::Relaxed);
+    }
+
+    /// A running loop picks this up on the next listening change.
+    pub fn set_mute_local_audio(&self, enabled: bool) {
+        self.mute_local_audio.store(enabled, Ordering::Relaxed);
     }
 
     /// A running loop picks this up on its next display check.
@@ -1628,6 +1641,7 @@ fn spawn(
     presence: Arc<Mutex<DevicePresenceCache>>,
     transfers: Arc<Transfers>,
     lock_on_disconnect: Arc<AtomicBool>,
+    mute_local_audio: Arc<AtomicBool>,
     mut trust: ControllerTrust,
     recent_directory: PathBuf,
     privacy: HostPrivacy,
@@ -1746,6 +1760,15 @@ fn spawn(
         };
         let mut audio = SpeakerCaptureController::new(Arc::new(platform_speaker), audio_sink);
         let mut audio_requesters = AudioRequesters::default();
+        // Mute the host's playback only while a controller listens.
+        let update_audio = |audio: &SpeakerCaptureController, listeners: bool| {
+            audio.set_enabled(listeners);
+            audio.set_mute_local_output(
+                mute_local_audio.load(Ordering::Relaxed)
+                    && platform_supports_muted_output()
+                    && listeners,
+            );
+        };
         let mut microphone = HostMicrophone::new();
         let mut manager = None;
         let lan_error = Arc::new(Mutex::new(String::new()));
@@ -1943,7 +1966,7 @@ fn spawn(
                                 &controller,
                                 lock_on_disconnect.load(Ordering::Relaxed),
                             );
-                            audio.set_enabled(audio_requesters.remove(&controller));
+                            update_audio(&audio, audio_requesters.remove(&controller));
                             microphone.disconnected(&controller);
                             privacy_policy.disconnected(&controller);
                             apply_privacy_admission(
@@ -2009,7 +2032,8 @@ fn spawn(
                                         resolution.queue(&controller, change);
                                     }
                                     DataOutcome::AudioCapture(enabled) => {
-                                        audio.set_enabled(
+                                        update_audio(
+                                            &audio,
                                             audio_requesters.update(&controller, enabled),
                                         );
                                     }
@@ -2092,7 +2116,7 @@ fn spawn(
                         resolution.forget(&controller);
                         lock_request
                             .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
-                        audio.set_enabled(audio_requesters.remove(&controller));
+                        update_audio(&audio, audio_requesters.remove(&controller));
                         microphone.disconnected(&controller);
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
@@ -2126,6 +2150,10 @@ fn spawn(
             clipboard.tick(now);
             transfers.pump(now);
             sends.tick(now);
+            if audio.take_mute_failure() {
+                log_warn!("Local audio output could not be muted");
+                let _ = app.emit("host-warning", MUTE_LOCAL_AUDIO_FAILED);
+            }
 
             // A monitor hot-plug changes the display list; restart capture and
             // announce the new geometry rather than stream stale slots.

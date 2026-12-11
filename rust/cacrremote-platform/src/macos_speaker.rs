@@ -1,9 +1,9 @@
 //! macOS system-audio capture, from
 //! `platform/macos/speaker_capturer/speaker_capturer_macosx.mm`.
 //!
-//! ScreenCaptureKit delivers 48 kHz mono audio as CMSampleBuffers. The muted
-//! CoreAudio tap the native build used for `mute_local_audio` is not ported:
-//! that setting is not exposed in the Tauri UI.
+//! ScreenCaptureKit delivers 48 kHz mono audio as CMSampleBuffers. When the
+//! host asks to mute its own playback, capture moves to a muted Core Audio
+//! process tap (`macos_muted_tap`) instead.
 
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +30,7 @@ use objc2_screen_capture_kit::{
     SCStreamOutputType,
 };
 
+use crate::macos_muted_tap::MacMutedTapCapturer;
 use crate::macos_sck::{shareable_content, wait_start};
 use crate::speaker_capture::{SpeakerCapturer, SpeakerSink};
 
@@ -269,11 +270,19 @@ impl SpeakerSinkObject {
     }
 }
 
-/// A ScreenCaptureKit audio stream; audio arrives on its own queue.
+/// macOS 14.2 added the muted process tap used for `mute_local_audio`.
+pub fn muted_output_supported() -> bool {
+    crate::macos_muted_tap::muted_output_supported()
+}
+
+/// ScreenCaptureKit normally; a muted Core Audio tap when local playback must
+/// be suppressed.
 pub struct MacSpeakerCapturer {
     stream: Option<Retained<SCStream>>,
     sink: Option<Retained<SpeakerSinkObject>>,
     running: Arc<AtomicBool>,
+    tap: Option<MacMutedTapCapturer>,
+    mute_local_output: bool,
 }
 
 impl MacSpeakerCapturer {
@@ -282,6 +291,8 @@ impl MacSpeakerCapturer {
             stream: None,
             sink: None,
             running: Arc::new(AtomicBool::new(false)),
+            tap: None,
+            mute_local_output: false,
         }
     }
 }
@@ -294,10 +305,18 @@ impl Default for MacSpeakerCapturer {
 
 impl SpeakerCapturer for MacSpeakerCapturer {
     fn start(&mut self, sink: SpeakerSink) -> bool {
-        if self.running.load(Ordering::Relaxed) {
+        if self.is_running() {
             return true;
         }
         self.stop();
+        if self.mute_local_output {
+            let mut tap = MacMutedTapCapturer::new();
+            if !tap.start(sink) {
+                return false;
+            }
+            self.tap = Some(tap);
+            return true;
+        }
         let content = match shareable_content() {
             Ok(content) => content,
             Err(_) => return false,
@@ -364,12 +383,20 @@ impl SpeakerCapturer for MacSpeakerCapturer {
         true
     }
 
+    fn set_mute_local_output(&mut self, mute: bool) {
+        self.mute_local_output = mute;
+    }
+
     fn is_running(&self) -> bool {
-        self.running.load(Ordering::Relaxed)
+        match self.tap.as_ref() {
+            Some(tap) => tap.is_running(),
+            None => self.running.load(Ordering::Relaxed),
+        }
     }
 
     fn stop(&mut self) {
         self.running.store(false, Ordering::Relaxed);
+        self.tap = None;
         if let Some(object) = self.sink.take() {
             object
                 .ivars()

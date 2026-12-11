@@ -29,6 +29,8 @@ export interface SettingsDto {
   pauseVideoWhenMinimized: boolean;
   useRemoteCursor: boolean;
   clipboardSync: boolean;
+  muteLocalAudio: boolean;
+  muteLocalAudioAvailable: boolean;
   fileTransferSavePath: string;
   swapMacosCtrlCmd: boolean;
   swapMacosCtrlCmdAvailable: boolean;

@@ -24,6 +24,9 @@ pub trait SpeakerCapturer {
     fn start(&mut self, sink: SpeakerSink) -> bool;
     fn is_running(&self) -> bool;
     fn stop(&mut self);
+    /// Configured before `start`, never during capture: suppress the host's
+    /// own playback while a controller listens.
+    fn set_mute_local_output(&mut self, _mute: bool) {}
 }
 
 pub type SpeakerFactory = Arc<dyn Fn() -> Option<Box<dyn SpeakerCapturer>> + Send + Sync>;
@@ -50,6 +53,8 @@ struct Inner {
     sink: Arc<Mutex<SpeakerSink>>,
     enabled: bool,
     shutdown: bool,
+    mute_local_output: bool,
+    mute_failed: bool,
     generation: u64,
     callback_attempt: u64,
     queue: VecDeque<i16>,
@@ -112,6 +117,22 @@ pub fn platform_speaker() -> Option<Box<dyn SpeakerCapturer>> {
     }
 }
 
+/// Whether this platform can capture while muting the host's own playback.
+pub fn platform_supports_muted_output() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos_speaker::muted_output_supported()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        true
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        false
+    }
+}
+
 /// Owns the capture worker; dropping it stops capture first.
 pub struct SpeakerCaptureController {
     shared: Arc<Shared>,
@@ -131,6 +152,8 @@ impl SpeakerCaptureController {
                 sink: Arc::new(Mutex::new(sink)),
                 enabled: false,
                 shutdown: false,
+                mute_local_output: false,
+                mute_failed: false,
                 generation: 0,
                 callback_attempt: 0,
                 queue: VecDeque::new(),
@@ -163,11 +186,31 @@ impl SpeakerCaptureController {
             return;
         }
         inner.enabled = enabled;
+        inner.mute_failed = false;
         inner.generation += 1;
         if !enabled {
             self.shared.running.store(false, Ordering::Relaxed);
         }
         self.shared.wake.notify_all();
+    }
+
+    /// Restarts capture with the new output mode; the old backend restores the
+    /// host's playback as it stops.
+    pub fn set_mute_local_output(&self, mute: bool) {
+        let mut inner = lock(&self.shared);
+        if inner.shutdown || inner.mute_local_output == mute {
+            return;
+        }
+        inner.mute_local_output = mute;
+        inner.mute_failed = false;
+        inner.generation += 1;
+        self.shared.wake.notify_all();
+    }
+
+    /// Takes a failed muted capture once, for the host to report.
+    pub fn take_mute_failure(&self) -> bool {
+        let mut inner = lock(&self.shared);
+        std::mem::take(&mut inner.mute_failed)
     }
 
     pub fn is_running(&self) -> bool {
@@ -223,10 +266,12 @@ fn run(shared: &Arc<Shared>) {
                 inner.callback_attempt += 1;
                 inner.callback_attempt
             };
+            let mute = inner.mute_local_output;
             let factory = Arc::clone(&inner.factory);
             drop(inner);
             let mut capturer = factory();
             let started = capturer.as_mut().is_some_and(|capturer| {
+                capturer.set_mute_local_output(mute);
                 let shared = Arc::clone(shared);
                 capturer.start(Box::new(move |data| {
                     shared.push(data, generation, attempt_id)
@@ -254,6 +299,7 @@ fn run(shared: &Arc<Shared>) {
             if attempt >= shared.policy.max_attempts {
                 // Stay disabled until the viewer toggles audio again.
                 inner.enabled = false;
+                inner.mute_failed = mute;
                 shared.wake.notify_all();
                 inner = shared
                     .wake
@@ -340,6 +386,7 @@ mod tests {
         starts: AtomicUsize,
         stopped: AtomicUsize,
         fail_starts: AtomicUsize,
+        mute: AtomicBool,
     }
 
     struct FakeCapturer {
@@ -380,6 +427,10 @@ mod tests {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take();
+        }
+
+        fn set_mute_local_output(&mut self, mute: bool) {
+            self.state.mute.store(mute, Ordering::Relaxed);
         }
     }
 
@@ -498,6 +549,33 @@ mod tests {
         assert!(wait_until(|| !state.running.load(Ordering::Relaxed)));
         assert!(wait_until(|| state.stopped.load(Ordering::Relaxed) > 0));
         assert!(frames.recv_timeout(Duration::from_millis(100)).is_err());
+        controller.shutdown();
+    }
+
+    #[test]
+    fn changing_the_mute_mode_restarts_capture() {
+        let (state, factory) = fake();
+        let (mut controller, _frames) = start_capture(&state, factory);
+        assert!(!state.mute.load(Ordering::Relaxed));
+        let starts = state.starts.load(Ordering::Relaxed);
+
+        controller.set_mute_local_output(true);
+        assert!(wait_until(
+            || state.starts.load(Ordering::Relaxed) > starts && state.mute.load(Ordering::Relaxed)
+        ));
+        assert!(state.stopped.load(Ordering::Relaxed) >= 1);
+        controller.shutdown();
+    }
+
+    #[test]
+    fn a_muted_capture_that_never_starts_reports_the_failure() {
+        let (state, factory) = fake();
+        state.fail_starts.store(3, Ordering::Relaxed);
+        let mut controller =
+            SpeakerCaptureController::with_policy(factory, Box::new(|_: &[i16]| {}), fast_policy());
+        controller.set_mute_local_output(true);
+        controller.set_enabled(true);
+        assert!(wait_until(|| controller.take_mute_failure()));
         controller.shutdown();
     }
 

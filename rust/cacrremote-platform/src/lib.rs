@@ -22,6 +22,8 @@ pub mod macos_headless_display;
 #[cfg(target_os = "macos")]
 pub mod macos_input;
 #[cfg(target_os = "macos")]
+pub mod macos_muted_tap;
+#[cfg(target_os = "macos")]
 pub mod macos_paths;
 #[cfg(target_os = "macos")]
 pub mod macos_privacy;
