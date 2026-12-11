@@ -50,6 +50,7 @@ struct Paths {
     config_dir: PathBuf,
     cache_dir: PathBuf,
     log_dir: PathBuf,
+    lan_dir: PathBuf,
 }
 
 struct AppState {
@@ -60,7 +61,16 @@ struct AppState {
     host: host::Host,
     gallery: gallery::Gallery,
     updates: update::Updates,
+    /// The Windows service owns the host; this window only imports the
+    /// machine identity and publishes settings changes back to it.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    managed: AtomicBool,
 }
+
+/// The GUI's claim on the machine identity, released when the window exits.
+#[cfg(target_os = "windows")]
+static GUI_IDENTITY: Mutex<Option<cacrremote_platform::windows_service::unattended::GuiIdentity>> =
+    Mutex::new(None);
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -354,6 +364,8 @@ fn save_settings(
     if let Ok(config) = state.config.lock() {
         state.host.set_privacy_settings(&config);
     }
+    #[cfg(target_os = "windows")]
+    publish_managed_snapshot(&state)?;
     Ok(())
 }
 
@@ -408,7 +420,10 @@ fn remove_trusted_device(
     state: tauri::State<'_, AppState>,
     public_key: String,
 ) -> Result<(), String> {
-    open_trusted_devices(&state)?.remove(&public_key)
+    open_trusted_devices(&state)?.remove(&public_key)?;
+    #[cfg(target_os = "windows")]
+    publish_managed_snapshot(&state)?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -741,6 +756,12 @@ fn start_hosting(
     state: &AppState,
     fps: u32,
 ) -> Result<host::HostSnapshot, String> {
+    // The service owns the machine host; starting a second peer here would
+    // fight it for the identity, LAN listeners and capture.
+    #[cfg(target_os = "windows")]
+    if state.managed.load(Ordering::Relaxed) {
+        return Ok(machine_host_snapshot());
+    }
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
     let direct_only = config.is_ip_direct_only();
     if direct_only && !config.is_ip_direct_enabled() {
@@ -761,6 +782,7 @@ fn start_hosting(
         &state.paths.cache_dir,
         &state.paths.config_dir.join("trusted-devices"),
         &state.paths.cache_dir.join("thumbnails"),
+        &state.paths.lan_dir,
         &identity,
         self_hosted,
         fps,
@@ -909,11 +931,21 @@ fn start_host(
 
 #[tauri::command]
 fn stop_host(state: tauri::State<'_, AppState>) {
+    // The machine host's lifetime belongs to the service and the GUI owner
+    // marker, not to this window's start/stop buttons.
+    #[cfg(target_os = "windows")]
+    if state.managed.load(Ordering::Relaxed) {
+        return;
+    }
     state.host.stop();
 }
 
 #[tauri::command]
 fn host_snapshot(state: tauri::State<'_, AppState>) -> host::HostSnapshot {
+    #[cfg(target_os = "windows")]
+    if state.managed.load(Ordering::Relaxed) {
+        return machine_host_snapshot();
+    }
     state.host.snapshot()
 }
 
@@ -1084,9 +1116,11 @@ fn resolve_paths() -> Paths {
         let local = environment_path("LOCALAPPDATA")
             .unwrap_or_else(|| home.join("AppData").join("Local"))
             .join(APP_NAME);
+        let cache_dir = local.join("cache");
         Paths {
+            lan_dir: cache_dir.join("lan"),
             config_dir: roaming,
-            cache_dir: local.join("cache"),
+            cache_dir,
             log_dir: local.join("logs"),
         }
     }
@@ -1095,9 +1129,11 @@ fn resolve_paths() -> Paths {
         let config_root =
             environment_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
         let cache_root = environment_path("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
+        let cache_dir = cache_root.join(APP_NAME);
         Paths {
+            lan_dir: cache_dir.join("lan"),
             config_dir: config_root.join(APP_NAME),
-            cache_dir: cache_root.join(APP_NAME),
+            cache_dir,
             log_dir: home.join("Library").join("Logs").join(APP_NAME),
         }
     }
@@ -1108,6 +1144,7 @@ fn resolve_paths() -> Paths {
         let cache_root = environment_path("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
         let cache_dir = cache_root.join(APP_NAME);
         Paths {
+            lan_dir: cache_dir.join("lan"),
             config_dir: config_root.join(APP_NAME),
             cache_dir: cache_dir.clone(),
             log_dir: cache_dir.join("logs"),
@@ -1115,14 +1152,11 @@ fn resolve_paths() -> Paths {
     }
 }
 
-fn initialize() -> AppState {
-    initialize_at(resolve_paths())
-}
-
 /// The unattended host reads the machine identity cache, never a user profile.
 #[cfg(target_os = "windows")]
 fn initialize_unattended(cache_dir: PathBuf, log_dir: PathBuf) -> AppState {
     initialize_at(Paths {
+        lan_dir: cacrremote_platform::windows_service::unattended::lan_directory(),
         config_dir: cache_dir.clone(),
         cache_dir,
         log_dir,
@@ -1151,6 +1185,7 @@ fn initialize_at(paths: Paths) -> AppState {
         host: host::Host::new(),
         gallery,
         updates,
+        managed: AtomicBool::new(false),
     }
 }
 
@@ -1168,16 +1203,162 @@ fn unattended_status() -> Result<Value, String> {
     }
 }
 
+/// The heartbeat written by the service's SYSTEM host, mapped onto the
+/// window's host snapshot.
+#[cfg(target_os = "windows")]
+fn machine_host_snapshot() -> host::HostSnapshot {
+    use cacrremote_platform::windows_service::unattended;
+
+    let text = unattended::read_unattended_status();
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let running = value
+        .get("running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let online = value
+        .get("online")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let device_id = value
+        .get("device_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let password = value
+        .get("password")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let peer_id = match (device_id.is_empty(), password.is_empty()) {
+        (false, false) => format!("{device_id}@password"),
+        _ => device_id.to_string(),
+    };
+    host::HostSnapshot {
+        running,
+        signal: if online {
+            "registered"
+        } else if running {
+            "connecting"
+        } else {
+            ""
+        }
+        .into(),
+        peer_id,
+        controllers: value
+            .get("controllers")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        displays: value.get("displays").and_then(Value::as_u64).unwrap_or(0) as usize,
+        error: String::new(),
+        managed: true,
+    }
+}
+
+/// Import the machine identity into this user's stores and become a frontend
+/// for the service's SYSTEM host.
+#[cfg(target_os = "windows")]
+fn adopt_managed_identity(state: &AppState) -> Result<bool, String> {
+    use cacrremote_platform::windows_service::unattended;
+
+    if state.managed.load(Ordering::Relaxed) {
+        return Ok(true);
+    }
+    if !unattended::shared_identity_configured() {
+        return Ok(false);
+    }
+    let identity = unattended::attach_gui_identity(
+        &state.paths.cache_dir,
+        &state.paths.config_dir.join("trusted-devices"),
+    )?;
+    let host_config = identity.host_config.clone();
+    if let Ok(mut config) = state.config.lock() {
+        if config.apply_shared_host_config(&host_config, true, true) {
+            let _ = config.save();
+        } else {
+            log_warn!("Cannot apply the shared host configuration");
+        }
+    }
+    if let Ok(mut cache) = state.identity.lock() {
+        *cache = IdentityCache::load(&state.paths.cache_dir);
+    }
+    *GUI_IDENTITY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(identity);
+    state.managed.store(true, Ordering::Relaxed);
+    Ok(true)
+}
+
+#[cfg(target_os = "windows")]
+fn attach_managed_identity(
+    paths: &Paths,
+) -> Option<cacrremote_platform::windows_service::unattended::GuiIdentity> {
+    use cacrremote_platform::windows_service::unattended;
+
+    if !unattended::shared_identity_configured() {
+        return None;
+    }
+    if !unattended::is_administrator_process() {
+        log_warn!("Unattended startup is configured; run as administrator to attach to it");
+        return None;
+    }
+    match unattended::attach_gui_identity(
+        &paths.cache_dir,
+        &paths.config_dir.join("trusted-devices"),
+    ) {
+        Ok(identity) => Some(identity),
+        Err(error) => {
+            log_warn!("Cannot attach to the machine identity: {error}");
+            None
+        }
+    }
+}
+
+/// Publish the window's shared settings so the running machine host reloads
+/// them. A no-op outside managed mode.
+#[cfg(target_os = "windows")]
+fn publish_managed_snapshot(state: &AppState) -> Result<(), String> {
+    use cacrremote_platform::windows_service::unattended;
+
+    if !state.managed.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let host_config = state
+        .config
+        .lock()
+        .map_err(|_| "Settings unavailable")?
+        .export_shared_host_config(None, None);
+    unattended::publish_shared_snapshot(
+        &state.paths.cache_dir,
+        &state.paths.config_dir.join("trusted-devices"),
+        &host_config,
+    )
+}
+
 /// Applies the pre-login host switch from Settings.
 #[tauri::command]
-fn set_unattended_startup(enabled: bool) -> Result<String, String> {
+fn set_unattended_startup(
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
-        set_unattended(enabled)
+        if !enabled {
+            return set_unattended(false);
+        }
+        // Only one peer may own the identity: hand the host to the service
+        // before the snapshot makes the service launch its own.
+        state.host.stop();
+        let message = set_unattended(true)?;
+        adopt_managed_identity(&state)?;
+        Ok(message)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = enabled;
+        let _ = (&state, enabled);
         Err("Unattended startup is available on Windows only".into())
     }
 }
@@ -1310,6 +1491,8 @@ pub fn run_unattended(stop_event_name: &str, lifetime_name: &str) -> i32 {
                 let mut published_online = false;
                 let mut published_restarting = false;
                 let mut published_identity = String::new();
+                let mut published_controllers: Vec<String> = Vec::new();
+                let mut published_displays = 0usize;
                 let mut next_poll = std::time::Instant::now();
                 let mut next_write = std::time::Instant::now();
                 let mut next_heartbeat = std::time::Instant::now();
@@ -1337,24 +1520,84 @@ pub fn run_unattended(stop_event_name: &str, lifetime_name: &str) -> i32 {
                         let restarting = snapshot.signal == "serverRestarting";
                         let changed = online != published_online
                             || restarting != published_restarting
-                            || identity != published_identity;
+                            || identity != published_identity
+                            || snapshot.controllers != published_controllers
+                            || snapshot.displays != published_displays;
                         if changed || now >= next_write {
                             if unattended::write_unattended_status(
                                 &identity,
                                 online,
                                 unattended::current_session_id(),
                                 restarting,
+                                &snapshot.controllers,
+                                snapshot.displays,
                             )
                             .is_ok()
                             {
                                 published_online = online;
                                 published_restarting = restarting;
                                 published_identity = identity;
+                                published_controllers = snapshot.controllers;
+                                published_displays = snapshot.displays;
                                 next_write = now + std::time::Duration::from_secs(5);
                             }
                         }
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            });
+            // The logged-in GUI publishes settings and trusted devices into
+            // the machine snapshot; a change restarts the host so its peer,
+            // LAN listeners and trust store pick them up.
+            let reload_handle = handle.clone();
+            std::thread::spawn(move || {
+                let mut applied = unattended::read_shared_snapshot().ok();
+                while !EXITING.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(1000));
+                    let Ok(bytes) = unattended::read_shared_snapshot() else {
+                        continue;
+                    };
+                    if applied.as_deref() == Some(bytes.as_slice()) {
+                        continue;
+                    }
+                    let host_config =
+                        serde_json::from_slice::<Value>(&bytes)
+                            .ok()
+                            .and_then(|snapshot| {
+                                snapshot
+                                    .get("host_config")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned)
+                            });
+                    let Some(host_config) = host_config else {
+                        continue;
+                    };
+                    applied = Some(bytes);
+                    let state = reload_handle.state::<AppState>();
+                    {
+                        let Ok(mut config) = state.config.lock() else {
+                            continue;
+                        };
+                        // The machine snapshot is authoritative for the host,
+                        // including the ID/LAN policy it was published with.
+                        if !config.apply_shared_host_config(&host_config, true, true) {
+                            log_warn!(
+                                "Invalid shared host configuration; keeping the running host"
+                            );
+                            continue;
+                        }
+                        let _ = config.save();
+                    }
+                    state.host.stop();
+                    for _ in 0..40 {
+                        if !state.host.snapshot().running {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    if let Err(error) = start_hosting(&reload_handle, &state, 60) {
+                        log_warn!("Cannot restart the unattended host: {error}");
+                    }
                 }
             });
             std::thread::spawn(move || {
@@ -1375,6 +1618,8 @@ pub fn run_unattended(stop_event_name: &str, lifetime_name: &str) -> i32 {
                     false,
                     unattended::current_session_id(),
                     false,
+                    &[],
+                    0,
                 );
                 EXITING.store(true, Ordering::Relaxed);
                 handle.exit(0);
@@ -1437,7 +1682,27 @@ pub fn run() {
         }
         return;
     }
-    let state = initialize();
+    let paths = resolve_paths();
+    // Attach before opening the identity store: the machine snapshot is
+    // imported into this user's cache first, then the window reads it.
+    #[cfg(target_os = "windows")]
+    let managed_identity = attach_managed_identity(&paths);
+    let state = initialize_at(paths);
+    #[cfg(target_os = "windows")]
+    if let Some(identity) = managed_identity {
+        state.managed.store(true, Ordering::Relaxed);
+        let host_config = identity.host_config.clone();
+        if let Ok(mut config) = state.config.lock() {
+            if config.apply_shared_host_config(&host_config, true, true) {
+                let _ = config.save();
+            } else {
+                log_warn!("Cannot apply the shared host configuration");
+            }
+        }
+        *GUI_IDENTITY
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(identity);
+    }
     // The watcher reuses the executable and the GUI arguments, so initialize it
     // before the first setting can start it.
     let daemon_enabled = state
@@ -1484,7 +1749,17 @@ pub fn run() {
                 .lock()
                 .map(|cache| cache.active_identity(self_hosted).to_string())
                 .unwrap_or_default();
-            if should_auto_host(ip_direct_only, &identity) {
+            let managed = {
+                #[cfg(target_os = "windows")]
+                {
+                    state.managed.load(Ordering::Relaxed)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    false
+                }
+            };
+            if !managed && should_auto_host(ip_direct_only, &identity) {
                 if let Err(error) = start_hosting(app.handle(), &state, 60) {
                     log_warn!("Could not start hosting automatically: {error}");
                 }
@@ -1584,6 +1859,12 @@ pub fn run() {
         if let tauri::RunEvent::Exit = _event {
             // A normal quit disarms the watcher; only an abnormal exit restarts.
             cacrremote_platform::runtime_daemon::shutdown(false);
+            // Releasing the claim lets the service stop a disabled host.
+            #[cfg(target_os = "windows")]
+            GUI_IDENTITY
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
         }
         // A Dock click on macOS reopens the hidden window, as the C++ tray does.
         #[cfg(target_os = "macos")]

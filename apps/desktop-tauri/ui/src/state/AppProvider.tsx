@@ -96,6 +96,17 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const wheelLoadedRef = useRef(false);
 
   const [host, setHost] = useState<HostSnapshot | null>(null);
+  // A service-managed host lives in another process; poll its status file.
+  useEffect(() => {
+    if (!host?.managed) return;
+    const timer = setInterval(() => {
+      void api
+        .invoke<HostSnapshot>("host_snapshot")
+        .then(setHost)
+        .catch(() => undefined);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [api, host?.managed]);
   const [connectionMode, setConnectionMode] = useState<"id" | "lan">("id");
   const [lanAddress, setLanAddress] = useState("");
   const [lanPort, setLanPort] = useState("");

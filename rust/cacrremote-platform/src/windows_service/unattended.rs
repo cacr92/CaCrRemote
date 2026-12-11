@@ -62,6 +62,8 @@ pub struct HostHeartbeat {
     pub updated_at: i64,
     pub device_id: String,
     pub password: String,
+    pub controllers: Vec<String>,
+    pub displays: usize,
 }
 
 /// Parse `status.json`; malformed or incomplete content is no heartbeat.
@@ -91,6 +93,20 @@ pub fn parse_host_heartbeat(text: &str) -> Option<HostHeartbeat> {
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string(),
+        controllers: object
+            .get("controllers")
+            .and_then(serde_json::Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        displays: object
+            .get("displays")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or_default() as usize,
     })
 }
 
@@ -128,6 +144,7 @@ pub fn host_presence_json(saved: Option<&HostHeartbeat>, live: bool) -> String {
 pub fn unattended_status_json(enabled: bool, saved: Option<&HostHeartbeat>, live: bool) -> String {
     let mut status = serde_json::Map::new();
     status.insert("enabled".into(), serde_json::Value::Bool(enabled));
+    status.insert("running".into(), serde_json::Value::Bool(live));
     status.insert("online".into(), serde_json::Value::Bool(false));
     if let Some(saved) = saved {
         status.insert(
@@ -158,6 +175,11 @@ pub fn unattended_status_json(enabled: bool, saved: Option<&HostHeartbeat>, live
             "password".into(),
             serde_json::Value::from(saved.password.clone()),
         );
+        status.insert(
+            "controllers".into(),
+            serde_json::Value::from(saved.controllers.clone()),
+        );
+        status.insert("displays".into(), serde_json::Value::from(saved.displays));
         status.insert("mode".into(), serde_json::Value::from("service"));
     }
     serde_json::to_string_pretty(&serde_json::Value::Object(status))
@@ -165,6 +187,7 @@ pub fn unattended_status_json(enabled: bool, saved: Option<&HostHeartbeat>, live
 }
 
 /// `WriteUnattendedStatus`: split `device@password` and build the heartbeat.
+#[allow(clippy::too_many_arguments)]
 pub fn status_document(
     identity: &str,
     online: bool,
@@ -172,6 +195,8 @@ pub fn status_document(
     process_id: u32,
     updated_at: i64,
     server_restarting: bool,
+    controllers: &[String],
+    displays: usize,
 ) -> String {
     let (device_id, password) = match identity.find('@') {
         Some(separator) => (&identity[..separator], &identity[separator + 1..]),
@@ -186,6 +211,8 @@ pub fn status_document(
         "updated_at": updated_at,
         "device_id": device_id,
         "password": password,
+        "controllers": controllers,
+        "displays": displays,
     })
     .to_string()
 }
@@ -354,7 +381,7 @@ mod imp {
         }
     }
 
-    fn read_startup_value(name: &str) -> Result<Option<u32>, ()> {
+    fn read_startup_value(name: &str) -> Result<Option<u32>, String> {
         let key = wide(super::REGISTRY_KEY);
         let value_name = wide(name);
         let mut value = 0u32;
@@ -375,7 +402,9 @@ mod imp {
             return Ok(None);
         }
         if status != ERROR_SUCCESS {
-            return Err(());
+            return Err(format!(
+                "cannot read the unattended startup value (Win32={status})"
+            ));
         }
         Ok(Some(value))
     }
@@ -406,15 +435,15 @@ mod imp {
     }
 
     /// `None` means the value is absent (predates the machine-wide setting).
-    pub fn query_unattended_preference() -> Result<Option<bool>, ()> {
+    pub fn query_unattended_preference() -> Result<Option<bool>, String> {
         match read_startup_value("Enabled")? {
             None => Ok(None),
             Some(value) if value <= 1 => Ok(Some(value == 1)),
-            Some(_) => Err(()),
+            Some(_) => Err("invalid unattended startup preference".to_string()),
         }
     }
 
-    pub fn query_shared_identity_version() -> Result<Option<u32>, ()> {
+    pub fn query_shared_identity_version() -> Result<Option<u32>, String> {
         read_startup_value("SharedIdentityVersion")
     }
 
@@ -665,10 +694,8 @@ mod imp {
             let ace = unsafe { &*raw.cast::<ACCESS_ALLOWED_ACE>() };
             let ace_sid: PSID = std::ptr::addr_of!(ace.SidStart) as PSID;
             let header = &ace.Header;
-            let known_layout = matches!(
-                u32::from(header.AceType),
-                0 | 1 | 2 | 3 // ACCESS_ALLOWED/DENIED/AUDIT/ALARM
-            );
+            // ACCESS_ALLOWED/DENIED/AUDIT/ALARM are the only known layouts.
+            let known_layout = (0..=3).contains(&u32::from(header.AceType));
             if header.AceType != 0
                 || !known_layout
                 || !matches_trusted_sid(ace_sid, trusted)
@@ -1168,15 +1195,15 @@ mod imp {
         online: bool,
         session_id: u32,
         server_restarting: bool,
+        controllers: &[String],
+        displays: usize,
     ) -> Result<(), String> {
         let root = unattended_data_path();
         if root.as_os_str().is_empty() {
             return Err("cannot resolve unattended data path".to_string());
         }
-        if is_local_system_process() {
-            if prepare_private_directory(&root, false).is_err() {
-                repair_private_directory(&root, false)?;
-            }
+        if is_local_system_process() && prepare_private_directory(&root, false).is_err() {
+            repair_private_directory(&root, false)?;
         }
         let document = status_document(
             identity,
@@ -1188,6 +1215,8 @@ mod imp {
                 .map(|duration| duration.as_secs() as i64)
                 .unwrap_or(0),
             server_restarting,
+            controllers,
+            displays,
         );
         write_private_machine_file(&root, &root.join(STATUS_FILE), document.as_bytes(), false)
     }
@@ -1644,6 +1673,316 @@ mod imp {
             text.push(DIGITS[usize::from(byte & 15)] as char);
         }
         text
+    }
+
+    struct Snapshot {
+        cache_v3: Vec<u8>,
+        trust_key: String,
+        devices: serde_json::Value,
+        host_config: String,
+        lan_bootstrap: bool,
+    }
+
+    fn parse_shared_snapshot(bytes: &[u8]) -> Result<Snapshot, String> {
+        let snapshot: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        if snapshot.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+            return Err("Unsupported shared identity version".to_string());
+        }
+        let lan_bootstrap = snapshot
+            .get("lan_bootstrap")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let cache_v3 = unhex(
+            snapshot
+                .get("cache_v3")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("Missing shared identity cache")?,
+        )?;
+        if !validate_cache_v3(&cache_v3, lan_bootstrap) {
+            return Err("Invalid shared identity cache".to_string());
+        }
+        let trust_key = snapshot
+            .get("trust_private_key")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("Missing shared device identity key")?
+            .to_string();
+        if unhex(&trust_key)?.len() != 32 {
+            return Err("Invalid shared device identity key".to_string());
+        }
+        let devices = snapshot
+            .get("trusted_devices")
+            .cloned()
+            .ok_or("Missing shared trusted device store")?;
+        if !trusted_devices_store_valid(&devices) {
+            return Err("Invalid shared trusted device store".to_string());
+        }
+        let host_config = snapshot
+            .get("host_config")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("Shared host configuration is missing")?
+            .to_string();
+        Ok(Snapshot {
+            cache_v3,
+            trust_key,
+            devices,
+            host_config,
+            lan_bootstrap,
+        })
+    }
+
+    fn read_shared_snapshot_bytes() -> Result<Vec<u8>, String> {
+        let root = unattended_data_path();
+        prepare_private_directory(&root, false)?;
+        read_machine_file(&root, "shared-identity.json", 256 * 1024)
+    }
+
+    /// The published snapshot, for the running host and diagnostics.
+    pub fn read_shared_snapshot() -> Result<Vec<u8>, String> {
+        if !is_administrator_process() && !is_local_system_process() {
+            return Err("Shared machine identity requires administrator privileges".to_string());
+        }
+        read_shared_snapshot_bytes()
+    }
+
+    /// The GUI keeps encrypting its own thumbnails and saved credentials with
+    /// keys that never leave the user profile.
+    fn preserve_local_cipher(cache: &Path, local: &mut [u8]) -> Result<(), String> {
+        let mut existing = false;
+        for name in [
+            "secure_cache_v3.enc",
+            "secure_cache_v2.enc",
+            "secure_cache.enc",
+        ] {
+            let path = cache.join(name);
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            existing = true;
+            let (key, iv) = match (name, bytes.len()) {
+                ("secure_cache_v3.enc", 448) => {
+                    if !validate_cache_v3(&bytes, true) {
+                        continue;
+                    }
+                    (47..63, 63..79)
+                }
+                ("secure_cache_v2.enc", 88) | ("secure_cache.enc", 72) => (39..55, 55..71),
+                _ => continue,
+            };
+            local[47..63].copy_from_slice(&bytes[key]);
+            local[63..79].copy_from_slice(&bytes[iv]);
+            return Ok(());
+        }
+        if existing {
+            return Err("Cannot preserve this user's saved-connection encryption keys".to_string());
+        }
+        let mut key = [0u8; 16];
+        let mut iv = [0u8; 16];
+        getrandom::getrandom(&mut key).map_err(|_| "Cannot create local cache encryption keys")?;
+        getrandom::getrandom(&mut iv).map_err(|_| "Cannot create local cache encryption keys")?;
+        local[47..63].copy_from_slice(&key);
+        local[63..79].copy_from_slice(&iv);
+        Ok(())
+    }
+
+    /// The user-session GUI's claim on the machine identity. Keeping the
+    /// lease and owner marker alive tells the service to keep the SYSTEM host
+    /// running while this window is open.
+    pub struct GuiIdentity {
+        pub cache: PathBuf,
+        pub trusted: PathBuf,
+        pub host_config: String,
+        owner: PathBuf,
+        process_id: u32,
+        created: u64,
+        _lease: Handle,
+    }
+
+    // SAFETY: the only handle is closed in `Drop`; Win32 handles are
+    // process-wide objects and may be closed from any thread.
+    unsafe impl Send for GuiIdentity {}
+
+    impl Drop for GuiIdentity {
+        fn drop(&mut self) {
+            let same_owner =
+                read_machine_file(&unattended_data_path(), "gui-owner.json", 64 * 1024)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                    .is_some_and(|owner| {
+                        owner.get("pid").and_then(serde_json::Value::as_u64)
+                            == Some(u64::from(self.process_id))
+                            && owner.get("created").and_then(serde_json::Value::as_u64)
+                                == Some(self.created)
+                    });
+            if same_owner {
+                let name = wide(&self.owner.to_string_lossy());
+                // SAFETY: plain file deletion of the marker we own.
+                unsafe {
+                    windows_sys::Win32::Storage::FileSystem::DeleteFileW(name.as_ptr());
+                }
+            }
+        }
+    }
+
+    /// `SharedHostIdentity::AttachGui`: import the machine identity into this
+    /// user's private stores and record GUI presence. Never acquires the
+    /// host's lease or the network listeners.
+    pub fn attach_gui_identity(cache: &Path, trusted: &Path) -> Result<GuiIdentity, String> {
+        if !is_administrator_process() || is_local_system_process() {
+            return Err("Shared GUI identity requires an administrator".to_string());
+        }
+        prepare_private_directory(&unattended_data_path(), true)?;
+        let root = unattended_data_path();
+        let lease = open_private_machine_file(
+            &root,
+            &root.join("gui-claim.lock"),
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            windows_sys::Win32::Storage::FileSystem::OPEN_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+        )
+        .map_err(|_| "Cannot acquire the GUI attachment lock".to_string())?;
+        if gui_present() {
+            return Err("Another GUI is already using this machine identity".to_string());
+        }
+        let mut session = 0u32;
+        // SAFETY: plain session query for this process.
+        if unsafe {
+            windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(
+                GetCurrentProcessId(),
+                &mut session,
+            )
+        } == 0
+            || session == 0
+        {
+            return Err("A GUI identity requires an interactive session".to_string());
+        }
+        let process_id = unsafe { GetCurrentProcessId() };
+        let created = process_created(unsafe { GetCurrentProcess() });
+        let executable = process_path(unsafe { GetCurrentProcess() });
+        let owner = root.join("gui-owner.json");
+        let owner_document = serde_json::json!({
+            "pid": process_id,
+            "created": created,
+            "session": session,
+            "executable": executable,
+        });
+        write_private_machine_file(&root, &owner, owner_document.to_string().as_bytes(), false)?;
+        let identity = attach_gui_identity_files(cache, trusted);
+        if identity.is_err() {
+            let name = wide(&owner.to_string_lossy());
+            // SAFETY: plain file deletion of the marker written above.
+            unsafe {
+                windows_sys::Win32::Storage::FileSystem::DeleteFileW(name.as_ptr());
+            }
+        }
+        identity.map(|host_config| GuiIdentity {
+            cache: cache.to_path_buf(),
+            trusted: trusted.to_path_buf(),
+            host_config,
+            owner,
+            process_id,
+            created,
+            _lease: lease,
+        })
+    }
+
+    fn attach_gui_identity_files(cache: &Path, trusted: &Path) -> Result<String, String> {
+        let snapshot = parse_shared_snapshot(&read_shared_snapshot_bytes()?)?;
+        std::fs::create_dir_all(cache).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(trusted).map_err(|error| error.to_string())?;
+        let mut local = snapshot.cache_v3.clone();
+        preserve_local_cipher(cache, &mut local)?;
+        let checksum = fnv1a(&local[..444]);
+        local[444..448].copy_from_slice(&checksum.to_ne_bytes());
+        let identity = serde_json::json!({
+            "version": 1,
+            "trust_private_key": snapshot.trust_key,
+        });
+        write_atomic(
+            &trusted.join("identity.json"),
+            identity.to_string().as_bytes(),
+        )?;
+        write_atomic(
+            &trusted.join("devices.json"),
+            snapshot.devices.to_string().as_bytes(),
+        )?;
+        write_atomic(&cache.join("secure_cache_v3.enc"), &local)?;
+        write_atomic(&cache.join("secure_cache_v2.enc"), &local[8..96])?;
+        Ok(snapshot.host_config)
+    }
+
+    /// `SharedHostIdentity::Publish`: rewrite the machine snapshot from the
+    /// caller's private identity stores. Both the SYSTEM host and the GUI use
+    /// it after a configuration or trusted-device change.
+    pub fn publish_shared_snapshot(
+        cache: &Path,
+        trusted: &Path,
+        host_config: &str,
+    ) -> Result<(), String> {
+        if !is_administrator_process() && !is_local_system_process() {
+            return Err("Shared machine identity requires administrator privileges".to_string());
+        }
+        if host_config.is_empty() {
+            return Err("Shared host configuration is missing".to_string());
+        }
+        let current = parse_shared_snapshot(&read_shared_snapshot_bytes()?)?;
+        let mut local = std::fs::read(cache.join("secure_cache_v3.enc"))
+            .map_err(|_| "Missing valid v3 identity cache".to_string())?;
+        if !validate_cache_v3(&local, current.lan_bootstrap) {
+            return Err("Invalid identity cache checksum".to_string());
+        }
+        local[47..63].fill(0);
+        local[63..79].fill(0);
+        let checksum = fnv1a(&local[..444]);
+        local[444..448].copy_from_slice(&checksum.to_ne_bytes());
+        let identity_path = if trusted.join("identity.json").is_file() {
+            trusted.join("identity.json")
+        } else {
+            cache.join("identity.json")
+        };
+        let identity: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(identity_path).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        if identity.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+            return Err("Invalid existing device identity store".to_string());
+        }
+        let trust_key = identity
+            .get("trust_private_key")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("Invalid device identity key")?;
+        if unhex(trust_key)?.len() != 32 {
+            return Err("Invalid device identity key".to_string());
+        }
+        let devices: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(trusted.join("devices.json")).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        if !trusted_devices_store_valid(&devices) {
+            return Err("Invalid shared trusted device store".to_string());
+        }
+        let mut snapshot = serde_json::json!({
+            "version": 1,
+            "cache_v3": hex(&local),
+            "trust_private_key": trust_key,
+            "trusted_devices": devices,
+            "host_config": host_config,
+        });
+        if current.lan_bootstrap {
+            snapshot["lan_bootstrap"] = serde_json::Value::Bool(true);
+        }
+        let contents = snapshot.to_string();
+        if contents.len() > 256 * 1024 {
+            return Err("Shared identity is too large".to_string());
+        }
+        let root = unattended_data_path();
+        write_private_machine_file(
+            &root,
+            &root.join("shared-identity.json"),
+            contents.as_bytes(),
+            false,
+        )
     }
 
     pub fn lan_directory() -> PathBuf {
@@ -2104,6 +2443,8 @@ mod tests {
             updated_at: 1_000,
             device_id: String::new(),
             password: String::new(),
+            controllers: Vec::new(),
+            displays: 0,
         };
         assert!(heartbeat_is_live(&heartbeat, 1_005, |pid, session| {
             pid == 7 && session == 2
@@ -2123,6 +2464,8 @@ mod tests {
             updated_at: 1_000,
             device_id: "123456789".into(),
             password: "secret".into(),
+            controllers: Vec::new(),
+            displays: 0,
         };
         let value: serde_json::Value =
             serde_json::from_str(&host_presence_json(Some(&heartbeat), true)).expect("json");
@@ -2140,13 +2483,24 @@ mod tests {
 
     #[test]
     fn status_document_splits_the_device_identity() {
-        let document = status_document("123456789@secret", true, 1, 42, 1000, false);
+        let document = status_document("123456789@secret", true, 1, 42, 1000, false, &[], 0);
         let value: serde_json::Value = serde_json::from_str(&document).expect("json");
         assert_eq!(value["device_id"], "123456789");
         assert_eq!(value["password"], "secret");
         assert_eq!(value["mode"], "service");
         assert_eq!(value["server_restarting"], false);
-        let offline = status_document("identity", false, 1, 42, 1000, true);
+        assert_eq!(value["controllers"], serde_json::json!([]));
+        assert_eq!(value["displays"], 0);
+        let offline = status_document(
+            "identity",
+            false,
+            1,
+            42,
+            1000,
+            true,
+            &["controller-1".to_string()],
+            2,
+        );
         let value: serde_json::Value = serde_json::from_str(&offline).expect("json");
         assert_eq!(value["server_restarting"], true);
         assert_eq!(value["device_id"], "");

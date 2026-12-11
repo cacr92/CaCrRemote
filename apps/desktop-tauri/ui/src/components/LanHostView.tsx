@@ -23,7 +23,8 @@ export function LanHostView() {
   const visible =
     view === "connect" &&
     Boolean(settings?.enableIpDirect) &&
-    Boolean(host?.running);
+    Boolean(host?.running) &&
+    !host?.managed;
 
   const [port, setPort] = useState("");
   const [newPassword, setNewPassword] = useState("");

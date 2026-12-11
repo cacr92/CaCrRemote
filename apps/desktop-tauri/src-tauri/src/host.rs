@@ -89,6 +89,8 @@ pub struct HostSnapshot {
     pub controllers: Vec<String>,
     pub displays: usize,
     pub error: String,
+    /// Served by the Windows service's SYSTEM host rather than this window.
+    pub managed: bool,
 }
 
 /// One LAN listener address.
@@ -459,6 +461,7 @@ impl Host {
         cache_directory: &Path,
         trusted_directory: &Path,
         recent_directory: &Path,
+        lan_directory: &Path,
         identity: &str,
         self_hosted: bool,
         fps: u32,
@@ -527,9 +530,7 @@ impl Host {
             };
             *self.lan_status.lock().map_err(|_| "Host unavailable")? = status;
             Some(LanRuntime {
-                // The Rust app keeps its config beside the cache; the LAN
-                // identity lives at the C++ path's equivalent.
-                directory: cache_directory.join("lan"),
+                directory: lan_directory.to_path_buf(),
                 status: Arc::clone(&self.lan_status),
                 commands,
                 ip_only,

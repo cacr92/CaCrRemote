@@ -17219,6 +17219,20 @@
       "pt-BR": "Acesso remoto antes do logon",
       "tr": "Oturum açmadan önce uzaktan erişim",
       "he": "גישה מרחוק לפני כניסה"
+    },
+    "系统服务托管": {
+      "zh-Hans": "系统服务托管",
+      "en": "Managed by the system service",
+      "ru": "Управляется системной службой",
+      "zh-Hant": "系統服務託管",
+      "ja": "システムサービスが管理",
+      "ko": "시스템 서비스에서 관리",
+      "de": "Vom Systemdienst verwaltet",
+      "fr": "Géré par le service système",
+      "es": "Gestionado por el servicio del sistema",
+      "pt-BR": "Gerenciado pelo serviço do sistema",
+      "tr": "Sistem hizmeti tarafından yönetiliyor",
+      "he": "מנוהל על ידי שירות המערכת"
     }
   },
   "desktop": {

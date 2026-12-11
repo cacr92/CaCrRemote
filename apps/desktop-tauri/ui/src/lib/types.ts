@@ -119,6 +119,7 @@ export interface HostSnapshot {
   controllers: string[];
   displays: number;
   error: string;
+  managed?: boolean;
 }
 
 export interface LanAddress {
