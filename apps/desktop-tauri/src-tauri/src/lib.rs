@@ -16,8 +16,9 @@ mod viewer_clipboard;
 #[cfg(target_os = "windows")]
 pub mod windows_drivers;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cacrremote_core::build_identity::build_identity;
@@ -57,7 +58,8 @@ struct AppState {
     config: Mutex<ConfigCenter>,
     paths: Paths,
     identity: Arc<Mutex<IdentityCache>>,
-    session: session::Session,
+    sessions: Sessions,
+    pending: Mutex<HashMap<String, PendingConnect>>,
     host: host::Host,
     gallery: gallery::Gallery,
     updates: update::Updates,
@@ -65,6 +67,118 @@ struct AppState {
     /// machine identity and publishes settings changes back to it.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     managed: AtomicBool,
+}
+
+/// Controller sessions keyed by the window that owns them; every window has
+/// one, and the main window's lives under `main`.
+struct Sessions {
+    map: Mutex<HashMap<String, Arc<session::Session>>>,
+    next: AtomicU64,
+    focused: Mutex<String>,
+}
+
+impl Sessions {
+    fn new() -> Self {
+        let mut map = HashMap::new();
+        map.insert("main".to_string(), Arc::new(session::Session::new("main")));
+        Self {
+            map: Mutex::new(map),
+            next: AtomicU64::new(0),
+            focused: Mutex::new("main".to_string()),
+        }
+    }
+
+    fn get_or_create(&self, label: &str) -> Arc<session::Session> {
+        let mut map = self
+            .map
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        map.entry(label.to_string())
+            .or_insert_with(|| Arc::new(session::Session::new(label)))
+            .clone()
+    }
+
+    fn get(&self, label: &str) -> Option<Arc<session::Session>> {
+        self.map
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(label)
+            .cloned()
+    }
+
+    fn all(&self) -> Vec<Arc<session::Session>> {
+        self.map
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    fn others(&self, label: &str) -> Vec<Arc<session::Session>> {
+        self.all()
+            .into_iter()
+            .filter(|session| session.label() != label)
+            .collect()
+    }
+
+    fn labels_for(&self, remote_id: &str) -> Vec<String> {
+        self.all()
+            .into_iter()
+            .filter(|session| session.remote_id() == remote_id)
+            .map(|session| session.label().to_string())
+            .collect()
+    }
+
+    fn remove(&self, label: &str) -> Option<Arc<session::Session>> {
+        self.map
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(label)
+    }
+
+    fn next_label(&self) -> String {
+        let next = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        format!("session-{next}")
+    }
+
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    fn focused(&self) -> Arc<session::Session> {
+        let label = self
+            .focused
+            .lock()
+            .map(|label| label.clone())
+            .unwrap_or_else(|_| "main".to_string());
+        self.get_or_create(&label)
+    }
+
+    fn set_focused(&self, label: &str, focused: bool) {
+        if focused {
+            if let Ok(mut current) = self.focused.lock() {
+                *current = label.to_string();
+            }
+            if let Some(session) = self.get(label) {
+                session.set_focused(true);
+            }
+        } else if let Some(session) = self.get(label) {
+            session.set_focused(false);
+        }
+    }
+}
+
+/// What a session window connects to once its UI is ready.
+#[derive(Clone)]
+enum PendingConnect {
+    Id {
+        remote_id: String,
+        remember: bool,
+    },
+    Lan {
+        address: String,
+        port: u16,
+        credential: String,
+        remember: bool,
+    },
 }
 
 /// The GUI's claim on the machine identity, released when the window exits.
@@ -361,28 +475,28 @@ fn save_settings(
     // like `StopIdConnections` in the C++ client.
     if ip_only && !previous_ip_only {
         state.host.stop();
-        state.session.stop(&app);
+        for session in state.sessions.all() {
+            session.stop(&app);
+        }
     } else if ip_direct != previous_ip_direct && state.host.snapshot().running {
         // The LAN listener is created when the host loop starts, so a running
         // host cannot pick up the new IP-direct setting; the user starts it again.
         state.host.stop();
     }
     state.host.set_clipboard_sync(settings.clipboard_sync);
-    let clipboard_sync = {
-        let key = state.session.preference_key();
-        state
+    for session in state.sessions.all() {
+        let key = session.preference_key();
+        let clipboard_sync = state
             .config
             .lock()
             .map(|config| {
                 config.is_clipboard_sync_enabled()
                     && (key.is_empty() || config.is_device_clipboard_sync_enabled(&key))
             })
-            .unwrap_or(false)
-    };
-    state.session.set_clipboard_sync(clipboard_sync);
-    state
-        .session
-        .set_macos_modifier_swap(settings.swap_macos_ctrl_cmd);
+            .unwrap_or(false);
+        session.set_clipboard_sync(clipboard_sync);
+        session.set_macos_modifier_swap(settings.swap_macos_ctrl_cmd);
+    }
     state
         .host
         .set_lock_on_disconnect(settings.lock_on_disconnect);
@@ -482,11 +596,36 @@ fn local_identity(state: tauri::State<'_, AppState>) -> Result<LocalIdentityDto,
     })
 }
 
-#[tauri::command]
-fn start_session(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    remote_id: String,
+impl AppState {
+    fn session_for(&self, label: &str) -> Arc<session::Session> {
+        self.sessions.get_or_create(label)
+    }
+
+    /// Runs an input action on the window's session and, when group control is
+    /// on there, mirrors it to every other connected session.
+    fn apply_input<R>(
+        &self,
+        label: &str,
+        action: impl Fn(&mut cacrremote_controller::controller_session::ControllerSession) -> R,
+    ) -> Result<R, String> {
+        let session = self.session_for(label);
+        let result = session.with(&action)?;
+        if session.group_control() {
+            for other in self.sessions.others(label) {
+                if other.connected() {
+                    let _ = other.with(&action);
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+fn connect_id_session(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    session: &session::Session,
+    remote_id: &str,
     remember: bool,
 ) -> Result<session::SessionSnapshot, String> {
     let remote_id = remote_id.trim();
@@ -524,8 +663,8 @@ fn start_session(
         name: host::host_name(),
         seed,
     });
-    state.session.start(
-        &app,
+    session.start(
+        app,
         &config,
         &state.paths.log_dir.to_string_lossy(),
         &history_directory,
@@ -535,30 +674,193 @@ fn start_session(
     )
 }
 
-#[tauri::command]
-fn stop_session(app: tauri::AppHandle, state: tauri::State<'_, AppState>) {
-    state.session.stop(&app);
+fn connect_lan_session(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    session: &session::Session,
+    address: &str,
+    port: u16,
+    credential: &str,
+    remember: bool,
+) -> Result<session::SessionSnapshot, String> {
+    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    if !config.is_ip_direct_enabled() {
+        return Err("LAN direct connections are disabled".into());
+    }
+    let address = address.trim();
+    if address.is_empty() {
+        return Err("Enter a LAN address".into());
+    }
+    session.start_direct(
+        app,
+        &config,
+        &state.paths.log_dir.to_string_lossy(),
+        &state.paths.cache_dir.join("thumbnails"),
+        address,
+        u32::from(port),
+        credential.to_string(),
+        remember,
+    )
 }
 
 #[tauri::command]
-fn session_snapshot(state: tauri::State<'_, AppState>) -> session::SessionSnapshot {
-    state.session.snapshot()
+fn start_session(
+    window: tauri::Window,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    remote_id: String,
+    remember: bool,
+) -> Result<session::SessionSnapshot, String> {
+    connect_id_session(
+        &app,
+        &state,
+        &state.session_for(window.label()),
+        &remote_id,
+        remember,
+    )
+}
+
+/// Connects the window to the device the wall opened it for.
+#[tauri::command]
+fn session_connect_pending(
+    window: tauri::Window,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<session::SessionSnapshot>, String> {
+    let pending = state
+        .pending
+        .lock()
+        .map_err(|_| "Session unavailable")?
+        .remove(window.label());
+    let session = state.session_for(window.label());
+    match pending {
+        Some(PendingConnect::Id {
+            remote_id,
+            remember,
+        }) => connect_id_session(&app, &state, &session, &remote_id, remember).map(Some),
+        Some(PendingConnect::Lan {
+            address,
+            port,
+            credential,
+            remember,
+        }) => connect_lan_session(
+            &app,
+            &state,
+            &session,
+            &address,
+            port,
+            &credential,
+            remember,
+        )
+        .map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Opens a window with its own controller session and reports its label.
+#[tauri::command]
+fn open_session_window(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    remote_id: String,
+    credential: String,
+    endpoint: Option<String>,
+) -> Result<String, String> {
+    let label = state.sessions.next_label();
+    let (pending, title) = match endpoint {
+        Some(endpoint) => {
+            let (address, port) = cacrremote_core::lan_identity::parse_endpoint(
+                &endpoint,
+                cacrremote_core::lan_identity::DEFAULT_PORT,
+            )?;
+            (
+                PendingConnect::Lan {
+                    address: address.clone(),
+                    port: port as u16,
+                    credential,
+                    remember: true,
+                },
+                address,
+            )
+        }
+        None => {
+            let remote = if credential.is_empty() {
+                remote_id.clone()
+            } else {
+                format!("{remote_id}@{credential}")
+            };
+            (
+                PendingConnect::Id {
+                    remote_id: remote,
+                    remember: true,
+                },
+                remote_id,
+            )
+        }
+    };
+    state
+        .pending
+        .lock()
+        .map_err(|_| "Session unavailable")?
+        .insert(label.clone(), pending);
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        &label,
+        tauri::WebviewUrl::App("index.html?sessionWindow=1".into()),
+    )
+    .title(format!("{APP_NAME} — {title}"))
+    .inner_size(1280.0, 800.0)
+    .min_inner_size(800.0, 520.0)
+    .build()
+    .map_err(|error| {
+        if let Ok(mut pending) = state.pending.lock() {
+            pending.remove(&label);
+        }
+        error.to_string()
+    })?;
+    let _ = window.set_focus();
+    Ok(label)
 }
 
 #[tauri::command]
-fn session_files(state: tauri::State<'_, AppState>, paths: Vec<String>) -> Result<u32, String> {
+fn stop_session(window: tauri::Window, app: tauri::AppHandle, state: tauri::State<'_, AppState>) {
+    let session = state.session_for(window.label());
+    session.stop(&app);
+}
+
+#[tauri::command]
+fn session_snapshot(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+) -> session::SessionSnapshot {
+    let session = state.session_for(window.label());
+    session.snapshot()
+}
+
+#[tauri::command]
+fn session_files(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<u32, String> {
+    let session = state.session_for(window.label());
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(Into::into).collect();
-    state.session.queue_files(&paths)
+    session.queue_files(&paths)
 }
 
 #[tauri::command]
-fn session_files_cancel(state: tauri::State<'_, AppState>) {
-    state.session.cancel_files();
+fn session_files_cancel(window: tauri::Window, state: tauri::State<'_, AppState>) {
+    let session = state.session_for(window.label());
+    session.cancel_files();
 }
 
 #[tauri::command]
-fn session_file_progress(state: tauri::State<'_, AppState>) -> session::FilePushSnapshot {
-    state.session.file_progress()
+fn session_file_progress(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+) -> session::FilePushSnapshot {
+    let session = state.session_for(window.label());
+    session.file_progress()
 }
 
 #[derive(Serialize)]
@@ -613,77 +915,104 @@ fn remove_recent_connection(
 }
 
 #[tauri::command]
-fn session_status(state: tauri::State<'_, AppState>) -> Value {
-    state.session.status()
+fn session_status(window: tauri::Window, state: tauri::State<'_, AppState>) -> Value {
+    let session = state.session_for(window.label());
+    session.status()
 }
 
 #[tauri::command]
 fn subscribe_frames(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     channel: tauri::ipc::Channel<tauri::ipc::Response>,
 ) {
-    state.session.subscribe(channel);
+    let session = state.session_for(window.label());
+    session.subscribe(channel);
 }
 
 #[tauri::command]
 fn subscribe_audio(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     channel: tauri::ipc::Channel<tauri::ipc::Response>,
 ) {
-    state.session.subscribe_audio(channel);
+    let session = state.session_for(window.label());
+    session.subscribe_audio(channel);
 }
 
 #[tauri::command]
-fn session_set_audio(state: tauri::State<'_, AppState>, enabled: bool) {
-    state.session.set_audio(enabled);
+fn session_set_audio(window: tauri::Window, state: tauri::State<'_, AppState>, enabled: bool) {
+    let session = state.session_for(window.label());
+    session.set_audio(enabled);
 }
 
 #[tauri::command]
 fn session_set_microphone(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     enabled: bool,
 ) -> Result<session::SessionSnapshot, String> {
-    state.session.set_microphone(enabled)
+    let session = state.session_for(window.label());
+    session.set_microphone(enabled)
 }
 
 #[tauri::command]
-fn session_set_control(state: tauri::State<'_, AppState>, enabled: bool) -> Result<(), String> {
-    state.session.with(|session| session.set_control(enabled))
+fn session_set_control(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let session = state.session_for(window.label());
+    session.with(|session| session.set_control(enabled))
 }
 
 #[tauri::command]
 fn session_pointer(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     x: f32,
     y: f32,
     flag: i32,
     wheel: i32,
 ) -> Result<bool, String> {
-    state
-        .session
-        .with(|session| session.pointer(x, y, flag, wheel))
+    state.apply_input(window.label(), |session| session.pointer(x, y, flag, wheel))
 }
 
 #[tauri::command]
 fn session_wheel(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     x: f32,
     y: f32,
     vertical: bool,
     delta: f32,
 ) -> Result<bool, String> {
-    let key = state.session.preference_key();
+    let session = state.session_for(window.label());
+    let key = session.preference_key();
     let percent = state
         .config
         .lock()
         .map_err(|_| "Settings unavailable")?
         .wheel_sensitivity_percent(&key);
-    state.session.wheel(x, y, vertical, delta, percent)
+    let result = session.wheel(x, y, vertical, delta, percent);
+    if session.group_control() {
+        // shortcut: group control uses the source window's wheel sensitivity.
+        for other in state.sessions.others(window.label()) {
+            if other.connected() {
+                let _ = other.wheel(x, y, vertical, delta, percent);
+            }
+        }
+    }
+    result
 }
 
 #[tauri::command]
-fn wheel_sensitivity(state: tauri::State<'_, AppState>) -> Result<i32, String> {
-    let key = state.session.preference_key();
+fn wheel_sensitivity(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+) -> Result<i32, String> {
+    let session = state.session_for(window.label());
+    let key = session.preference_key();
     Ok(state
         .config
         .lock()
@@ -692,8 +1021,13 @@ fn wheel_sensitivity(state: tauri::State<'_, AppState>) -> Result<i32, String> {
 }
 
 #[tauri::command]
-fn save_wheel_sensitivity(state: tauri::State<'_, AppState>, percent: i32) -> Result<(), String> {
-    let key = state.session.preference_key();
+fn save_wheel_sensitivity(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    percent: i32,
+) -> Result<(), String> {
+    let session = state.session_for(window.label());
+    let key = session.preference_key();
     if key.is_empty() {
         return Err("Connect to a device first".into());
     }
@@ -707,21 +1041,26 @@ fn save_wheel_sensitivity(state: tauri::State<'_, AppState>, percent: i32) -> Re
 
 #[tauri::command]
 fn session_key(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     key: i32,
     down: bool,
     scan_code: u32,
     extended: bool,
 ) -> Result<bool, String> {
-    state
-        .session
-        .with(|session| session.key_with_scan(key, down, scan_code, extended))
+    state.apply_input(window.label(), |session| {
+        session.key_with_scan(key, down, scan_code, extended)
+    })
 }
 
 /// Effective clipboard sync for this device: the global switch and its opt-out.
 #[tauri::command]
-fn session_clipboard_sync(state: tauri::State<'_, AppState>) -> Result<bool, String> {
-    let key = state.session.preference_key();
+fn session_clipboard_sync(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
+    let session = state.session_for(window.label());
+    let key = session.preference_key();
     let config = state.config.lock().map_err(|_| "Settings unavailable")?;
     Ok(config.is_clipboard_sync_enabled()
         && (key.is_empty() || config.is_device_clipboard_sync_enabled(&key)))
@@ -729,10 +1068,12 @@ fn session_clipboard_sync(state: tauri::State<'_, AppState>) -> Result<bool, Str
 
 #[tauri::command]
 fn session_set_clipboard_sync(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     enabled: bool,
 ) -> Result<bool, String> {
-    let key = state.session.preference_key();
+    let session = state.session_for(window.label());
+    let key = session.preference_key();
     if key.is_empty() {
         return Err("Connect to a device first".into());
     }
@@ -743,7 +1084,7 @@ fn session_set_clipboard_sync(
         }
         config.is_clipboard_sync_enabled() && enabled
     };
-    state.session.set_clipboard_sync(effective);
+    session.set_clipboard_sync(effective);
     Ok(effective)
 }
 
@@ -755,12 +1096,17 @@ fn session_keyboard_focus(focused: bool) {
 }
 
 #[tauri::command]
-fn session_text(state: tauri::State<'_, AppState>, text: String) -> Result<bool, String> {
-    state.session.with(|session| session.text(&text))
+fn session_text(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    text: String,
+) -> Result<bool, String> {
+    state.apply_input(window.label(), |session| session.text(&text))
 }
 
 #[tauri::command]
 fn session_set_preview(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     fps: i32,
     width: i32,
@@ -768,65 +1114,152 @@ fn session_set_preview(
     quality: i32,
     bitrate: i32,
 ) -> Result<(), String> {
-    state
-        .session
-        .with(|session| session.set_preview(fps, width, height, quality, bitrate))?
+    let session = state.session_for(window.label());
+    session.with(|session| session.set_preview(fps, width, height, quality, bitrate))?
 }
 
 #[tauri::command]
-fn session_select_display(state: tauri::State<'_, AppState>, index: i32) -> Result<(), String> {
-    state.session.select_display(index)
+fn session_select_display(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    index: i32,
+) -> Result<(), String> {
+    let session = state.session_for(window.label());
+    session.select_display(index)
 }
 
 #[tauri::command]
 fn session_resolution(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     display: i32,
     width: i32,
     height: i32,
 ) -> Result<(), String> {
-    state.session.change_resolution(display, width, height)
+    let session = state.session_for(window.label());
+    session.change_resolution(display, width, height)
 }
 
 #[tauri::command]
 fn session_video_settings(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     quality: i32,
     frame_rate: i32,
     preference: i32,
 ) -> Result<(), String> {
-    state
-        .session
-        .change_video_settings(quality, frame_rate, preference)
+    let session = state.session_for(window.label());
+    session.change_video_settings(quality, frame_rate, preference)
 }
 
 #[tauri::command]
-fn session_toggle_privacy(state: tauri::State<'_, AppState>, relock: bool) -> Result<(), String> {
-    state.session.toggle_privacy(relock)
+fn session_toggle_privacy(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    relock: bool,
+) -> Result<(), String> {
+    let session = state.session_for(window.label());
+    session.toggle_privacy(relock)
 }
 
 #[tauri::command]
-fn session_dismiss_privacy_unlock(state: tauri::State<'_, AppState>) {
-    state.session.dismiss_privacy_unlock();
+fn session_dismiss_privacy_unlock(window: tauri::Window, state: tauri::State<'_, AppState>) {
+    let session = state.session_for(window.label());
+    session.dismiss_privacy_unlock();
 }
 
 #[tauri::command]
 fn session_file_browser(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     request: Value,
 ) -> Result<Value, String> {
-    state.session.files(&request)
+    let session = state.session_for(window.label());
+    session.files(&request)
 }
 
 #[tauri::command]
 fn session_clipboard(
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     write: bool,
     text: String,
 ) -> Result<u64, String> {
-    state
-        .session
-        .with(|session| session.clipboard(write, &text))
+    let session = state.session_for(window.label());
+    session.with(|session| session.clipboard(write, &text))
+}
+
+#[tauri::command]
+fn session_group_control(window: tauri::Window, state: tauri::State<'_, AppState>) -> bool {
+    state.session_for(window.label()).group_control()
+}
+
+#[tauri::command]
+fn session_set_group_control(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> bool {
+    let session = state.session_for(window.label());
+    session.set_group_control(enabled);
+    enabled
+}
+
+/// Mutes or unmutes every open session (wall batch control).
+#[tauri::command]
+fn sessions_set_audio(state: tauri::State<'_, AppState>, enabled: bool) -> u32 {
+    let sessions = state.sessions.all();
+    let count = sessions.len() as u32;
+    for session in sessions {
+        session.set_audio(enabled);
+    }
+    count
+}
+
+/// Queues files on every connected session (wall batch distribution).
+#[tauri::command]
+fn sessions_queue_files(
+    state: tauri::State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<u32, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(Into::into).collect();
+    if paths.is_empty() {
+        return Err("Select files first".into());
+    }
+    let mut queued = 0u32;
+    for session in state.sessions.all() {
+        if session.connected() && session.queue_files(&paths).is_ok() {
+            queued += 1;
+        }
+    }
+    Ok(queued)
+}
+
+/// Stops the selected devices' sessions and closes their windows.
+#[tauri::command]
+fn sessions_close(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    remote_ids: Vec<String>,
+) -> u32 {
+    let mut closed = 0u32;
+    for remote_id in remote_ids {
+        for label in state.sessions.labels_for(&remote_id) {
+            if let Some(session) = state.sessions.get(&label) {
+                session.stop(&app);
+            }
+            if label == "main" {
+                continue;
+            }
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.close();
+            } else {
+                state.sessions.remove(&label);
+            }
+            closed += 1;
+        }
+    }
+    closed
 }
 
 /// Starts hosting for the active identity; shared by the command and launch.
@@ -1263,7 +1696,8 @@ fn initialize_at(paths: Paths) -> AppState {
         config: Mutex::new(config),
         paths,
         identity: Arc::new(Mutex::new(identity)),
-        session: session::Session::new(),
+        sessions: Sessions::new(),
+        pending: Mutex::new(HashMap::new()),
         host: host::Host::new(),
         gallery,
         updates,
@@ -1820,15 +2254,26 @@ pub fn run() {
                 let forward_handle = app.handle().clone();
                 let fullscreen_handle = app.handle().clone();
                 if let Err(error) = cacrremote_platform::windows_keyboard_capture::start(
-                    move || enabled_handle.state::<AppState>().session.control_enabled(),
+                    move || {
+                        enabled_handle
+                            .state::<AppState>()
+                            .sessions
+                            .focused()
+                            .control_enabled()
+                    },
                     move |key, down, scan_code, extended| {
                         let _ = forward_handle
                             .state::<AppState>()
-                            .session
+                            .sessions
+                            .focused()
                             .forward_keyboard_edge(key, down, scan_code, extended);
                     },
                     move || {
-                        if let Some(window) = fullscreen_handle.get_webview_window("main") {
+                        let label = {
+                            let state = fullscreen_handle.state::<AppState>();
+                            state.sessions.focused().label().to_string()
+                        };
+                        if let Some(window) = fullscreen_handle.get_webview_window(&label) {
                             let fullscreen = window.is_fullscreen().unwrap_or(false);
                             let _ = window.set_fullscreen(!fullscreen);
                         }
@@ -1884,15 +2329,28 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Focused(focused) => {
-                window.state::<AppState>().session.set_focused(*focused);
+                window
+                    .state::<AppState>()
+                    .sessions
+                    .set_focused(window.label(), *focused);
                 #[cfg(target_os = "windows")]
                 cacrremote_platform::windows_keyboard_capture::set_focused(*focused);
             }
             tauri::WindowEvent::CloseRequested { api, .. }
-                if TRAY_ACTIVE.load(Ordering::Relaxed) =>
+                if window.label() == "main" && TRAY_ACTIVE.load(Ordering::Relaxed) =>
             {
                 api.prevent_close();
                 let _ = window.hide();
+            }
+            tauri::WindowEvent::Destroyed => {
+                let app = window.app_handle().clone();
+                let state = window.state::<AppState>();
+                if let Some(session) = state.sessions.remove(window.label()) {
+                    session.stop(&app);
+                }
+                if let Ok(mut pending) = state.pending.lock() {
+                    pending.remove(window.label());
+                };
             }
             _ => {}
         })
@@ -1951,6 +2409,13 @@ pub fn run() {
             session_dismiss_privacy_unlock,
             session_file_browser,
             session_clipboard,
+            session_connect_pending,
+            open_session_window,
+            session_group_control,
+            session_set_group_control,
+            sessions_set_audio,
+            sessions_queue_files,
+            sessions_close,
             start_host,
             stop_host,
             unattended_status,
@@ -2002,9 +2467,11 @@ pub fn run() {
 mod tests {
     use super::{
         catalog_label, is_web_url, proxy_mode_from_value, proxy_mode_value, should_auto_host,
-        SettingsDto, LANGUAGES,
+        Sessions, SettingsDto, LANGUAGES,
     };
+    use crate::session::Session;
     use cacrremote_core::config_center::{LoadMode, ProxyMode, ProxySettings};
+    use std::sync::Arc;
 
     #[test]
     fn hosting_starts_at_launch_with_an_identity_or_in_ip_direct_only_mode() {
@@ -2100,6 +2567,35 @@ mod tests {
         // The second open is writable, not a read-only fallback.
         assert!(reloaded.set_language(cacrremote_core::config_center::Language::English));
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn sessions_keep_one_manager_per_window() {
+        let sessions = Sessions::new();
+        let main = sessions.get_or_create("main");
+        assert_eq!(main.label(), "main");
+        assert!(Arc::ptr_eq(&main, &sessions.get_or_create("main")));
+        let label = sessions.next_label();
+        assert_eq!(label, "session-1");
+        let extra = sessions.get_or_create(&label);
+        assert_eq!(extra.label(), "session-1");
+        assert_ne!(sessions.next_label(), label);
+        assert_eq!(sessions.all().len(), 2);
+        assert_eq!(sessions.others("main").len(), 1);
+        assert_eq!(sessions.labels_for("").len(), 2);
+        assert!(sessions.remove(&label).is_some());
+        assert!(sessions.get(&label).is_none());
+        assert_eq!(sessions.all().len(), 1);
+    }
+
+    #[test]
+    fn group_control_is_per_session() {
+        let first = Session::new("main");
+        let second = Session::new("session-1");
+        assert!(!first.group_control());
+        first.set_group_control(true);
+        assert!(first.group_control());
+        assert!(!second.group_control());
     }
 
     #[test]

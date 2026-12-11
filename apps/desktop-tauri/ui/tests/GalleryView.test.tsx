@@ -78,4 +78,40 @@ describe("GalleryView", () => {
     expect(selectAll?.args?.remoteIds).toEqual(["123456789", "987654321"]);
     expect(selectAll?.args?.selected).toBe(true);
   });
+
+  it("opens a session window per selected device and closes them in a batch", async () => {
+    const mock = createMockApi({
+      gallery_snapshot: gallery,
+      open_session_window: "session-1",
+    });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "设备墙" }));
+    await waitFor(() => {
+      expect(document.querySelectorAll(".gallery-card").length).toBe(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "批量连接" }));
+    await waitFor(() => {
+      const call = mock.calls.find((entry) => entry.command === "open_session_window");
+      expect(call?.args?.remoteId).toBe("123456789");
+      expect(call?.args?.credential).toBe("");
+    });
+
+    await user.click(screen.getByRole("button", { name: "静音全部" }));
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (entry) => entry.command === "sessions_set_audio" && entry.args?.enabled === false,
+        ),
+      ).toBe(true);
+    });
+
+    await user.click(screen.getByRole("button", { name: "批量断开" }));
+    await waitFor(() => {
+      const call = mock.calls.find((entry) => entry.command === "sessions_close");
+      expect(call?.args?.remoteIds).toEqual(["123456789"]);
+    });
+  });
 });

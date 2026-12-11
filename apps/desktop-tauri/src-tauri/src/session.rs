@@ -190,7 +190,7 @@ impl From<FilePushProgress> for FilePushSnapshot {
     }
 }
 
-/// The desktop owns at most one controller session.
+/// One controller session, owned by the window whose label it emits to.
 pub struct Session {
     inner: Arc<Mutex<ControllerSession>>,
     frames: Arc<Mutex<Option<Channel<Response>>>>,
@@ -207,6 +207,10 @@ pub struct Session {
     /// Snapshot remote id override; the endpoint record id for direct sessions.
     remote_id: Arc<Mutex<String>>,
     scroll: Mutex<ScrollAccumulator>,
+    /// Window that receives this session's events.
+    emit_label: String,
+    /// Whether pointer and keyboard input is mirrored to every session.
+    group_control: AtomicBool,
 }
 
 /// Per-remote-device resolution preferences and live video settings.
@@ -235,7 +239,7 @@ struct HistoryTarget {
 
 impl Default for Session {
     fn default() -> Self {
-        Self::new()
+        Self::new("main")
     }
 }
 
@@ -247,7 +251,7 @@ pub struct DeviceTrust {
 }
 
 impl Session {
-    pub fn new() -> Self {
+    pub fn new(label: &str) -> Self {
         let inner = Arc::new(Mutex::new(ControllerSession::new()));
         Self {
             viewer: Arc::new(ViewerState::new(Arc::clone(&inner))),
@@ -267,6 +271,8 @@ impl Session {
             })),
             remote_id: Arc::new(Mutex::new(String::new())),
             scroll: Mutex::new(ScrollAccumulator::default()),
+            emit_label: label.to_string(),
+            group_control: AtomicBool::new(false),
         }
     }
 
@@ -578,6 +584,7 @@ impl Session {
             Arc::clone(&self.display_settings),
             direct,
             Arc::clone(&self.remote_id),
+            self.emit_label.clone(),
             ticket,
         );
     }
@@ -602,7 +609,7 @@ impl Session {
             *frames = None;
         }
         self.save_history();
-        let _ = app.emit("session", &snapshot);
+        let _ = app.emit_to(&self.emit_label, "session", &snapshot);
     }
 
     /// Records this connection and, when enabled, its preview for the devices
@@ -708,6 +715,30 @@ impl Session {
             .lock()
             .map(|session| session.status())
             .unwrap_or(Value::Null)
+    }
+
+    pub fn label(&self) -> &str {
+        &self.emit_label
+    }
+
+    /// The device this session targets; empty before connecting.
+    pub fn remote_id(&self) -> String {
+        self.snapshot().remote_id
+    }
+
+    pub fn connected(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|session| session.connected())
+            .unwrap_or(false)
+    }
+
+    pub fn group_control(&self) -> bool {
+        self.group_control.load(Ordering::Relaxed)
+    }
+
+    pub fn set_group_control(&self, enabled: bool) {
+        self.group_control.store(enabled, Ordering::Relaxed);
     }
 
     /// Queues local files for the controlled host's receive directory.
@@ -1325,6 +1356,7 @@ fn spawn_ticker(
     display_settings: Arc<Mutex<DisplaySettingsTarget>>,
     direct: Option<DirectRuntime>,
     remote_id: Arc<Mutex<String>>,
+    emit_label: String,
     mine: u64,
 ) {
     thread::spawn(move || {
@@ -1513,15 +1545,15 @@ fn spawn_ticker(
             }
             if changed {
                 last_status = now;
-                let _ = app.emit("session", &snapshot);
+                let _ = app.emit_to(&emit_label, "session", &snapshot);
                 if file_progress != last_push {
                     last_push = file_progress.clone();
-                    let _ = app.emit("file-send", &file_progress);
+                    let _ = app.emit_to(&emit_label, "file-send", &file_progress);
                 }
             }
             if snapshot.signal == "failed" || snapshot.signal == "closed" {
                 if snapshot.signal == "closed" {
-                    let _ = app.emit("session", &snapshot);
+                    let _ = app.emit_to(&emit_label, "session", &snapshot);
                 }
                 running.store(false, Ordering::Relaxed);
                 break;
@@ -1776,34 +1808,19 @@ pub fn controller_options(config: &ConfigCenter, log_directory: &str) -> Session
     }
 }
 
-/// Connects to a LAN host by address and six-character password.
+/// Connects to a LAN host by address and six-character passcode.
 #[tauri::command]
 pub fn connect_lan(
+    window: tauri::Window,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
     address: String,
     port: u16,
-    password: String,
+    passcode: String,
     remember: bool,
 ) -> Result<SessionSnapshot, String> {
-    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
-    if !config.is_ip_direct_enabled() {
-        return Err("LAN direct connections are disabled".into());
-    }
-    let address = address.trim();
-    if address.is_empty() {
-        return Err("Enter a LAN address".into());
-    }
-    state.session.start_direct(
-        &app,
-        &config,
-        &state.paths.log_dir.to_string_lossy(),
-        &state.paths.cache_dir.join("thumbnails"),
-        address,
-        u32::from(port),
-        password,
-        remember,
-    )
+    let session = state.session_for(window.label());
+    crate::connect_lan_session(&app, &state, &session, &address, port, &passcode, remember)
 }
 
 #[cfg(test)]

@@ -77,19 +77,19 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 
 ## DeskHub: preview multiple devices
 
-Click **DeskHub** at the top left of the main window to open the DeskHub page. The main window remains available for ordinary remote sessions and global settings. DeskHub saves device membership, groups, order and video settings; start connections manually after relaunching.
+Click **DeskHub** at the top left of the main window to open the DeskHub page. The main window remains available for ordinary remote sessions and global settings. DeskHub saves device membership, groups, order and video settings; start connections manually after relaunching. Each connected device runs in its own session window, so several devices can be controlled at once.
 
 1. **Add devices.** Choose **Add device → Add by device ID**, enter an ID, passcode and optional group. Connection records do not store passwords. For a direct connection, choose **Add by IP**, enter an IP address or hostname with an optional port, and the remote computer's six-character direct IP passcode. You can also import devices from recent connections.
 2. **Arrange the view.** Switch groups with the group selector, drag a card onto another to swap positions, and use **Select all** for every page in the current group. Changing pages keeps connections open.
-3. **Connect.** Select **Connect** on a card to open that device in the session view. DeskHub controls one session at a time; connecting another device replaces the current session.
+3. **Connect.** Select **Connect** on a card to open that device in its own session window; several devices can run at once. With devices selected, the toolbar offers **Connect selected**, **Disconnect selected**, **Mute all** and **Distribute files**. The **Group control** switch in a session window mirrors keyboard and mouse input to the other connected sessions. Select a card preview to enlarge it and take over from the enlarged view.
 
-Set a shared resolution cap, frame rate and total video bandwidth at the bottom of the DeskHub page. Supported hosts pause video while the wall is not visible and resume when it returns. See the [DeskHub guide](deskhub.md) (Chinese) for details.
+Set a shared resolution cap, frame rate and total video bandwidth at the bottom of the DeskHub page. These settings shape the previews DeskHub stores and do not change the remote display resolution. See the [DeskHub guide](deskhub.md) (Chinese) for details.
 
 <a id="session"></a>
 
 ## Session controls
 
-The remote session appears in the session view of the main window. Opening another device replaces the current session; use **Disconnect** to end it. Expand the control bar if it is collapsed, and hover over icons to see their tooltips.
+The remote session appears in its own session window (or the session view of the main window). Sessions for different devices are independent; use **Disconnect** or close the window to end one. Expand the control bar if it is collapsed, and hover over icons to see their tooltips.
 
 | Control | Action |
 | --- | --- |
@@ -277,7 +277,7 @@ The desktop default for `disable_receiver_padding_probing` is `true`, suppressin
 
 ### DeskHub video transmission
 
-Use the controls at the bottom of the DeskHub page to configure previews together. Changes apply immediately to the current wall and future connections; ordinary connections are unaffected.
+Use the controls at the bottom of the DeskHub page to configure preview settings together. DeskHub saves these values with the wall. They do not change ordinary connections or the remote display resolution.
 
 | Setting | Purpose |
 | --- | --- |
@@ -285,7 +285,7 @@ Use the controls at the bottom of the DeskHub page to configure previews togethe
 | Frame rate | Follow device settings, or choose 15 / 30 / 60 / 120 / 144 FPS |
 | Video budget | Shared by compatible DeskHub previews. Audio, file transfers, and ordinary connections are excluded; this is not a hard limit on instantaneous traffic |
 
-Devices supporting preview subscriptions can pause video while their views are hidden and resume when visible. Older hosts fall back according to their capabilities, so not every resolution, frame-rate, or bandwidth setting will apply.
+DeskHub previews in this build are the thumbnails saved by the most recent connection; no live video stream is opened. The settings are stored with the wall, and older hosts may not apply every value.
 
 ### Check for updates
 

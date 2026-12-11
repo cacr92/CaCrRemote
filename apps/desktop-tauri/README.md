@@ -1,9 +1,13 @@
 # CaCrRemote desktop (Tauri)
 
 Tauri 2 shell for the Rust desktop client. The window talks to the ported
-business layer in `rust/cacrremote-core` and opens one MiniRTC signaling session
+business layer in `rust/cacrremote-core` and opens MiniRTC signaling sessions
 through `rust/cacrremote-minirtc`; the controlled-host path uses the platform
-capture/input backends.
+capture/input backends. Each controller session belongs to one window: the
+main window keeps its own session, and DeskHub opens `session-*` windows that
+each run an independent session. Session events and focus are routed by window
+label, and input commands can mirror to every connected session when group
+control is on.
 
 ## Run
 

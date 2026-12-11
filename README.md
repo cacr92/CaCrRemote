@@ -31,7 +31,7 @@ CaCrRemote connects your computers from desktop and mobile clients, with a deskt
 
 - **Cross-platform access:** control Windows and macOS desktops from the desktop app or native Android, iOS, and HarmonyOS clients. HarmonyOS support is still in development.
 - **Direct IP over LAN:** connect to a desktop from Android, iOS, HarmonyOS, or another desktop using an IP address, port, and six-character password without a cloud signaling service. You can change the port and view recent devices separately by mode.
-- **DeskHub:** live multi-device previews with groups, drag-to-sort, paging, and one-click connect.
+- **DeskHub:** organize and enlarge device previews with groups, run each device in its own session window, and batch-connect, disconnect, mute, distribute files, or mirror input across sessions.
 - **Video and audio:** The default desktop setting prefers H.265 when both peers support it and falls back to H.264. You can also select H.264 or AV1. Compatible Windows systems can encode and decode AV1 in hardware. Supported Macs can decode it in hardware. Native mobile clients with hardware HEVC decoding can receive H.265. Session controls include remote audio, quality, capture rates up to 144 FPS on supported hosts, and remote display resolution.
 - **Everyday controls:** monitor switching, keyboard and mouse input, shortcuts, and text clipboard. A dual-pane file browser supports directory navigation, bidirectional file and folder transfers, drag and drop, and transfer management.
 - **Trusted devices:** optionally restrict desktop access to trusted device identities in addition to the connection password. Copy and paste pairing information to approve devices before they connect.
@@ -136,13 +136,13 @@ Select the local IP, edit its port and password, and connect using the other des
 
 ### DeskHub
 
-Choose **Add → Add by device ID** or **Add → Add by IP** to build a wall of devices, or import devices from recent connections. For a LAN host, enter its address and direct IP passcode. View devices by group, drag cards to reorder them, select all on a page, and set a shared resolution, frame rate and total video bandwidth. Select **Connect** on a card to open a full session with that device.
+Choose **Add → Add by device ID** or **Add → Add by IP** to build a wall of devices, or import devices from recent connections. For a LAN host, enter its address and direct IP passcode. View devices by group, drag cards to reorder them, select all on a page, and set a shared resolution, frame rate and total video bandwidth. Select **Connect** on a card to open that device in its own session window; several devices can run at once. With devices selected, the toolbar can connect, disconnect, mute all, or distribute files. Turn on **Group control** in a session to mirror keyboard and mouse input to the other connected sessions, and select a card preview to enlarge it and take over from there.
 
 <p align="center">
   <img src="docs/images/desktop-deskhub-en.png" width="960" alt="DeskHub with six remote desktops and its management toolbar" />
 </p>
 
-DeskHub previews several devices but controls one session at a time; opening a device replaces the current session. See the [DeskHub user guide](docs/USER_GUIDE_EN.md#deskhub) for details.
+DeskHub manages several devices, each in its own session window. See the [DeskHub user guide](docs/USER_GUIDE_EN.md#deskhub) for details.
 
 ### Dual-pane file transfers
 

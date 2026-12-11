@@ -28,6 +28,8 @@ export function SessionView() {
     connectBusy,
     controlEnabled,
     audioEnabled,
+    groupControl,
+    setGroupControl,
     connectionMode,
     setConnectionMode,
     lanAddress,
@@ -689,6 +691,15 @@ export function SessionView() {
           onChange={(event) => setControl(event.target.checked)}
         />
         <span data-i18n="远程控制">{t("远程控制")}</span>
+      </label>
+      <label className="toggle" hidden={!connected}>
+        <input
+          id="session-group-control"
+          type="checkbox"
+          checked={groupControl}
+          onChange={(event) => setGroupControl(event.target.checked)}
+        />
+        <span data-i18n="群控">{t("群控")}</span>
       </label>
       <label className="toggle">
         <input

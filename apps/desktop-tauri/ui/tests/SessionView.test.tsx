@@ -353,4 +353,25 @@ describe("SessionView", () => {
     ).toBe(true);
     expect(mock.calls.some((call) => call.command === "session_text")).toBe(false);
   });
+
+  it("toggles group control through the session command", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession(),
+      session_group_control: false,
+      session_set_group_control: true,
+    });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(document.querySelector("#session-group-control")).not.toBeNull();
+    });
+    const toggle = document.querySelector<HTMLInputElement>("#session-group-control");
+    expect(toggle?.hidden).toBe(false);
+    await user.click(toggle as HTMLInputElement);
+    await waitFor(() => {
+      const call = mock.calls.find((entry) => entry.command === "session_set_group_control");
+      expect(call?.args?.enabled).toBe(true);
+    });
+  });
 });

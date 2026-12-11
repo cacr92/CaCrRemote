@@ -203,6 +203,7 @@ export interface GalleryMember {
   connectedAt: number;
   preview: string | null;
   online: boolean | null;
+  endpoint?: string | null;
 }
 
 export interface GallerySnapshot {

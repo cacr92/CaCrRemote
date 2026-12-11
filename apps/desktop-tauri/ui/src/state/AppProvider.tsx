@@ -58,6 +58,10 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     }, 2600);
   }, []);
 
+  const sessionWindow = useMemo(
+    () => new URLSearchParams(window.location.search).has("sessionWindow"),
+    [],
+  );
   const [view, setView] = useState("connect");
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<SettingsDto | null>(null);
@@ -83,6 +87,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const [connectBusy, setConnectBusy] = useState(false);
   const [controlEnabled, setControlEnabled] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [groupControl, setGroupControlState] = useState(false);
   const [wheelSensitivity, setWheelSensitivity] = useState(100);
   const [fileProgress, setFileProgress] = useState<FilePushSnapshot | null>(null);
   const controlRef = useSyncedRefInternal(controlEnabled);
@@ -350,6 +355,23 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     }
   }, [api, applySessionSnapshot, audioRef, controlRef, showToast, subscribeAudio, subscribeFrames]);
 
+  // A session window connects to the device the wall opened it for.
+  const pendingConnectedRef = useRef(false);
+  useEffect(() => {
+    if (!sessionWindow || !ready || pendingConnectedRef.current) return;
+    pendingConnectedRef.current = true;
+    void (async () => {
+      try {
+        await subscribeFrames();
+        await subscribeAudio();
+        const snapshot = await api.invoke<SessionSnapshot | null>("session_connect_pending");
+        if (snapshot) applySessionSnapshot(snapshot);
+      } catch (error) {
+        showToast(String(error), true);
+      }
+    })();
+  }, [api, applySessionSnapshot, ready, sessionWindow, showToast, subscribeAudio, subscribeFrames]);
+
   const stopSession = useCallback(async () => {
     try {
       await api.invoke("session_set_control", { enabled: false });
@@ -388,6 +410,27 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     },
     [api, showToast],
   );
+
+  const setGroupControl = useCallback(
+    (enabled: boolean) => {
+      setGroupControlState(enabled);
+      api.invoke<boolean>("session_set_group_control", { enabled }).then(setGroupControlState).catch((error) => {
+        showToast(String(error), true);
+      });
+    },
+    [api, showToast],
+  );
+
+  useEffect(() => {
+    if (session?.signal !== "connected") {
+      setGroupControlState(false);
+      return;
+    }
+    api
+      .invoke<boolean>("session_group_control")
+      .then(setGroupControlState)
+      .catch(() => undefined);
+  }, [api, session?.signal]);
 
   const setMicrophone = useCallback(
     (enabled: boolean) => {
@@ -831,15 +874,66 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     [galleryGroupRef, galleryInvoke, showToast],
   );
 
-  const connectGalleryDevice = useCallback(
+  const openSessionWindowFor = useCallback(
     (id: string) => {
-      const credential = galleryCredentialsRef.current.get(id);
-      setRemoteId(id + (credential ? "@" + credential : ""));
-      setView("connect");
-      void connectSession();
+      const member = galleryRef.current?.members.find((entry) => entry.id === id);
+      api
+        .invoke<string>("open_session_window", {
+          remoteId: id,
+          credential: galleryCredentialsRef.current.get(id) ?? "",
+          endpoint: member?.endpoint ?? null,
+        })
+        .catch((error) => {
+          showToast(String(error), true);
+        });
     },
-    [connectSession, setRemoteId],
+    [api, galleryRef, showToast],
   );
+
+  const connectGalleryDevice = useCallback(
+    (id: string) => openSessionWindowFor(id),
+    [openSessionWindowFor],
+  );
+
+  const connectGalleryDevices = useCallback(
+    (ids: string[]) => ids.forEach(openSessionWindowFor),
+    [openSessionWindowFor],
+  );
+
+  const closeGalleryDevices = useCallback(
+    (ids: string[]) => {
+      api.invoke<number>("sessions_close", { remoteIds: ids }).catch((error) => {
+        showToast(String(error), true);
+      });
+    },
+    [api, showToast],
+  );
+
+  const setAllAudio = useCallback(
+    (enabled: boolean) => {
+      api.invoke<number>("sessions_set_audio", { enabled }).catch((error) => {
+        showToast(String(error), true);
+      });
+    },
+    [api, showToast],
+  );
+
+  const distributeFiles = useCallback(async () => {
+    try {
+      const selected = await api.invoke<string | string[] | null>("plugin:dialog|open", {
+        options: { directory: false, multiple: true, title: i18n.t("选择要分发的文件") },
+      });
+      const paths = Array.isArray(selected) ? selected : selected ? [selected] : [];
+      if (!paths.length) return;
+      const queued = await api.invoke<number>("sessions_queue_files", { paths });
+      showToast(
+        queued ? `${i18n.t("分发文件")}: ${queued}` : i18n.t("没有已连接的会话"),
+        !queued,
+      );
+    } catch (error) {
+      showToast(String(error), true);
+    }
+  }, [api, showToast]);
 
   const openGalleryAdd = useCallback(async () => {
     await loadRecentConnections();
@@ -1422,6 +1516,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     idRemember,
     setIdRemember,
     session,
+    sessionWindow,
     connectBusy,
     controlEnabled,
     audioEnabled,
@@ -1432,6 +1527,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     stopSession,
     setControl,
     setAudio,
+    groupControl,
+    setGroupControl,
     setMicrophone,
     saveWheelSensitivity,
     selectDisplay,
@@ -1490,6 +1587,10 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     galleryStreamChanged,
     removeGalleryDevice,
     connectGalleryDevice,
+    connectGalleryDevices,
+    closeGalleryDevices,
+    setAllAudio,
+    distributeFiles,
     openGalleryAdd,
     confirmGalleryAdd,
     openGalleryGroup,

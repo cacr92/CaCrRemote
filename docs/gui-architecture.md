@@ -68,7 +68,8 @@ apps/desktop-tauri/
 | 命令组 | 代表命令 |
 | --- | --- |
 | 设置与身份 | `settings`、`save_settings`、`identity`、`local_identity`、`trusted_devices` |
-| 控制端会话 | `start_session`、`connect_lan`、`stop_session`、`session_snapshot`、`session_pointer`、`session_key`、`session_text`、`session_set_control`、`session_set_audio`、`session_select_display`、`session_resolution`、`session_video_settings`、`session_toggle_privacy` |
+| 控制端会话 | `start_session`、`connect_lan`、`stop_session`、`session_snapshot`、`session_pointer`、`session_key`、`session_text`、`session_set_control`、`session_set_audio`、`session_select_display`、`session_resolution`、`session_video_settings`、`session_toggle_privacy`、`session_group_control` |
+| 多会话/桌面墙 | `open_session_window`、`session_connect_pending`、`session_set_group_control`、`sessions_set_audio`、`sessions_queue_files`、`sessions_close` |
 | 帧与音频 | `subscribe_frames`、`subscribe_audio` |
 | 文件 | `session_files`、`session_file_progress`、`session_file_browser`、`file_transfers` |
 | 被控端 | `start_host`、`stop_host`、`host_snapshot`、`lan_status`、`lan_update`、`lan_new_password`、`announcements` |
@@ -100,10 +101,10 @@ apps/desktop-tauri/
 
 ## 窗口、托盘与生命周期
 
-- 主窗口 `main` 默认 1040 × 720；会话、桌面墙、设置和文件浏览都是同一窗口内的 React 视图，不再为每个连接创建原生窗口。
+- 主窗口 `main` 默认 1040 × 720；会话、桌面墙、设置和文件浏览都是同一窗口内的 React 视图。桌面墙连接设备时通过 `open_session_window` 创建 `session-*` 窗口，每个窗口运行独立会话；关闭窗口即结束对应连接。
 - 托盘提供“显示主界面”“设置”“退出”。托盘存在时关闭窗口只隐藏前端并保持托管；退出走托盘菜单或应用退出。
 - 启动时若已注册身份或处于“仅 IP 直连”模式，自动开始被控托管；失败（例如尚未授予录屏权限）只记录警告，仍可在界面手动启动。
-- 主窗口聚焦状态会同步给控制端会话，用于剪贴板的前后台门控。
+- 聚焦窗口的会话会标记为前台，用于剪贴板门控和 Windows 键盘捕获路由。
 - 单实例通过平台锁保证；退出时按会话、被控端、更新任务的顺序释放资源。
 
 ## 主要流程
@@ -117,7 +118,18 @@ SessionView 用户输入 / ConnectView 连接
   → session.rs 创建 ControllerSession（cacrremote-client 的 MiniRTC 传输）
   → cacrremote-controller 完成登录、加入、能力协商
   → 帧回调写入 LatestFrame，经 subscribe_frames 通道送到 canvas
-  → session 事件同步状态，SessionView 更新控制栏
+  → session 事件按窗口 label 发送，SessionView 更新控制栏
+```
+
+### 桌面墙多会话
+
+```text
+GalleryView 连接 / 批量连接
+  → invoke("open_session_window")：分配 session-N label，记录待连接目标，创建窗口
+  → 窗口加载 index.html?sessionWindow=1，SessionView 自动调用 session_connect_pending
+  → 连接目标写入该 label 的 Session；帧、音频和 session 事件只发给这个窗口
+  → 会话中的“群控”开启后，session_pointer / session_key / session_text 同时发送到其他已连接会话
+  → 批量断开调用 sessions_close：停止会话并关闭对应窗口
 ```
 
 ### 被控端采集与输入

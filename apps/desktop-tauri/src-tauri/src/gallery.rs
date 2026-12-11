@@ -73,6 +73,8 @@ pub struct GalleryMember {
     pub connected_at: i64,
     pub preview: Option<String>,
     pub online: Option<bool>,
+    /// `host:port` for wall entries registered from a LAN address.
+    pub endpoint: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -121,6 +123,7 @@ fn snapshot(state: &AppState, workspace: &Workspace) -> GallerySnapshot {
                 connected_at: record.map(|stored| stored.record.connected_at).unwrap_or(0),
                 preview,
                 online: is_remote_id(&member.id).then(|| state.host.is_online(&member.id)),
+                endpoint: workspace.lan_endpoints.get(&member.id).cloned(),
             }
         })
         .collect();

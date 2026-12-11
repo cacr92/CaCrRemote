@@ -12,6 +12,7 @@ import {
   galleryPageIds,
   galleryVisibleIds,
 } from "../lib/gallery";
+import { ModalDialog } from "./ModalDialog";
 import type { GalleryMember } from "../lib/types";
 import { useApp } from "../state/AppContext";
 
@@ -30,6 +31,10 @@ export function GalleryView() {
     galleryStreamChanged,
     removeGalleryDevice,
     connectGalleryDevice,
+    connectGalleryDevices,
+    closeGalleryDevices,
+    setAllAudio,
+    distributeFiles,
     openGalleryAdd,
     openGalleryGroup,
     openGalleryRename,
@@ -41,6 +46,7 @@ export function GalleryView() {
   const [streamResolution, setStreamResolution] = useState("0");
   const [streamFrameRate, setStreamFrameRate] = useState("0");
   const [streamBandwidth, setStreamBandwidth] = useState("0");
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!gallery) return;
@@ -122,7 +128,13 @@ export function GalleryView() {
             </span>
           ) : null}
         </div>
-        <div className="gallery-preview">
+        <div
+          className="gallery-preview"
+          role="button"
+          tabIndex={0}
+          onClick={() => setPreviewId(id)}
+          onKeyDown={(event) => event.key === "Enter" && setPreviewId(id)}
+        >
           {member?.preview ? (
             <img
               src={"data:image/png;base64," + member.preview}
@@ -142,10 +154,17 @@ export function GalleryView() {
           <button
             className="ghost"
             type="button"
-            disabled={!/^\d{9}$/.test(id)}
+            disabled={!/^\d{9}$/.test(id) && !member?.endpoint}
             onClick={() => connectGalleryDevice(id)}
           >
             {t("连接")}
+          </button>
+          <button
+            className="ghost"
+            type="button"
+            onClick={() => setPreviewId(id)}
+          >
+            {t("放大")}
           </button>
           <button
             className="ghost"
@@ -240,6 +259,42 @@ export function GalleryView() {
           >
             {t("删除分组")}
           </button>
+          {selected.size ? (
+            <>
+              <button
+                id="gallery-connect-selected"
+                className="ghost"
+                type="button"
+                onClick={() => connectGalleryDevices([...selected])}
+              >
+                {t("批量连接")}
+              </button>
+              <button
+                id="gallery-close-selected"
+                className="ghost"
+                type="button"
+                onClick={() => closeGalleryDevices([...selected])}
+              >
+                {t("批量断开")}
+              </button>
+              <button
+                id="gallery-mute-selected"
+                className="ghost"
+                type="button"
+                onClick={() => setAllAudio(false)}
+              >
+                {t("静音全部")}
+              </button>
+              <button
+                id="gallery-distribute"
+                className="ghost"
+                type="button"
+                onClick={() => void distributeFiles()}
+              >
+                {t("分发文件")}
+              </button>
+            </>
+          ) : null}
         </div>
         <div id="gallery-wall" className="gallery-wall" ref={wallRef}>
           {pageIds.length === 0 ? <p className="muted gallery-empty">{emptyText}</p> : null}
@@ -336,6 +391,43 @@ export function GalleryView() {
           </label>
         </div>
       </article>
+      <ModalDialog
+        id="gallery-preview-dialog"
+        open={previewId !== null}
+        onClose={() => setPreviewId(null)}
+      >
+        <div className="gallery-preview-large">
+          {members.get(previewId ?? "")?.preview ? (
+            <img
+              src={"data:image/png;base64," + members.get(previewId ?? "")?.preview}
+              alt=""
+              draggable={false}
+            />
+          ) : (
+            <p className="muted">{t("暂无画面预览")}</p>
+          )}
+          <div className="gallery-dialog-actions">
+            <strong>
+              {members.get(previewId ?? "")?.hostName || previewId || ""}
+            </strong>
+            <button
+              id="gallery-preview-takeover"
+              className="primary"
+              type="button"
+              disabled={previewId === null}
+              onClick={() => {
+                if (previewId) connectGalleryDevice(previewId);
+                setPreviewId(null);
+              }}
+            >
+              {t("接管")}
+            </button>
+            <button className="ghost" type="button" onClick={() => setPreviewId(null)}>
+              {t("关闭")}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </section>
   );
 }

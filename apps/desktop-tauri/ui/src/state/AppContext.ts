@@ -64,6 +64,7 @@ export interface AppContextValue {
   idRemember: boolean;
   setIdRemember(value: boolean): void;
   session: SessionSnapshot | null;
+  sessionWindow: boolean;
   connectBusy: boolean;
   controlEnabled: boolean;
   audioEnabled: boolean;
@@ -74,6 +75,8 @@ export interface AppContextValue {
   stopSession(): Promise<void>;
   setControl(enabled: boolean): void;
   setAudio(enabled: boolean): void;
+  groupControl: boolean;
+  setGroupControl(enabled: boolean): void;
   setMicrophone(enabled: boolean): void;
   saveWheelSensitivity(percent: number): Promise<boolean>;
   selectDisplay(index: number): void;
@@ -143,6 +146,10 @@ export interface AppContextValue {
   galleryStreamChanged(resolution: number, frameRate: number, bandwidth: number): void;
   removeGalleryDevice(id: string, inGroup: boolean): void;
   connectGalleryDevice(id: string): void;
+  connectGalleryDevices(ids: string[]): void;
+  closeGalleryDevices(ids: string[]): void;
+  setAllAudio(enabled: boolean): void;
+  distributeFiles(): Promise<void>;
   openGalleryAdd(): void;
   confirmGalleryAdd(
     raw: string,

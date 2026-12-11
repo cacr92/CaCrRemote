@@ -796,6 +796,7 @@ input[type="radio"] {
   color: var(--muted);
   font-size: 12px;
   overflow: hidden;
+  cursor: zoom-in;
 }
 
 .gallery-preview img {
@@ -896,4 +897,29 @@ input[type="radio"] {
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   background: var(--panel);
+}
+
+.session-window {
+  height: 100vh;
+  padding: 10px;
+  overflow: auto;
+}
+
+.session-window .panel.session {
+  height: 100%;
+  margin: 0;
+}
+
+.gallery-preview-large {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(90vw, 1100px);
+}
+
+.gallery-preview-large img {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  background: #0c1013;
 }
