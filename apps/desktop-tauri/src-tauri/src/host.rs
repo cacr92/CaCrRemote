@@ -971,6 +971,7 @@ impl FrameSource for SharedQueues {
 trait PeerOps: Send + Sync {
     fn send_video(&self, stream: &str, frame: &HostFrame) -> bool;
     fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool;
+    fn set_audio_send_paused(&self, remote: &str, paused: bool) -> bool;
     fn send_reliable(&self, stream: &str, data: &[u8]) -> bool;
     fn send_reliable_to(&self, remote: &str, stream: &str, data: &[u8]) -> bool;
     fn send_signal_message(&self, message: &[u8]) -> bool;
@@ -1022,6 +1023,13 @@ impl PeerOps for PeerHandle {
         self.peer.lock().ok().is_some_and(|peer| {
             peer.as_ref()
                 .is_some_and(|peer| peer.send_audio(stream, pcm))
+        })
+    }
+
+    fn set_audio_send_paused(&self, remote: &str, paused: bool) -> bool {
+        self.peer.lock().ok().is_some_and(|peer| {
+            peer.as_ref()
+                .is_some_and(|peer| peer.set_audio_send_paused(remote, paused))
         })
     }
 
@@ -1081,6 +1089,16 @@ impl PeerSet {
         }
         peers.extend(self.direct.values().cloned());
         peers
+    }
+
+    /// Applies one controller's pause to the peer that owns it; capture and
+    /// video keep running for the others.
+    fn set_audio_send_paused(&self, remote: &str, paused: bool) -> bool {
+        let mut applied = false;
+        for peer in self.targets() {
+            applied |= peer.set_audio_send_paused(remote, paused);
+        }
+        applied
     }
 
     fn send_signal(&self, message: &[u8]) -> bool {
@@ -2036,6 +2054,12 @@ fn spawn(
                                             &audio,
                                             audio_requesters.update(&controller, enabled),
                                         );
+                                        // Audio is broadcast, so each controller pauses its
+                                        // own stream instead of hearing the others' choice.
+                                        if let Ok(set) = peers.lock() {
+                                            let _ =
+                                                set.set_audio_send_paused(&controller, !enabled);
+                                        }
                                     }
                                     DataOutcome::MicrophoneRequest(control) => {
                                         let status = microphone.request(&controller, control);
@@ -3696,6 +3720,11 @@ mod tests {
             true
         }
 
+        fn set_audio_send_paused(&self, remote: &str, paused: bool) -> bool {
+            self.record("pause", &format!("{remote}:{paused}"));
+            true
+        }
+
         fn send_reliable(&self, stream: &str, _data: &[u8]) -> bool {
             self.record("reliable", stream);
             true
@@ -3742,6 +3771,7 @@ mod tests {
         let set = peers.lock().expect("peers");
         assert_eq!(set.controllers(), vec!["controller".to_string()]);
         assert_eq!(set.targets().len(), 2);
+        assert!(set.set_audio_send_paused("controller", true));
         drop(set);
 
         let frame = HostFrame {
@@ -3752,6 +3782,16 @@ mod tests {
         };
         assert!(HostPeers(Arc::clone(&peers)).send_video("Display1", &frame));
         let entries = log.lock().expect("log");
+        assert!(entries.contains(&(
+            "pause".to_string(),
+            "cloud".to_string(),
+            "controller:true".to_string()
+        )));
+        assert!(entries.contains(&(
+            "pause".to_string(),
+            "direct".to_string(),
+            "controller:true".to_string()
+        )));
         assert!(entries.contains(&(
             "targeted".to_string(),
             "direct".to_string(),

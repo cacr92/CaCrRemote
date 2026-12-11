@@ -439,7 +439,7 @@ DXGI/WGC，因此 Auto 顺序依次为 DXGI、WGC、GDI。
 
 **后果**：远端“声音”恢复为真实系统音频；控制端继续用既有 Web Audio 播放。
 广播而非每控制端暂停意味着未请求音频的控制端也会收到帧，但控制端在开关关闭
-时丢弃，不会播放。Windows 后端只做到目标交叉 check+clippy，需 Windows 实机
+时丢弃，不会播放。（后续更新：ADR-042 已按控制端暂停音频。）Windows 后端只做到目标交叉 check+clippy，需 Windows 实机
 播放音频验证；macOS 已在本机完成单测、构建与真实系统提示音采集验证。Linux 相关采集已随 ADR-015 删除。
 
 ## ADR-018 被控端显示分辨率：在已广告的显示键与模式内同步切换，断开后恢复
@@ -1184,3 +1184,25 @@ RDP 移交与无人值守开机流程仍需在真实 Windows 机器上验证；h
 控制端停止收听即恢复本机播放。macOS 需要 14.2+ 与系统音频录制权限，
 权限不足会以启动失败与提示呈现。Windows 只静音默认输出，单独指定其他
 输出设备的应用仍可能在本机播放；两平台运行时仍需实机验证。
+
+## ADR-042 按控制端暂停系统音频
+
+**状态**：已接受（2026-12-11）
+
+**背景**：ADR-017 的音频接线只在任一控制端收听时启动共享采集，帧仍广播给
+全部控制端；未收听的控制端靠自身丢弃，不播放但占用带宽，与“每控制端单独
+开关”的语义不完全一致。MiniRTC 提供 `MiniRtcSetAudioSendPaused`，可只暂停
+某个 remote 的音频发送而不影响采集、视频与数据。
+
+**决策**：
+- `cacrremote-minirtc::Peer` 新增 `set_audio_send_paused(remote_id, paused)`。
+- 被控端 `PeerOps`/`PeerSet` 新增同名操作：对 cloud 与各直连 peer 依次尝试，
+  持有该 remote 的 peer 应用暂停；其余返回失败被忽略。
+- `DataOutcome::AudioCapture(enabled)` 在更新共享请求者集合后，按
+  `!enabled` 暂停/恢复该控制端的音频发送。控制器连接时会先发送
+  `AudioCapture(false)`，因此默认即为暂停；断开时 peer 一并消失。
+- 共享采集仍按请求者集合启停：最后一个收听者关闭或断开即停止采集。
+
+**后果**：未收听的控制端不再收到音频帧；暂停不影响视频、数据或连接。
+`MiniRtcSetAudioSendPaused` 的运行时行为与直连/云端传输支持情况仍需在
+macOS 与 Windows 实机确认（本机仅验证编译、Host 单测与既有 MiniRTC 单测）。

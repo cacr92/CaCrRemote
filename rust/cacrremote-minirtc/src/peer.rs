@@ -25,6 +25,7 @@ use cacrremote_minirtc_sys::{
     MiniRtcReceiveDirectSignal, MiniRtcRequestRemoteVideoKeyFrame, MiniRtcSendAudioFrame,
     MiniRtcSendDataFrame, MiniRtcSendReliableDataFrame, MiniRtcSendReliableDataFrameToPeer,
     MiniRtcSendSignalMessage, MiniRtcSendVideoFrame, MiniRtcSetAnnouncementCacheDirectory,
+    MiniRtcSetAudioSendPaused,
     MiniRtcSetDiagnosticDirectory, MiniRtcSignalExchangeStage, MiniRtcSignalStatus,
     MiniRtcStartDirectSession, MiniRtcTraversalMode, MiniRtcVideoContentType_ScreenContent,
     MiniRtcVideoDegradationPreference_MaintainResolution, MiniRtcVideoFrame,
@@ -679,6 +680,22 @@ impl Peer {
             captured_timestamp: 0,
         };
         unsafe { MiniRtcSendAudioFrame(self.handle, &frame, stream.as_ptr()) == 0 }
+    }
+
+    /// Pauses or resumes outgoing audio for one controller; capture, video and
+    /// data keep running. Packets already handed to the network are not recalled.
+    pub fn set_audio_send_paused(&self, remote_id: &str, paused: bool) -> bool {
+        let Ok(remote_id) = CString::new(remote_id) else {
+            return false;
+        };
+        unsafe {
+            MiniRtcSetAudioSendPaused(
+                self.handle,
+                remote_id.as_ptr(),
+                remote_id.to_bytes().len(),
+                paused,
+            ) == 0
+        }
     }
 
     /// Ask one remote sender for a keyframe on a negotiated display stream.
