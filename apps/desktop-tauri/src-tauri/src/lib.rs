@@ -676,8 +676,23 @@ fn save_wheel_sensitivity(state: tauri::State<'_, AppState>, percent: i32) -> Re
 }
 
 #[tauri::command]
-fn session_key(state: tauri::State<'_, AppState>, key: i32, down: bool) -> Result<bool, String> {
-    state.session.with(|session| session.key(key, down))
+fn session_key(
+    state: tauri::State<'_, AppState>,
+    key: i32,
+    down: bool,
+    scan_code: u32,
+    extended: bool,
+) -> Result<bool, String> {
+    state
+        .session
+        .with(|session| session.key_with_scan(key, down, scan_code, extended))
+}
+
+#[tauri::command]
+fn session_keyboard_focus(focused: bool) {
+    #[cfg(target_os = "windows")]
+    cacrremote_platform::windows_keyboard_capture::set_keyboard_focused(focused);
+    let _ = focused;
 }
 
 #[tauri::command]
@@ -1740,6 +1755,29 @@ pub fn run() {
         .manage(state)
         .setup(|app| {
             install_tray(app)?;
+            #[cfg(target_os = "windows")]
+            {
+                let enabled_handle = app.handle().clone();
+                let forward_handle = app.handle().clone();
+                let fullscreen_handle = app.handle().clone();
+                if let Err(error) = cacrremote_platform::windows_keyboard_capture::start(
+                    move || enabled_handle.state::<AppState>().session.control_enabled(),
+                    move |key, down, scan_code, extended| {
+                        let _ = forward_handle
+                            .state::<AppState>()
+                            .session
+                            .forward_keyboard_edge(key, down, scan_code, extended);
+                    },
+                    move || {
+                        if let Some(window) = fullscreen_handle.get_webview_window("main") {
+                            let fullscreen = window.is_fullscreen().unwrap_or(false);
+                            let _ = window.set_fullscreen(!fullscreen);
+                        }
+                    },
+                ) {
+                    log_warn!("Could not install the Windows keyboard capture hook: {error}");
+                }
+            }
             // A login launch (`--autostart` from the LaunchAgent or the logon
             // task) stays in the tray; the window only appears when asked for.
             if std::env::args_os().any(|argument| argument == "--autostart") {
@@ -1788,6 +1826,8 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Focused(focused) => {
                 window.state::<AppState>().session.set_focused(*focused);
+                #[cfg(target_os = "windows")]
+                cacrremote_platform::windows_keyboard_capture::set_focused(*focused);
             }
             tauri::WindowEvent::CloseRequested { api, .. }
                 if TRAY_ACTIVE.load(Ordering::Relaxed) =>
@@ -1840,6 +1880,7 @@ pub fn run() {
             wheel_sensitivity,
             save_wheel_sensitivity,
             session_key,
+            session_keyboard_focus,
             session_text,
             session_set_preview,
             session_select_display,
@@ -1877,6 +1918,8 @@ pub fn run() {
         .expect("error while running the CaCrRemote desktop app");
     app.run(|_app, _event| {
         if let tauri::RunEvent::Exit = _event {
+            #[cfg(target_os = "windows")]
+            cacrremote_platform::windows_keyboard_capture::stop();
             // A normal quit disarms the watcher; only an abnormal exit restarts.
             cacrremote_platform::runtime_daemon::shutdown(false);
             // Releasing the claim lets the service stop a disabled host.

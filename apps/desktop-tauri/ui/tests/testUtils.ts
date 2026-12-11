@@ -397,6 +397,7 @@ export function createMockApi(responses: Record<string, MockResponse> = {}): Moc
     createChannel(onMessage): TauriChannel {
       return { onmessage: onMessage };
     },
+    currentWindow: () => null,
   };
 
   return {

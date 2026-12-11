@@ -49,6 +49,7 @@ use cacrremote_minirtc::{
 use cacrremote_platform::privacy_controller::{
     Factory as PrivacyFactory, PrivacyController, PrivacyScreenText,
 };
+use cacrremote_platform::session_microphone_defaults::PlatformSessionMicrophoneDefaults;
 use cacrremote_platform::speaker_capture::{platform_speaker, SpeakerCaptureController};
 #[cfg(target_os = "macos")]
 use cacrremote_platform::{
@@ -395,14 +396,26 @@ impl AudioRequesters {
 }
 
 /// Plays one controller's microphone into the host's virtual cable.
-#[derive(Default)]
 struct HostMicrophone {
     output: Option<cacrremote_platform::microphone::VirtualMicrophone>,
     controller: String,
     request: u32,
+    defaults: PlatformSessionMicrophoneDefaults,
 }
 
 impl HostMicrophone {
+    fn new() -> Self {
+        let mut defaults = PlatformSessionMicrophoneDefaults::new();
+        // Restore a switch a previous interrupted session left behind.
+        defaults.recover();
+        Self {
+            output: None,
+            controller: String::new(),
+            request: 0,
+            defaults,
+        }
+    }
+
     /// Applies one controller's request and returns the status to answer it.
     fn request(&mut self, controller: &str, control: MicrophoneControl) -> MicrophoneControl {
         let reply = |state| MicrophoneControl {
@@ -425,6 +438,7 @@ impl HostMicrophone {
                 self.output = Some(output);
                 self.controller = controller.to_string();
                 self.request = control.request_id;
+                self.defaults.set_connected(true);
                 reply(MicrophoneState::Ready)
             }
             Err(_) => reply(MicrophoneState::Unavailable),
@@ -459,6 +473,13 @@ impl HostMicrophone {
         self.output = None;
         self.controller.clear();
         self.request = 0;
+        self.defaults.set_connected(false);
+    }
+}
+
+impl Drop for HostMicrophone {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -1694,7 +1715,7 @@ fn spawn(
         };
         let mut audio = SpeakerCaptureController::new(Arc::new(platform_speaker), audio_sink);
         let mut audio_requesters = AudioRequesters::default();
-        let mut microphone = HostMicrophone::default();
+        let mut microphone = HostMicrophone::new();
         let mut manager = None;
         let lan_error = Arc::new(Mutex::new(String::new()));
         if let Some(runtime) = lan.as_ref() {

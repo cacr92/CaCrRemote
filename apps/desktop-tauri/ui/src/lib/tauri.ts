@@ -11,11 +11,17 @@ export interface TauriEvent<T> {
 
 export type UnlistenFn = () => void;
 
+export interface TauriWindow {
+  isFullscreen(): Promise<boolean>;
+  setFullscreen(value: boolean): Promise<void>;
+}
+
 export interface TauriApi {
   readonly available: boolean;
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   listen<T>(event: string, handler: (event: TauriEvent<T>) => void): Promise<UnlistenFn>;
   createChannel(onMessage: (payload: unknown) => void): TauriChannel | null;
+  currentWindow(): TauriWindow | null;
 }
 
 interface TauriChannelConstructor {
@@ -29,6 +35,9 @@ interface TauriGlobals {
   };
   event?: {
     listen?: <T>(event: string, handler: (event: TauriEvent<T>) => void) => Promise<UnlistenFn>;
+  };
+  window?: {
+    getCurrentWindow?: () => TauriWindow;
   };
 }
 
@@ -48,6 +57,7 @@ export function createTauriApi(): TauriApi {
   const invoke = api?.core?.invoke;
   const listen = api?.event?.listen;
   const Channel = api?.core?.Channel;
+  const getCurrentWindow = api?.window?.getCurrentWindow;
   return {
     available: typeof invoke === "function",
     invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -67,6 +77,9 @@ export function createTauriApi(): TauriApi {
       const channel = new Channel();
       channel.onmessage = onMessage;
       return channel;
+    },
+    currentWindow(): TauriWindow | null {
+      return typeof getCurrentWindow === "function" ? getCurrentWindow() : null;
     },
   };
 }

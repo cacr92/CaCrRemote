@@ -1931,6 +1931,12 @@ impl ControllerSession {
     }
 
     pub fn key(&mut self, key: i32, down: bool) -> bool {
+        self.key_with_scan(key, down, 0, false)
+    }
+
+    /// A key edge with its physical scan code, so the host injects the key the
+    /// sender's layout expects; `key` carries the virtual-key value.
+    pub fn key_with_scan(&mut self, key: i32, down: bool, scan_code: u32, extended: bool) -> bool {
         if (!self.control && (down || !self.keys.contains(&key)))
             || !self.connected()
             || !(0..=255).contains(&key)
@@ -1940,12 +1946,13 @@ impl ControllerSession {
         let mut action = RemoteAction {
             payload: Payload::Keyboard(Key {
                 key_value: key as u64,
+                scan_code,
+                extended,
                 flag: if down {
                     KeyFlag::KeyDown
                 } else {
                     KeyFlag::KeyUp
                 },
-                ..Key::default()
             }),
             ..RemoteAction::default()
         };
@@ -3139,6 +3146,25 @@ mod tests {
         assert!(!harness.session.has_pressed_input());
         // Releasing while control is off still sends the button-up.
         assert!(harness.session.pointer(0.25, 0.75, 2, 0));
+    }
+
+    #[test]
+    fn key_with_scan_carries_the_physical_key_to_the_host() {
+        let mut harness = harness();
+        harness.connect();
+        harness.session.set_control(true);
+        assert!(harness.session.key_with_scan(0x41, true, 0x1e, false));
+        let last_key = harness
+            .sent()
+            .iter()
+            .rev()
+            .filter(|(stream, _)| stream == cacrremote_wire::constants::KEYBOARD_STREAM)
+            .find_map(|(_, payload)| serde_json::from_str::<Value>(payload).ok())
+            .expect("keyboard packet");
+        assert_eq!(last_key["keyboard"]["key_value"], 0x41);
+        assert_eq!(last_key["keyboard"]["scan_code"], 0x1e);
+        assert_eq!(last_key["keyboard"]["extended"], false);
+        assert_eq!(last_key["keyboard"]["flag"], 0);
     }
 
     #[test]

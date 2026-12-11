@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   keyboardMode,
+  scanCodeFor,
   sendsText,
   typedText,
   windowsImeTypingKey,
@@ -38,6 +39,18 @@ describe("keyboard layout policy", () => {
     expect(windowsImeTypingKey("1", false)).toBe(true);
     expect(windowsImeTypingKey("1", true)).toBe(false);
     expect(windowsImeTypingKey("é", false)).toBe(false);
+  });
+
+  it("maps physical keys to Windows scan codes and extended flags", () => {
+    expect(scanCodeFor("KeyA")).toEqual({ scanCode: 0x1e, extended: false });
+    expect(scanCodeFor("Digit1")).toEqual({ scanCode: 0x02, extended: false });
+    expect(scanCodeFor("ShiftRight")).toEqual({ scanCode: 0x36, extended: false });
+    expect(scanCodeFor("ControlRight")).toEqual({ scanCode: 0x1d, extended: true });
+    expect(scanCodeFor("ArrowLeft")).toEqual({ scanCode: 0x4b, extended: true });
+    expect(scanCodeFor("NumpadEnter")).toEqual({ scanCode: 0x1c, extended: true });
+    expect(scanCodeFor("F24")).toEqual({ scanCode: 0x76, extended: false });
+    expect(scanCodeFor("MediaPlayPause")).toEqual({ scanCode: 0x22, extended: true });
+    expect(scanCodeFor("Unidentified")).toBeNull();
   });
 
   it("sends text only for layout characters", () => {

@@ -227,6 +227,70 @@ describe("SessionView", () => {
     expect(mock.calls.some((call) => call.command === "session_key")).toBe(false);
   });
 
+  it("lets the local IME compose dead keys and sends only committed text", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession({ hostPlatform: "macos", textInput: true }),
+    });
+    render(<App api={mock.api} />);
+    await waitFor(() => {
+      expect(document.querySelector("#session-status")?.textContent).toBe("已连接");
+    });
+    const keyboard = document.querySelector<HTMLTextAreaElement>("#session-keyboard");
+    if (!keyboard) throw new Error("keyboard input missing");
+
+    fireEvent.keyDown(keyboard, { key: "Dead", code: "Quote", keyCode: 222 });
+    fireEvent.keyUp(keyboard, { key: "Dead", code: "Quote", keyCode: 222 });
+    fireEvent.compositionEnd(keyboard, { data: "é" });
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) => call.command === "session_text" && call.args?.text === "é",
+        ),
+      ).toBe(true);
+    });
+    expect(mock.calls.some((call) => call.command === "session_key")).toBe(false);
+  });
+
+  it("keeps Ctrl+Alt+F local and tracks the remote keyboard focus", async () => {
+    const mock = createMockApi({ session_snapshot: connectedSession() });
+    render(<App api={mock.api} />);
+    await waitFor(() => {
+      expect(document.querySelector("#session-status")?.textContent).toBe("已连接");
+    });
+    const keyboard = document.querySelector<HTMLTextAreaElement>("#session-keyboard");
+    if (!keyboard) throw new Error("keyboard input missing");
+
+    fireEvent.focus(keyboard);
+    expect(
+      mock.calls.some(
+        (call) => call.command === "session_keyboard_focus" && call.args?.focused === true,
+      ),
+    ).toBe(true);
+
+    fireEvent.keyDown(keyboard, {
+      key: "f",
+      code: "KeyF",
+      keyCode: 70,
+      ctrlKey: true,
+      altKey: true,
+    });
+    fireEvent.keyUp(keyboard, {
+      key: "f",
+      code: "KeyF",
+      keyCode: 70,
+      ctrlKey: true,
+      altKey: true,
+    });
+    expect(mock.calls.some((call) => call.args?.key === 70)).toBe(false);
+
+    fireEvent.blur(keyboard);
+    expect(
+      mock.calls.some(
+        (call) => call.command === "session_keyboard_focus" && call.args?.focused === false,
+      ),
+    ).toBe(true);
+  });
+
   it("still sends key edges for typing keys on a Windows host", async () => {
     const mock = createMockApi({
       session_snapshot: connectedSession({ hostPlatform: "windows", textInput: true }),
@@ -238,15 +302,17 @@ describe("SessionView", () => {
     const keyboard = document.querySelector<HTMLTextAreaElement>("#session-keyboard");
     if (!keyboard) throw new Error("keyboard input missing");
 
-    fireEvent.keyDown(keyboard, { key: "a", keyCode: 65 });
-    fireEvent.keyUp(keyboard, { key: "a", keyCode: 65 });
+    fireEvent.keyDown(keyboard, { key: "a", code: "KeyA", keyCode: 65 });
+    fireEvent.keyUp(keyboard, { key: "a", code: "KeyA", keyCode: 65 });
     await waitFor(() => {
       expect(
         mock.calls.some(
           (call) =>
             call.command === "session_key" &&
             call.args?.key === 65 &&
-            call.args?.down === true,
+            call.args?.down === true &&
+            call.args?.scanCode === 0x1e &&
+            call.args?.extended === false,
         ),
       ).toBe(true);
     });

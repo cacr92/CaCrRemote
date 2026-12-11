@@ -3,5 +3,9 @@
   "identifier": "default",
   "description": "Core commands used by the CaCrRemote window.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "dialog:default"
+  ]
 }

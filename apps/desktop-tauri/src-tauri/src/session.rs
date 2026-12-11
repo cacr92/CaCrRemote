@@ -813,6 +813,32 @@ impl Session {
         let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
         Ok(action(&mut session))
     }
+
+    #[cfg(target_os = "windows")]
+    pub fn control_enabled(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|session| session.connected() && session.control_enabled())
+            .unwrap_or(false)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn forward_keyboard_edge(
+        &self,
+        key: i32,
+        down: bool,
+        scan_code: u32,
+        extended: bool,
+    ) -> bool {
+        self.inner
+            .lock()
+            .map(|mut session| {
+                let active = session.connected() && session.control_enabled();
+                let _ = session.key_with_scan(key, down, scan_code, extended);
+                active
+            })
+            .unwrap_or(false)
+    }
 }
 
 /// The LAN manager, its dialed session and the peer it drives, owned by the

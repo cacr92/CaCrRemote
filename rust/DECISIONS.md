@@ -902,13 +902,23 @@ Windows 实机验证。
   主机按 `Payload::TextInput` 注入；文本发送失败或主机不支持时按键边仍
   照发，不会静默丢字符以外的输入。
 - 与 C++ 的差异：Windows 远端不再收到拼音候选按键边，组字和候选在控制
-  端本地输入法完成，提交后才发给远端；原生低级键盘钩子（全局捕获、
-  扫描码、死键状态机）仍未移植。
+  端本地输入法完成，提交后才发给远端。Windows 另用 `WH_KEYBOARD_LL` 仅
+  拦截浏览器无法收到的 Win、Alt 系统快捷键（Ctrl+右 Alt 的 AltGr 除外）和
+  Ctrl+Esc；普通按键仍由 WebView 事件处理，`KeyboardEvent.code` 映射为
+  Set-1 扫描码及 E0 扩展标记，
+  死键由本地输入法组合后经文本通道提交。`Ctrl+Alt+F` 沿用原
+  `WindowsFullscreenShortcut`：仅当远端画面取得键盘焦点、会话持有控制权、
+  无 Shift/Win/AltGr 且非重复边时，由钩子吞掉 `F` 并异步请求主窗口切换
+  全屏；每次按下只切换一次。WebView 侧按平台做本机回退（Windows
+  `Ctrl+Alt+F`、macOS `Globe+F`，沿用原 `MacFullscreenShortcut` 的
+  Fn 独占语义），Windows 钩子正常时浏览器收不到该键。钩子只在主窗口与
+  远端键盘输入框同时有焦点且
+  会话持有控制权时拦截；失焦会释放仍按住的钩子按键。
 
-**后果**：控制端可以输入非美式布局字符与输入法上屏文本，4 项策略单测 +
-3 项会话页交互测试（文本键、输入法提交、Windows 拼音键）覆盖；真实
-IME、非美式布局与各远端平台的文本注入仍需实机验证。原生钩子未移植时，
-会话窗口失焦后不再捕获按键，与浏览器事件模型一致。
+**后果**：控制端可以输入非美式布局字符与输入法上屏文本，4 项策略单测、
+扫描码映射单测、7 项快捷键策略单测及会话页交互测试覆盖；真实 IME、
+非美式布局、Windows 系统快捷键、`Ctrl+Alt+F` 全屏与各远端平台的文本注入
+仍需实机验证。
 
 ## ADR-033 Windows 虚拟显示器：无头启动沿用上次物理显示器分辨率
 
@@ -1039,8 +1049,9 @@ usbmmidd 虚拟显示器。Windows 专属单测覆盖参数顺序与显示模式
 
 **后果**：与 C++ 桌面端和移动端的线格式一致。控制器 5 项、平台 12 项、`host_session`
 1 项与桌面 UI 1 项单测通过，macOS 与 `x86_64-pc-windows-msvc` 交叉 clippy 通过；
-真实设备采集、TCC 权限、VB-CABLE 播放，以及被控端默认录音设备切换（本次未移植
-`SessionMicrophoneDefaults`，文档要求手动选择 `CABLE Output`）仍需实机验证。
+被控端 `SessionMicrophoneDefaults` 已移植注册表快照恢复、VB-CABLE 默认录音端点切换，
+并接入主机麦克风连接/断开生命周期，另有 8 项快照与状态单测。真实设备采集、TCC
+权限、VB-CABLE 播放和 Windows 默认端点行为仍需实机验证。
 
 ## ADR-037 Windows 服务与无人值守：同一二进制的服务/helper 入口与机器身份
 

@@ -8,7 +8,7 @@ import {
   sessionStatusKey,
   wheelPixels,
 } from "../lib/format";
-import { keyboardMode, sendsText, typedText } from "../lib/keyboard";
+import { keyboardMode, scanCodeFor, sendsText, typedText } from "../lib/keyboard";
 import type { KeyboardMode } from "../lib/keyboard";
 import { useApp } from "../state/AppContext";
 
@@ -138,6 +138,26 @@ export function SessionView() {
     );
   }, [session?.hostPlatform, session?.textInput]);
 
+  useEffect(
+    () => () => {
+      api.invoke("session_keyboard_focus", { focused: false }).catch(() => undefined);
+    },
+    [api],
+  );
+
+  const setRemoteKeyboardFocus = (focused: boolean) => {
+    api.invoke("session_keyboard_focus", { focused }).catch(() => undefined);
+  };
+
+  const toggleLocalFullscreen = () => {
+    const window = api.currentWindow();
+    if (!window) return;
+    window
+      .isFullscreen()
+      .then((fullscreen) => window.setFullscreen(!fullscreen))
+      .catch(() => undefined);
+  };
+
   const setCanvasRef = (node: HTMLCanvasElement | null) => {
     screenRef.current = node;
     canvasRef.current = node;
@@ -177,9 +197,29 @@ export function SessionView() {
   };
 
   const sendKey = (event: KeyboardEvent<HTMLElement>, down: boolean) => {
+    if (event.key === "Dead") return;
     const key = event.keyCode;
     if (!key || key > 255) return;
     event.preventDefault();
+    // The remote screen owns its fullscreen shortcut: Ctrl+Alt+F on Windows and
+    // Globe+F on macOS. AltGr stays with the IME, and the Windows hook swallows
+    // this combination before the WebView sees it.
+    const globe =
+      (event.getModifierState?.("Fn") ?? false) &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.metaKey;
+    const ctrlAlt =
+      event.ctrlKey &&
+      event.altKey &&
+      !event.shiftKey &&
+      !event.metaKey &&
+      !(event.getModifierState?.("AltGraph") ?? false);
+    if (key === 70 && (globe || ctrlAlt)) {
+      if (connected && controlEnabled && down && !event.repeat) toggleLocalFullscreen();
+      return;
+    }
     // An IME owns this key; the composed text arrives at compositionend.
     if (event.nativeEvent.isComposing || key === 229) {
       if (down) textKeysRef.current.add(key);
@@ -199,17 +239,31 @@ export function SessionView() {
         return;
       }
       textKeysRef.current.delete(key);
+      const scan = scanCodeFor(event.code);
       api
-        .invoke("session_key", { key, down: true })
+        .invoke("session_key", {
+          key,
+          down: true,
+          scanCode: scan?.scanCode ?? 0,
+          extended: scan?.extended ?? false,
+        })
         .catch((error) => {
           console.warn(error);
         });
       return;
     }
     if (textKeysRef.current.delete(key)) return;
-    api.invoke("session_key", { key, down: false }).catch((error) => {
-      console.warn(error);
-    });
+    const scan = scanCodeFor(event.code);
+    api
+      .invoke("session_key", {
+        key,
+        down: false,
+        scanCode: scan?.scanCode ?? 0,
+        extended: scan?.extended ?? false,
+      })
+      .catch((error) => {
+        console.warn(error);
+      });
   };
 
   const commitWheel = async () => {
@@ -587,6 +641,7 @@ export function SessionView() {
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
+        onFocus={() => setRemoteKeyboardFocus(true)}
         onKeyDown={(event) => sendKey(event, true)}
         onKeyUp={(event) => sendKey(event, false)}
         onCompositionEnd={(event) => {
@@ -598,6 +653,7 @@ export function SessionView() {
         }}
         onBlur={(event) => {
           event.currentTarget.value = "";
+          setRemoteKeyboardFocus(false);
         }}
       />
       <canvas
