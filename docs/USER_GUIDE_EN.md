@@ -70,7 +70,7 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 
 **IP direct only** closes active ID sessions and stops public and self-hosted ID signaling. IP sessions keep using the direct password and the configured trusted-device policy. Choose another mode to resume ID access.
 
-- On **Windows**, select **IP direct only** in the installed Release client and save to keep using the host’s LAN address, port and direct IP password after a restart. Without a physical monitor, the virtual display driver prepared by the installer provides a capture surface. Windows service, pre-sign-in access and secure-desktop control are not available in the current Rust desktop build.
+- On **Windows**, select **IP direct only** in the installed Release client and save to keep using the host’s LAN address, port and direct IP password after a restart. Without a physical monitor, the virtual display driver prepared by the installer provides a capture surface. Installed builds can enable the Windows service and pre-sign-in access; see [Windows lock screen and pre-sign-in access](#windows-service).
 - **This is not a network firewall.** ID password changes, device presence, and announcements require signaling and are unavailable in IP-only mode. IP passwords and trusted-device authentication still work locally. Independent app update checks and links can still use the network.
 
 ### Connect from a browser
@@ -256,7 +256,7 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 | Lock screen on disconnect | Off by default. When enabled, CaCrRemote requests a desktop lock after the last controller disconnects, on desktops that support locking. |
 | Network proxy | In Network settings, select the system proxy or enter a manual HTTP or SOCKS5 endpoint. Enter credentials separately if needed. Check tests the draft against the ID signaling service. Save applies it to incoming and outgoing ID sessions on this computer. Select No proxy to restore your previous connection policy. |
 | Self-Hosted Config | Click Edit to set the server address and signaling port, then enable the switch on the right |
-| Auto Start | Enables or disables the login item as soon as you save. Windows registers an elevated logon task (a Run entry in debug builds); macOS installs a LaunchAgent. The client starts in the system tray after the user signs in. The Windows service and pre-sign-in access are not part of this build. |
+| Auto Start | Enables or disables the login item as soon as you save. Windows registers an elevated logon task (a Run entry in debug builds); macOS installs a LaunchAgent. The client starts in the system tray after the user signs in. The Windows service and pre-sign-in access use the separate **Pre-sign-in access** switch in the same group. |
 | Restart after abnormal exit (daemon) | Enables or disables automatic restart after an abnormal exit as soon as you save, with no program restart needed; a normal quit or sign-out does not restart the client. |
 | File Save Path | Choose where received files are saved |
 
@@ -290,7 +290,7 @@ Both values are in bps and set the local native media sender's initial congestio
 
 The file is in `~/.cache/CaCrRemote/` on macOS (`CaCrRemote/` under `XDG_CACHE_HOME` when set), and `%LOCALAPPDATA%\CaCrRemote\cache\` for installed Windows Release builds. Windows Debug builds use `cache/` under the working directory; portable builds use `data/` beside the executable.
 
-The current Rust desktop build does not provide a Windows background host or unattended service, so these settings come from the current user's cache directory; restart the client after editing them.
+These settings apply to the current user; restart the client after editing them. With **Pre-sign-in access** enabled, saving settings publishes the shared host configuration to the machine host, while manual edits to `config.ini` are not synchronized automatically.
 
 The desktop default for `disable_receiver_padding_probing` is `true`, suppressing padding probes on connections that have not yet sent local video. Set it to `false` to restore receiver-side padding probes. After local video starts, normal probing and bandwidth recovery during static content remain available. Missing or invalid values use the default; existing explicit settings are preserved. It applies to native direct and relay connections and uses the configuration locations and restart procedure above.
 
@@ -393,9 +393,48 @@ These are development builds. Follow the [HarmonyOS build guide](../apps/harmony
 
 The Windows desktop client captures with Windows Graphics Capture (falling back to GDI) automatically; no manual setting is required. Without a physical monitor, the Amyuni `usbmmidd_v2` virtual display driver prepared by the installer provides a capture surface. If the driver is unavailable, resolution or frame rate may be limited.
 
-### Not available in the current build
+### Lock screen, sign-in screen and pre-sign-in access
 
-The current Rust desktop build does **not** provide a Windows service, pre-sign-in access, or secure-desktop control. Remote control of the Windows sign-in screen, lock screen, or secure desktop, and automatic unlock with the Windows account password, are therefore unavailable. Auto Start launches the client after that user signs in, and the daemon restarts it one second after an abnormal exit. Connect after the host user has signed in and CaCrRemote is running.
+Installed builds provide the **CaCrRemoteService** Windows service, which reports the lock/sign-in/credential/secure-desktop state and forwards `Ctrl+Alt+Del` and keyboard/mouse input. The service uses the same device ID and password as the client; Windows automatic logon is not required, and the Windows account password is never stored. The installer registers the service for on-demand start and the client starts it on launch; without unattended mode it exits once no CaCrRemote client process remains.
+
+Turn on **Pre-sign-in access** in **☰ → Settings → System** and save. The client publishes the current identity and host settings, installs or repairs the service, switches it to automatic startup and starts the unattended host. Register an ID or connect to the server once first; otherwise the switch asks you to connect once to obtain a device ID. Turning the switch on or off needs administrator rights. If the client reports that an administrator terminal is required, quit and run CaCrRemote as administrator, or open an administrator PowerShell in the install directory:
+
+```powershell
+.\CaCrRemote.exe --unattended-enable
+.\CaCrRemote.exe --unattended-status   # device ID, password, running/online, controller count
+```
+
+Once enabled:
+
+- You can connect with the same device ID and password before any user signs in. Screen, keyboard/mouse, multi-monitor switching and secure-desktop control (including `Ctrl+Alt+Del` and sign-in input) are available.
+- Unattended mode does not provide sound, file transfer, clipboard or the privacy screen. Those features come from ordinary desktop hosting after sign-in.
+- After sign-in, the auto-started (or administrator-run) client attaches to the machine host and keeps the same ID and password. To use sound, files, clipboard or the privacy screen, turn **Pre-sign-in access** off and host as an ordinary desktop.
+- After sign-out, a user switch or an abnormal exit, the service restarts the unattended host. The connection may drop; reconnect to the same ID. Startup keeps retrying while the network is unavailable.
+- The unattended identity and settings live in `%ProgramData%\CaCrRemoteUnattended`, accessible only to SYSTEM and Administrators; logs are in `%LOCALAPPDATA%\CaCrRemote\logs\unattended`. With a self-hosted server, install its root certificate in the local machine trust store.
+
+Turning **Pre-sign-in access** off stops the unattended host and returns the service to demand start. Turning off ordinary **Auto Start** does not disable unattended mode. To remove it completely, quit the client, stop and uninstall the service, then run `.\CaCrRemote.exe --purge-unattended-profile` as administrator to delete the protected machine profile. The installed build is recommended; if a portable build registers the service, keep the extracted directory in place and reinstall the service after moving or deleting it.
+
+<details>
+<summary>Manual deployment and service commands</summary>
+
+In the install directory that contains `CaCrRemote.exe` and all `.dll` files from the same build, open an administrator PowerShell and run what you need (install/repair creates or refreshes `cacrremote_session_helper.exe` beside the executable):
+
+```powershell
+.\CaCrRemote.exe --service-install
+.\CaCrRemote.exe --service-start
+.\CaCrRemote.exe --service-status
+.\CaCrRemote.exe --service-ping
+.\CaCrRemote.exe --service-sas
+# Stop or remove the service
+.\CaCrRemote.exe --service-stop
+.\CaCrRemote.exe --service-uninstall
+```
+
+Without unattended mode the service runs on demand and exits once no CaCrRemote client process remains. To run it at boot and use it before sign-in, enable **Pre-sign-in access** above.
+
+</details>
+
+When a service or secure-desktop error appears, check `--service-status` first; ordinary desktop sessions are unaffected.
 
 The optional data removal checkbox in the Windows uninstaller deletes the machine device ID and its local access password, trusted devices, and the current user's settings and connection history. Remote connection passwords saved in Windows Credential Manager may remain. After a clean uninstall, a fresh registration assigns a new device ID and password.
 

@@ -11,6 +11,7 @@
 !define PRODUCT_PUBLISHER "CaCrRemote"
 !define PRODUCT_WEB_SITE "https://github.com/cacr92/CaCrRemote/"
 !define APP_NAME "CaCrRemote"
+!define PRODUCT_SERVICE_NAME "CaCrRemoteService"
 !define UNINSTALL_REG_KEY "CaCrRemote"
 
 !define MUI_ICON "${__FILEDIR__}/cacrremote.ico"
@@ -114,6 +115,7 @@ cancelInstall:
     Abort
 
 installApp:
+    Call StopInstalledService
     SetOutPath "$INSTDIR"
     SetOverwrite on
 
@@ -127,6 +129,7 @@ installApp:
     File "/oname=install_vb_cable.ps1" "${RESOURCE_DIR}/install_vb_cable.ps1"
 
     Call PrepareBundledDrivers
+    Call RegisterInstalledService
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -170,6 +173,7 @@ cancelUninstall:
     Abort
 
 uninstallApp:
+    Call un.UnregisterInstalledService
     Call un.RemoveUsbmmiddDriver
 
     ${If} $PurgeLocalData == ${BST_CHECKED}
@@ -257,6 +261,105 @@ FunctionEnd
 
 Function un.LeaveDataPage
     ${NSD_GetState} $PurgeCheckbox $PurgeLocalData
+FunctionEnd
+
+Function StopInstalledService
+    IfFileExists "$INSTDIR\CaCrRemote.exe" 0 stop_service_with_sc
+
+    DetailPrint "正在停止已有的 CaCrRemote 服务"
+    ExecWait '"$INSTDIR\CaCrRemote.exe" --service-stop' $0
+    ${If} $0 = 0
+        Return
+    ${EndIf}
+
+stop_service_with_sc:
+    DetailPrint "正在通过服务管理器停止 CaCrRemote 服务"
+    ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
+    ${If} $0 = 0
+        Sleep 2000
+        Return
+    ${EndIf}
+    ${If} $0 = 1060 ; service does not exist
+    ${OrIf} $0 = 1062 ; service not started
+        Return
+    ${EndIf}
+    MessageBox MB_ICONSTOP|MB_OK "无法停止 CaCrRemote 服务（sc.exe 退出码 $0）。安装已中止。" /SD IDOK
+    Abort
+FunctionEnd
+
+Function RegisterInstalledService
+    DetailPrint "正在注册 CaCrRemote 服务"
+    ExecWait '"$INSTDIR\CaCrRemote.exe" --service-install' $0
+    ${If} $0 != 0
+        MessageBox MB_ICONSTOP|MB_OK "无法注册 CaCrRemote 服务。安装已中止。" /SD IDOK
+        Abort
+    ${EndIf}
+
+    ; Preserve an existing unattended opt-in and resume it after upgrades.
+    ; The x64 app writes the 64-bit registry view; the x86 app stays in the
+    ; installer's native 32-bit view.
+    !if "${TARGET_ARCH}" == "x64"
+        ${If} ${RunningX64}
+            SetRegView 64
+        ${EndIf}
+    !endif
+    ReadRegDWORD $1 HKLM "Software\CaCrRemote\Unattended" "Enabled"
+    !if "${TARGET_ARCH}" == "x64"
+        ${If} ${RunningX64}
+            SetRegView 32
+        ${EndIf}
+    !endif
+    ${If} $1 = 1
+        ExecWait '"$INSTDIR\CaCrRemote.exe" --service-start' $0
+        ${If} $0 != 0
+            MessageBox MB_ICONEXCLAMATION|MB_OK "无法重新启动无人值守主机。请以管理员身份运行 CaCrRemote.exe --service-start。" /SD IDOK
+        ${EndIf}
+    ${EndIf}
+    DetailPrint "CaCrRemote 服务已注册"
+FunctionEnd
+
+Function un.UnregisterInstalledService
+    ; Disarm unattended startup even when removal falls back to sc.exe.
+    !if "${TARGET_ARCH}" == "x64"
+        ${If} ${RunningX64}
+            SetRegView 64
+        ${EndIf}
+    !endif
+    DeleteRegKey HKLM "Software\CaCrRemote\Unattended"
+    !if "${TARGET_ARCH}" == "x64"
+        ${If} ${RunningX64}
+            SetRegView 32
+        ${EndIf}
+    !endif
+
+    IfFileExists "$INSTDIR\CaCrRemote.exe" 0 unregister_service_with_sc
+    DetailPrint "正在停止 CaCrRemote 服务"
+    ExecWait '"$INSTDIR\CaCrRemote.exe" --service-stop' $0
+    ${If} $0 = 0
+        DetailPrint "正在移除 CaCrRemote 服务"
+        ExecWait '"$INSTDIR\CaCrRemote.exe" --service-uninstall' $0
+        ${If} $0 = 0
+            Return
+        ${EndIf}
+    ${EndIf}
+
+unregister_service_with_sc:
+    DetailPrint "正在通过服务管理器移除 CaCrRemote 服务"
+    ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
+    ${If} $0 != 0
+    ${AndIf} $0 != 1060
+    ${AndIf} $0 != 1062
+        MessageBox MB_ICONSTOP|MB_OK "无法停止 CaCrRemote 服务（sc.exe 退出码 $0）。卸载已中止。" /SD IDOK
+        Abort
+    ${EndIf}
+    Sleep 1500
+
+    ExecWait '"$SYSDIR\sc.exe" delete ${PRODUCT_SERVICE_NAME}' $0
+    ${If} $0 != 0
+    ${AndIf} $0 != 1060
+        MessageBox MB_ICONSTOP|MB_OK "无法删除 CaCrRemote 服务（sc.exe 退出码 $0）。卸载已中止。" /SD IDOK
+        Abort
+    ${EndIf}
 FunctionEnd
 
 Function LaunchApp

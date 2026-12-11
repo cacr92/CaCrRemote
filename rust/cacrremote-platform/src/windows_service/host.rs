@@ -1888,6 +1888,9 @@ mod windows_imp {
         if snapshot == INVALID_HANDLE_VALUE {
             return true;
         }
+        // The service is this same executable; its own entry must not keep it
+        // alive after the last GUI instance exits.
+        let own_pid = unsafe { GetCurrentProcessId() };
         let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         // SAFETY: `entry` is sized and the snapshot is live.
@@ -1903,8 +1906,9 @@ mod windows_imp {
                 .iter()
                 .position(|&value| value == 0)
                 .unwrap_or(entry.szExeFile.len());
-            if String::from_utf16_lossy(&entry.szExeFile[..end])
-                .eq_ignore_ascii_case(CLIENT_PROCESS_NAME)
+            if entry.th32ProcessID != own_pid
+                && String::from_utf16_lossy(&entry.szExeFile[..end])
+                    .eq_ignore_ascii_case(CLIENT_PROCESS_NAME)
             {
                 // SAFETY: the snapshot is owned here.
                 unsafe { CloseHandle(snapshot) };
@@ -2689,6 +2693,11 @@ mod windows_imp {
     }
 
     fn run_service_loop(as_service: bool) -> i32 {
+        // In-place updates replace this executable; keep the sibling helper
+        // copy in step before it is launched.
+        if let Ok(binary) = std::env::current_exe() {
+            let _ = registration::refresh_session_helper(&binary);
+        }
         let status_handle = if as_service {
             let name = wide(SERVICE_NAME);
             // SAFETY: the name and callback stay valid for the process.

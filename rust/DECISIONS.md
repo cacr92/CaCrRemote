@@ -1039,3 +1039,34 @@ usbmmidd 虚拟显示器。Windows 专属单测覆盖参数顺序与显示模式
 1 项与桌面 UI 1 项单测通过，macOS 与 `x86_64-pc-windows-msvc` 交叉 clippy 通过；
 真实设备采集、TCC 权限、VB-CABLE 播放，以及被控端默认录音设备切换（本次未移植
 `SessionMicrophoneDefaults`，文档要求手动选择 `CABLE Output`）仍需实机验证。
+
+## ADR-037 Windows 服务与无人值守：同一二进制的服务/helper 入口与机器身份
+
+**状态**：已接受（2026-12-11）
+
+**背景**：8c-14/15/21/22/23/24 已移植服务注册、SCM 生命周期、会话 helper、
+安全输入 helper、无人值守主机与 RDP handoff，但可执行文件从未分发
+`--service`、`--session-helper`、`--secure-input-helper`，也没有生成
+注册表所要求的 `cacrremote_session_helper.exe`，因此服务实际不可用。
+
+**决策**：
+- `main()` 在创建窗口之前分发这三个参数：`--service` 进入
+  `windows_service::host::run_as_service`，两个 helper 参数进入
+  `windows_service::run_session_helper`；与隐私屏守卫、驱动助手、无人值守
+  主机和更新助手并列。
+- 不再新增第二个 bin 目标。helper 是同一可执行文件的副本：服务注册、修复
+  和每次服务启动时由 `registration::refresh_session_helper` 把当前
+  `CaCrRemote.exe` 复制为同目录的 `cacrremote_session_helper.exe`，安装包与
+  CI 无需增加产物。
+- 启用“登录前远控”仍由 `set_unattended` 完成：发布当前用户身份与主机设置到
+  `%ProgramData%\CaCrRemoteUnattended`、安装/修复服务、改为自动启动并启动。
+  登录后管理员（或提升权限的开机自启）客户端把机器身份导入当前用户并作为
+  机器主机的前端；无人值守主机以 SYSTEM 在控制台会话运行 `--unattended-host`。
+- 安装程序在写入文件后运行 `--service-install` 注册按需服务（无人值守启用时
+  自动启动），GUI 启动时尝试启动已注册的服务；未启用无人值守时服务在本机没有
+  客户端进程后自行退出。卸载程序先停止并移除服务，再删除文件。
+
+**后果**：服务、登录界面/安全桌面控制与开机前远控在代码路径上完整可用，
+且软件更新后会随服务启动刷新 helper 副本。SCM、多会话、安全桌面注入、
+RDP 移交与无人值守开机流程仍需在真实 Windows 机器上验证；helper 副本会
+额外占用一份可执行文件大小的磁盘空间。

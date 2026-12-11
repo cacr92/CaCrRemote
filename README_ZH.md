@@ -197,7 +197,7 @@ Android 和鸿蒙手机或平板的会话悬浮菜单提供 **原生触控**。�
 
 ## 无人值守与无头运行
 
-- **Windows：** Rust 桌面端已支持 WGC 被控采集（不可用时回退 GDI）、SendInput 输入注入、本机锁屏、剪贴板（含文件）同步和系统托盘托管；安装包会准备 Amyuni usbmmidd_v2 虚拟显示驱动；没有显示器时，被控端在开始托管时插入该虚拟显示器，停止托管时再拔出（需要管理员权限）。Windows 服务与登录前/安全桌面远控仍在迁移中，当前版本不提供。
+- **Windows：** Rust 桌面端已支持 WGC 被控采集（不可用时回退 GDI）、SendInput 输入注入、本机锁屏、剪贴板（含文件）同步和系统托盘托管；安装包会准备 Amyuni usbmmidd_v2 虚拟显示驱动；没有显示器时，被控端在开始托管时插入该虚拟显示器，停止托管时再拔出（需要管理员权限）。安装版可启用 **Windows 服务与登录前远控**：开机后无需登录即可用同一 ID 和密码连接，提供画面、键鼠、多屏和安全桌面控制（含 `Ctrl+Alt+Del`）；声音、文件、剪贴板与隐私遮罩在登录后提供。详见 [用户指南](docs/USER_GUIDE.md#windows-service)。
 - **macOS** 在已登录且未连接显示器的 Mac 上，CaCrRemote 可自动创建虚拟屏，无需单独安装 Snug。内置虚拟屏的实现改编自 [Snug 2.8.0](https://github.com/zephyr4123/snug/tree/v2.8.0)。
 
 <a id="self-hosting"></a>

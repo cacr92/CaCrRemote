@@ -36,7 +36,7 @@ cargo tauri build --bundles app
 
 开发时在两个终端分别运行 `npm run dev`（Vite，127.0.0.1:1420）和 `cargo tauri dev`。前端测试：`npm test`（Vitest）与 `npm run test:e2e`（Playwright）。
 
-直接运行 `cargo build` / `cargo test` 时需把 `MINIRTC_BUILD_DIR` 指向 MiniRTC 输出目录（根工程为 `build/macosx/<arch>/release`；`deps/minirtc` 独立构建为 `deps/minirtc/build/macosx/<arch>/release`），可用 `MINIRTC_DIR` 覆盖源码位置。发布构建设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`；主程序以 `--coordinate` / `--install` 参数兼任 macOS 安装助手，更新检查与签名校验才会生效。Windows 平台后端已接通 WGC 采集（GDI 回退）与 SendInput 输入；Windows 服务、锁屏/安全桌面远控与虚拟显示仍在平台单元中。
+直接运行 `cargo build` / `cargo test` 时需把 `MINIRTC_BUILD_DIR` 指向 MiniRTC 输出目录（根工程为 `build/macosx/<arch>/release`；`deps/minirtc` 独立构建为 `deps/minirtc/build/macosx/<arch>/release`），可用 `MINIRTC_DIR` 覆盖源码位置。发布构建设置 `CACRREMOTE_VERSION` 与 `CACRREMOTE_UPDATE_PUBLIC_KEY`；主程序以 `--coordinate` / `--install` 参数兼任 macOS 安装助手，更新检查与签名校验才会生效。Windows 平台后端已接通 WGC 采集（GDI 回退）、SendInput 输入、虚拟显示、Windows 服务、锁屏/安全桌面远控与无人值守主机；服务和无人值守的运行时行为仍需 Windows 实机验证。
 
 ## Windows
 

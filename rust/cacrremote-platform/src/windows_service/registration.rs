@@ -81,6 +81,23 @@ pub fn session_helper_path(service_binary: &Path) -> PathBuf {
         .join(SESSION_HELPER_FILE)
 }
 
+/// The service launches `cacrremote_session_helper.exe` from its own
+/// directory; the helper is this same executable. Refresh the copy on every
+/// install, repair and service start so updates cannot leave it stale. A
+/// helper still running from the old build keeps the old file open, which is
+/// fine because the service stops it before the next start.
+#[cfg(any(windows, test))]
+pub fn refresh_session_helper(binary: &Path) -> bool {
+    let helper = session_helper_path(binary);
+    if helper == binary || !binary.is_file() {
+        return false;
+    }
+    match std::fs::copy(binary, &helper) {
+        Ok(_) => true,
+        Err(_) => helper.is_file(),
+    }
+}
+
 pub fn start_type_for_unattended(unattended: bool) -> u32 {
     if unattended {
         SERVICE_AUTO_START
@@ -93,8 +110,9 @@ pub fn start_type_for_unattended(unattended: bool) -> u32 {
 mod win32 {
     use super::*;
     use windows_sys::Win32::Foundation::{
-        GetLastError, LocalFree, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST,
-        ERROR_SERVICE_EXISTS, ERROR_SERVICE_NOT_ACTIVE, ERROR_SUCCESS,
+        GetLastError, LocalFree, ERROR_FILE_NOT_FOUND, ERROR_SERVICE_ALREADY_RUNNING,
+        ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_EXISTS, ERROR_SERVICE_NOT_ACTIVE,
+        ERROR_SUCCESS,
     };
     use windows_sys::Win32::Security::Authorization::{
         GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo, EXPLICIT_ACCESS_W, SET_ACCESS,
@@ -344,6 +362,9 @@ mod win32 {
     }
 
     pub fn install(binary: &Path, start_type: u32) -> Result<(), u32> {
+        if !refresh_session_helper(binary) {
+            return Err(ERROR_FILE_NOT_FOUND);
+        }
         let manager = manager(SC_MANAGER_ALL_ACCESS)?;
         let name = wide(SERVICE_NAME);
         let display = wide(SERVICE_DISPLAY_NAME);
@@ -447,7 +468,7 @@ mod win32 {
     }
 
     pub fn repair(binary: &Path) -> bool {
-        if !binary.is_file() || !session_helper_path(binary).is_file() {
+        if !binary.is_file() || !refresh_session_helper(binary) {
             return false;
         }
         // If the old process cannot stop, leave its path registered so the next
@@ -644,6 +665,22 @@ mod tests {
             session_helper_path(&directory.join("CaCrRemote.exe")),
             directory.join(SESSION_HELPER_FILE)
         );
+    }
+
+    #[test]
+    fn refresh_copies_the_binary_next_to_itself() {
+        let directory =
+            std::env::temp_dir().join(format!("cacrremote-helper-refresh-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let binary = directory.join("CaCrRemote.exe");
+        std::fs::write(&binary, b"service binary").unwrap();
+        let helper = session_helper_path(&binary);
+        assert!(refresh_session_helper(&binary));
+        assert_eq!(std::fs::read(&helper).unwrap(), b"service binary");
+        std::fs::write(&binary, b"updated").unwrap();
+        assert!(refresh_session_helper(&binary));
+        assert_eq!(std::fs::read(&helper).unwrap(), b"updated");
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

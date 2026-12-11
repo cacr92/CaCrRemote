@@ -248,6 +248,20 @@ fn main() {
             std::process::exit(service_cli::run(command));
         }
     }
+    // The service and its per-session helpers are this same binary.
+    #[cfg(target_os = "windows")]
+    if arguments.get(1).map(String::as_str) == Some("--service") {
+        std::process::exit(cacrremote_platform::windows_service::host::run_as_service());
+    }
+    #[cfg(target_os = "windows")]
+    if matches!(
+        arguments.get(1).map(String::as_str),
+        Some("--session-helper" | "--secure-input-helper")
+    ) {
+        std::process::exit(cacrremote_platform::windows_service::run_session_helper(
+            &arguments,
+        ));
+    }
     if matches!(
         arguments.get(1).map(String::as_str),
         Some("--install" | "--coordinate")

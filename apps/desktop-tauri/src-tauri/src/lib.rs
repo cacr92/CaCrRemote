@@ -1691,6 +1691,17 @@ pub fn run() {
         return;
     }
     let paths = resolve_paths();
+    // The installer registers the lock-screen service for on-demand use; start
+    // it with the GUI. Without unattended mode it stops itself once no client
+    // process remains.
+    #[cfg(target_os = "windows")]
+    if let Ok(executable) = std::env::current_exe() {
+        if cacrremote_platform::windows_service::query_registration(&executable).state
+            != cacrremote_platform::windows_service::ServiceRegistrationState::NotInstalled
+        {
+            let _ = cacrremote_platform::windows_service::start();
+        }
+    }
     // Attach before opening the identity store: the machine snapshot is
     // imported into this user's cache first, then the window reads it.
     #[cfg(target_os = "windows")]
