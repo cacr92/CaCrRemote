@@ -56,9 +56,8 @@ sudo security add-trusted-cert -d -r trustRoot \
 
 Reopen the client afterwards. Self-signed certificates still support encryption; correct root trust and hostname verification are required.
 
-## 4. Web and iOS
+## 4. iOS
 
-- **Web:** the web client is not part of this repository; once deployed, point it at the same signaling service. The browser must trust its certificate; do not disable TLS verification to work around certificate errors.
 - **iOS:** enter the signaling host, signaling port, and STUN/TURN port under **Settings → Server**, then apply. After manually installing the root certificate profile, open **Settings → General → About → Certificate Trust Settings** on the device and enable full trust for that root.
 
 ## Troubleshooting order

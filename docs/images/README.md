@@ -19,4 +19,3 @@
 | `desktop-about-*.png` | 关于与检查更新 / About and update check | 1280 × 1008 |
 | `desktop-files-*.png` | 双栏文件传输 / Dual-pane file transfer | 1920 × 1304 |
 | `desktop-feedback-*.png` | 反馈与诊断日志入口 / Feedback and diagnostic log export | 1280 × 1008 |
-| `web-client.png`（中文） | Web 连接首页 / Web connection page | 2560 × 1440 |

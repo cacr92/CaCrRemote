@@ -1,12 +1,12 @@
 <div align="center">
   <img src="docs/images/cacrremote-banner.svg" width="420" alt="左にアイコン、右に 2 色のワードマークを配した CaCrRemote のロゴ" />
-  <p>コンピューター、ブラウザ、モバイルデバイスから使える軽量なクロスプラットフォームのリモートデスクトップです。DeskHub で複数のデスクトップをまとめて表示・操作できます。</p>
+  <p>コンピューターとモバイルデバイスから使える軽量なクロスプラットフォームのリモートデスクトップです。DeskHub で複数のデスクトップをまとめて表示・操作できます。</p>
   <p><a href="https://github.com/cacr92/CaCrRemote">GitHub</a> · <a href="https://github.com/cacr92/CaCrRemote/releases">ダウンロード</a> · <a href="#quick-start">クイックスタート</a> · <a href="#build">ビルドガイド</a> · <a href="README.md">English</a> · <a href="README_ZH.md">中文</a> · <a href="README_RU.md">Русский</a></p>
 </div>
 
 <div align="center">
 
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20HarmonyOS-blue?style=flat)](#download)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS%20%7C%20HarmonyOS-blue?style=flat)](#download)
 
 [![Clients](https://img.shields.io/badge/client-Desktop%20%7C%20Mobile-2ea44f?style=flat)](#download)
 
@@ -21,7 +21,7 @@
 
 ## 概要
 
-CaCrRemote は、デスクトップ、ブラウザ、モバイルのクライアントからコンピューターに接続でき、デスクトップウォールで複数のデバイスをまとめて表示・操作できます。[MiniRTC](https://github.com/cacr92/minirtc) をベースに構築されており、セルフホスティングに対応しています。
+CaCrRemote は、デスクトップとモバイルのクライアントからコンピューターに接続でき、デスクトップウォールで複数のデバイスをまとめて表示・操作できます。[MiniRTC](https://github.com/cacr92/minirtc) をベースに構築されており、セルフホスティングに対応しています。
 
 [機能](#features) · [ダウンロードと対応プラットフォーム](#download) · [ビルドガイド](#build) · [クイックスタート](#quick-start) · [IP 直接接続](#lan-direct) · [信頼済みデバイス](#trusted-devices) · [プレビュー](#preview) · [ユーザーガイド](docs/USER_GUIDE_EN.md) · [セルフホスティング](#self-hosting) · [ドキュメントとフィードバック](#development)
 
@@ -29,10 +29,10 @@ CaCrRemote は、デスクトップ、ブラウザ、モバイルのクライア
 
 ## 機能
 
-- **クロスプラットフォームのアクセス:** コンピューター、ブラウザ、またはネイティブの Android クライアントから、Windows、macOS のデスクトップを操作できます。HarmonyOS の PC 版とモバイル版のクライアントは開発中です。
+- **クロスプラットフォームのアクセス:** デスクトップアプリ、またはネイティブの Android、iOS、HarmonyOS クライアントから、Windows、macOS のデスクトップを操作できます。HarmonyOS への対応は開発中です。
 - **LAN での IP 直接接続:** クラウドのシグナリングサービスを使わずに、IP アドレス、ポート、6 文字のパスワードで、Android、HarmonyOS、または別のデスクトップからデスクトップに接続できます。ポートの変更ができ、最近のデバイスはモードごとに分けて表示されます。
 - **DeskHub:** 複数デバイスのライブプレビュー、グループ、拡大しての操作、グループ入力、ファイルの一括配布ができます。
-- **映像と音声:** デスクトップ版は両端末が対応していれば H.265 を優先し、それ以外は H.264 を使用します。設定で H.264 または AV1 も選べます。対応する GPU があれば、Windows で AV1 のハードウェアエンコードとデコードが可能です。対応する Mac でも AV1 をハードウェアデコードできます。HEVC のハードウェアデコードに対応したモバイル端末では H.265 を受信できます。ブラウザーはホストが選んだ H.265 または AV1 に対応していればその形式を使い、それ以外は H.264 を使用します。セッション中はリモート音声、画質、解像度を調整でき、対応ホストでは最大 144 FPS を選択できます。
+- **映像と音声:** デスクトップ版は両端末が対応していれば H.265 を優先し、それ以外は H.264 を使用します。設定で H.264 または AV1 も選べます。対応する GPU があれば、Windows で AV1 のハードウェアエンコードとデコードが可能です。対応する Mac でも AV1 をハードウェアデコードできます。HEVC のハードウェアデコードに対応したモバイル端末では H.265 を受信できます。セッション中はリモート音声、画質、解像度を調整でき、対応ホストでは最大 144 FPS を選択できます。
 - **日常的な操作:** モニターの切り替え、キーボードとマウスの入力、ショートカット、テキストのクリップボードに対応しています。2 ペインのファイルブラウザでは、ディレクトリの移動、ファイルとフォルダーの双方向転送、ドラッグ＆ドロップ、転送の管理ができます。
 - **信頼済みデバイス:** パスワード認証に加えて、ペアリング用の公開鍵を登録したデバイスだけにデスクトップへのアクセスを許可できます。ペアリング情報をコピー＆ペーストして、接続前にデバイスを承認します。
 - **デプロイ:** P2P 直接接続、TURN リレー、SRTP によるメディア暗号化、セルフホスティング、Windows のサインイン前のアクセスに対応しています。
@@ -49,7 +49,7 @@ CaCrRemote は、デスクトップ、ブラウザ、モバイルのクライア
 | macOS | **操作側 + ホスト**。macOS 14.0 以降。Intel / Apple Silicon 向けの x64 / arm64 `.pkg` |
 | Android | **操作側のみ**。Android 8.0 以降、arm64。署名済みの APK をインストールするか、ソースからビルドします |
 | HarmonyOS のスマートフォン / タブレット（開発中） | **操作側のみ**。API 20 以降、arm64。DevEco で HAP をビルドして署名します。実機での検証は進行中です |
-| Web | **操作側のみ**。Web クライアントは別途デプロイが必要で、このリポジトリには含まれません |
+| iOS / iPadOS | **操作側のみ**。iOS 16 以降。App Store からインストールするか、Xcode でビルドして署名します |
 
 この README は現在の開発ブランチの機能を説明しています。配布パッケージに含まれる機能は、そのバージョンのリリースノートで確認してください。
 
@@ -60,15 +60,14 @@ CaCrRemote は、デスクトップ、ブラウザ、モバイルのクライア
 
 ## ビルドガイド
 
-デスクトップクライアントは Xmake を使用します。Git、Xmake 3.1.1 以降、お使いのプラットフォーム用のツールチェーンと依存関係をインストールしてから、ソースをクローンします。
+デスクトップクライアントは Rust + Tauri 2 でビルドし、MiniRTC の依存関係は Xmake でビルドします。Git、Xmake 3.1.1 以降、Rust、Node.js、お使いのプラットフォーム用のツールチェーンをインストールしてから、ソースをクローンします。
 
 ```bash
 git clone https://github.com/cacr92/CaCrRemote.git
 cd CaCrRemote
 ```
 
-- **デスクトップ:** [Windows](docs/BUILD_EN.md#windows)、[macOS](docs/BUILD_EN.md#macos) の手順に従って、設定、ビルド、実行を行います。パッケージング、署名、CI の設定については [完全なビルドガイド](docs/BUILD_EN.md) を参照してください。
-- **Rust / Tauri デスクトップ:** Rust + Tauri 2 版（React + TypeScript UI）は [apps/desktop-tauri](apps/desktop-tauri/README.md) にあり、ビルド手順は [ビルドガイド](docs/BUILD_EN.md#rust--tauri-desktop)（英語）を参照してください。
+- **デスクトップ:** Rust + Tauri 2 版（React + TypeScript UI）は [apps/desktop-tauri](apps/desktop-tauri/README.md) にあります。[Windows](docs/BUILD_EN.md#windows)、[macOS](docs/BUILD_EN.md#macos) のビルド手順と、パッケージング、署名、CI の設定は [完全なビルドガイド](docs/BUILD_EN.md)（英語）を参照してください。
 - **モバイルと HarmonyOS:** [iOS / iPadOS](apps/ios/README.md)、[Android](apps/android/README.md)、[HarmonyOS のスマートフォン / タブレット](apps/harmony/README.md)。
 
 <a id="quick-start"></a>
@@ -174,9 +173,9 @@ Windows、macOS のホストでは、**ビデオ設定 → 解像度** で、再
 
 <a id="mobile"></a>
 
-## モバイルと HarmonyOS
+## モバイルクライアント
 
-Android、HarmonyOS のスマートフォンやタブレットでは、対応ホストへの接続中にフローティングメニューから **ネイティブタッチ** を選べます。リモートアプリがピンチ操作に対応していれば、地図や画像を指で拡大できます。**ゲームモード** ではスティックやボタンの配置と割り当てを変更できます。[タッチ操作とホストの対応条件（英語）](docs/USER_GUIDE_EN.md#mobile-input)
+Android、iOS、HarmonyOS のスマートフォンやタブレットでは、対応ホストへの接続中にフローティングメニューから **ネイティブタッチ** を選べます。リモートアプリがピンチ操作に対応していれば、地図や画像を指で拡大できます。**ゲームモード** ではスティックやボタンの配置と割り当てを変更できます。[タッチ操作とホストの対応条件（英語）](docs/USER_GUIDE_EN.md#mobile-input)
 
 <a id="android"></a>
 
@@ -185,6 +184,14 @@ Android、HarmonyOS のスマートフォンやタブレットでは、対応ホ
 ネイティブの操作側クライアントは、タッチ、外付けのキーボードとマウス、モニターの切り替え、ファイル転送、テキストのクリップボード、ビデオ設定に対応しています。既定ではアプリの切り替え時に、対応端末でピクチャ・イン・ピクチャが起動します。この動作は設定でオフにできます。小窓を使わない場合は、通知付きのフォアグラウンドサービスで接続の維持を試みます。フローティングメニューから、コンピューターのプライバシー画面を切り替えられます。Android のスマートフォンとタブレットは、現在ホストとしては動作できません。
 
 [ユーザーガイド](docs/USER_GUIDE_EN.md#android) · [ソースからビルド](apps/android/README.md)（中国語）
+
+<a id="ios"></a>
+
+### iOS / iPadOS
+
+ネイティブの iPhone / iPad クライアントは、タッチ、外付けのキーボードとマウス、モニターの切り替え、ファイル転送、テキストのクリップボード、ビデオ設定、ピクチャ・イン・ピクチャ、信頼済みデバイスのペアリングに対応しています。デスクトップ版と同じシグナリングとメディアのプロトコルを使用し、ブラウザーのランタイムには依存しません。iOS / iPadOS デバイスは現在ホストとしては動作できません。
+
+[ユーザーガイド](docs/USER_GUIDE_EN.md#ios) · [ビルドと署名](apps/ios/README.md)
 
 <a id="harmonyos"></a>
 
@@ -198,7 +205,7 @@ Android、HarmonyOS のスマートフォンやタブレットでは、対応ホ
 
 ## 無人アクセスとヘッドレスアクセス
 
-- **Windows:** Rust デスクトップ版は WGC（利用できない場合は GDI にフォールバック）によるホスト画面キャプチャ、SendInput による入力、ローカル画面のロック、クリップボード（ファイルを含む）の共有、システムトレイ常駐に対応しています。インストーラーはモニターのないホスト向けに Amyuni usbmmidd_v2 仮想ディスプレイドライバーを準備します。モニターが接続されていない場合、ホストはホスト開始時にこの仮想ディスプレイを接続し、停止時に切断します（管理者権限が必要です）。Windows サービス、ロック画面 / セキュアデスクトップへのリモートアクセスは移行中で、現在のリリースには含まれません。
+- **Windows:** Rust デスクトップ版は WGC（利用できない場合は GDI にフォールバック）によるホスト画面キャプチャ、SendInput による入力、ローカル画面のロック、クリップボード（ファイルを含む）の共有、システムトレイ常駐に対応しています。インストーラーはモニターのないホスト向けに Amyuni usbmmidd_v2 仮想ディスプレイドライバーを準備します。モニターが接続されていない場合、ホストはホスト開始時にこの仮想ディスプレイを接続し、停止時に切断します（管理者権限が必要です）。インストール版では **Windows サービスとサインイン前アクセス** を有効にできます。同じ ID とパスワードでユーザーのサインイン前に接続でき、画面、キーボード / マウス、マルチモニター、セキュアデスクトップの操作（`Ctrl+Alt+Del` を含む）に対応します。サウンド、ファイル、クリップボード、プライバシー画面はサインイン後に利用できます。詳しくは [ユーザーガイド](docs/USER_GUIDE_EN.md#windows-service) を参照してください。
 - **macOS** では、ディスプレイを接続していない Mac にログインしていれば、CaCrRemote が仮想ディスプレイを自動で作成できます。Snug を別途インストールする必要はありません。この機能は [Snug 2.8.0](https://github.com/zephyr4123/snug/tree/v2.8.0) の仮想ディスプレイ実装を基にしています。
 
 <a id="self-hosting"></a>
@@ -224,13 +231,9 @@ Android、HarmonyOS のスマートフォンやタブレットでは、対応ホ
 
 デスクトップでは **メインメニュー → フィードバック・ご提案 → 診断ログをエクスポート** を開きます。Android、HarmonyOS のモバイル端末で ID 接続に問題がある場合は、**設定 → 概要** で診断 ID や直近のエラー情報をコピーできます。報告には発生時刻、両端の OS とクライアントのバージョン、接続モード、再現手順を添えてください。共有前にログとスクリーンショットに個人情報が含まれていないか確認してください。[問題を報告](https://github.com/cacr92/CaCrRemote/issues) · [デスクトップの診断ログ](docs/USER_GUIDE_EN.md#feedback)
 
-<a id="sponsor"></a>
+## ライセンス
 
-## 謝辞とライセンス
-
-CaCrRemote を紹介し、フィードバックを寄せてくださった [HelloGitHub](https://hellogithub.com/)、[Ruanyf Weekly](https://github.com/ruanyf/weekly)、[LinuxDo](https://linux.do) コミュニティに感謝します。
-
-Copyright (c) 2026 JUNKUN DI.
+Copyright (c) 2026 JUNKUN DI and CaCrRemote contributors.
 
 CaCrRemote は [GPL-3.0-only](LICENSE) のもとでライセンスされています。[プライバシーポリシー](PRIVACY.md#english) を参照してください。
 

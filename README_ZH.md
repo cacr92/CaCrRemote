@@ -1,12 +1,12 @@
 <div align="center">
   <img src="docs/images/cacrremote-banner.svg" width="420" alt="CaCrRemote 标志：图标在左，双色文字在右" />
-  <p>轻量、跨平台的远程桌面，支持电脑、浏览器和移动端连接，用桌面墙集中查看与操控多台设备。</p>
+  <p>轻量、跨平台的远程桌面，支持电脑和移动端连接，用桌面墙集中查看与操控多台设备。</p>
   <p><a href="https://github.com/cacr92/CaCrRemote">GitHub</a> · <a href="https://github.com/cacr92/CaCrRemote/releases">下载客户端</a> · <a href="#quick-start">快速连接</a> · <a href="#build">构建指南</a> · <a href="README.md">English</a> · <a href="README_RU.md">Русский</a> · <a href="README_JA.md">日本語</a></p>
 </div>
 
 <div align="center">
 
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20HarmonyOS-blue?style=flat)](#download)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS%20%7C%20HarmonyOS-blue?style=flat)](#download)
 
 [![Clients](https://img.shields.io/badge/client-Desktop%20%7C%20Mobile-2ea44f?style=flat)](#download)
 
@@ -21,7 +21,7 @@
 
 ## 项目简介
 
-CaCrRemote 让你从电脑、浏览器或手机连接远端电脑，也能通过桌面墙集中查看与操控多台设备。项目基于 [MiniRTC](https://github.com/cacr92/minirtc)，支持自托管。
+CaCrRemote 让你从电脑或手机连接远端电脑，也能通过桌面墙集中查看与操控多台设备。项目基于 [MiniRTC](https://github.com/cacr92/minirtc)，支持自托管。
 
 [主要功能](#features) · [下载与平台支持](#download) · [构建指南](#build) · [快速连接](#quick-start) · [IP 直连](#lan-direct) · [可信设备](#trusted-devices) · [界面预览](#preview) · [使用指南](docs/USER_GUIDE.md) · [文档导航](docs/README.md) · [自托管](#self-hosting) · [文档与反馈](#development)
 
@@ -29,10 +29,10 @@ CaCrRemote 让你从电脑、浏览器或手机连接远端电脑，也能通过
 
 ## 主要功能
 
-- **跨平台远控：** Windows、macOS 桌面互控，浏览器及原生 Android 客户端访问电脑；鸿蒙 PC 与移动端处于开发阶段。
+- **跨平台远控：** Windows、macOS 桌面互控，原生 Android、iOS 与鸿蒙客户端访问电脑；鸿蒙支持仍在开发中。
 - **局域网 IP 直连：** 桌面客户端和 Android、鸿蒙移动端可通过 IP、端口和六位密码连接电脑，无需云端信令服务；支持独立端口并按模式显示近期设备。
 - **桌面墙：** 多设备实时预览、分组、放大操控、群控和批量文件分发。
-- **画面与声音：** 桌面端默认在两端支持时优先使用 H.265，否则使用 H.264。也可手动选择 H.264 或 AV1。Windows 可在兼容硬件上使用 AV1 硬编和硬解，支持的 Mac 可硬解 AV1。具备 HEVC 硬解能力的原生移动端可接收 H.265。浏览器支持被控端选用的 H.265 或 AV1 时可接收对应画面，否则回退到 H.264。会话中可开关远端声音、切换画质和远端显示器分辨率，支持高帧率的被控端最高可选 144 FPS。
+- **画面与声音：** 桌面端默认在两端支持时优先使用 H.265，否则使用 H.264。也可手动选择 H.264 或 AV1。Windows 可在兼容硬件上使用 AV1 硬编和硬解，支持的 Mac 可硬解 AV1。具备 HEVC 硬解能力的原生移动端可接收 H.265。会话中可开关远端声音、切换画质和远端显示器分辨率，支持高帧率的被控端最高可选 144 FPS。
 - **日常协作：** 多显示器切换、键鼠与组合键、文本剪贴板；双栏文件浏览支持目录导航、文件与文件夹双向传输、拖放和任务管理。
 - **可信设备：** 桌面端可选开启可信设备限制，在连接密码之外校验设备身份；支持复制、粘贴配对信息，提前添加允许访问本机的设备。
 - **部署与运维：** P2P 直连、TURN 中继、SRTP 媒体加密、自托管，以及无显示器主机的虚拟显示驱动。
@@ -48,8 +48,8 @@ CaCrRemote 让你从电脑、浏览器或手机连接远端电脑，也能通过
 | Windows | **控制 / 被控**；Windows 10+，x64 和 x86 均支持安装版和便携版。[构建说明](docs/BUILD.md#windows) |
 | macOS | **控制 / 被控**；macOS 14.0+；按 Intel / Apple Silicon 选择 x64 / arm64 `.pkg` |
 | Android | **仅控制**；Android 8.0+，arm64；下载已签名 APK 安装，或自行构建 |
+| iOS / iPadOS | **仅控制**；iOS 16+；从 App Store 安装，或使用 Xcode 构建并签名 |
 | 鸿蒙手机 / 平板（开发版） | **仅控制**；API 20+，arm64；使用 DevEco 构建并签名 HAP，仍在进行真机验收 |
-| Web | **仅控制**；需另行部署 Web 客户端，本仓库不包含 Web 客户端 |
 
 本文介绍当前开发分支的功能。下载安装包时，请以对应版本的发行说明为准。
 
@@ -60,7 +60,7 @@ CaCrRemote 让你从电脑、浏览器或手机连接远端电脑，也能通过
 
 ## 构建指南
 
-桌面客户端使用 Xmake 构建。准备 Git、Xmake 3.1.1 或更新版本，并按对应平台安装编译工具链与依赖，然后获取源码：
+桌面客户端使用 Rust + Tauri 2 构建，MiniRTC 依赖由 Xmake 编译。准备 Git、Xmake 3.1.1 或更新版本、Rust、Node.js 及对应平台工具链，然后获取源码：
 
 ```bash
 git clone https://github.com/cacr92/CaCrRemote.git
@@ -108,7 +108,7 @@ cd CaCrRemote
 
 添加和移除会立即保存；开启限制时，**移除信任** 会断开对应设备的会话，名单为空则拒绝所有控制端。也可以从管理界面的已连接设备中添加完成身份验证的控制端。
 
-**兼容范围：** 使用支持配对的新版桌面端、Android 或鸿蒙移动端。手机和平板从“设置 → 本机配对信息”复制配对信息，再添加到被控电脑。旧客户端无法连接开启此限制的被控端。
+**兼容范围：** 使用支持配对的新版桌面端、Android、iOS 或鸿蒙移动端。手机和平板从“设置 → 本机配对信息”复制配对信息，再添加到被控电脑。旧客户端无法连接开启此限制的被控端。
 
 重装、清除应用数据或迁移电脑前，请先查看 [身份备份与迁移](docs/CONNECTIONS.md#backup)。仅保存 ID 和密码不足以恢复已绑定的桌面身份；更换设备身份后需要重新配对。
 
@@ -173,9 +173,9 @@ cd CaCrRemote
 
 <a id="mobile"></a>
 
-## 移动端与鸿蒙
+## 移动端
 
-Android 和鸿蒙手机或平板的会话悬浮菜单提供 **原生触控**。被控端支持时，可用双指直接缩放远端应用中的地图或图片。**游戏模式** 提供可自定义的摇杆和动作键。适用条件和切换方法见 [手机和平板的触控方式](docs/USER_GUIDE.md#mobile-input)。
+Android、iOS 和鸿蒙手机或平板的会话悬浮菜单提供 **原生触控**。被控端支持时，可用双指直接缩放远端应用中的地图或图片。**游戏模式** 提供可自定义的摇杆和动作键。适用条件和切换方法见 [手机和平板的触控方式](docs/USER_GUIDE.md#mobile-input)。
 
 <a id="android"></a>
 
@@ -184,6 +184,14 @@ Android 和鸿蒙手机或平板的会话悬浮菜单提供 **原生触控**。�
 原生控制端支持触控与外接键鼠、多屏切换、文件收发、文本剪贴板和画面设置。支持画中画的设备默认在切换应用时进入小窗，可在设置中关闭。不使用画中画时，客户端会尝试通过带通知的前台服务保持连接。悬浮菜单可开关电脑的隐私屏。Android 手机和平板当前不能作为被控端。
 
 [使用说明](docs/USER_GUIDE.md#android) · [源码构建](apps/android/README.md)
+
+<a id="ios"></a>
+
+### iOS / iPadOS
+
+原生 iPhone 和 iPad 控制端支持触控与外接键鼠、多屏切换、文件收发、文本剪贴板、画面设置、画中画和可信设备配对。它使用与桌面端相同的信令与媒体协议，不依赖浏览器运行时。iOS 和 iPadOS 设备当前不能作为被控端。
+
+[使用说明](docs/USER_GUIDE.md#ios) · [构建与签名](apps/ios/README.md)
 
 <a id="harmonyos"></a>
 
@@ -222,13 +230,9 @@ Android 和鸿蒙手机或平板的会话悬浮菜单提供 **原生触控**。�
 
 在桌面端打开 **主菜单 → 反馈与建议 → 导出诊断日志**。在 Android 或鸿蒙移动端排查 ID 连接问题时，可在 **设置 → 关于** 中复制诊断 ID 或最近故障信息。提交问题时请注明故障时间、两端系统和版本、连接方式及复现步骤，分享前请检查日志和截图中的私人信息。[提交问题](https://github.com/cacr92/CaCrRemote/issues) · [桌面诊断日志说明](docs/USER_GUIDE.md#feedback)
 
-<a id="sponsor"></a>
+## 许可
 
-## 致谢与许可
-
-感谢 [HelloGitHub](https://hellogithub.com/)、[阮一峰的科技爱好者周刊](https://github.com/ruanyf/weekly) 与 [LinuxDo](https://linux.do) 社区的推荐、交流与支持。
-
-Copyright (c) 2026 JUNKUN DI.
+Copyright (c) 2026 JUNKUN DI and CaCrRemote contributors.
 
 CaCrRemote 使用 [GPL-3.0-only](LICENSE) 许可。隐私说明见 [隐私政策](PRIVACY.md#中文)。
 

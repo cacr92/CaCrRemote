@@ -25,7 +25,7 @@
 | 本机端口 | 无需用户提供固定远控监听端口 | 每个本机 IP 独立保存 TCP 协商端口，首次优先 `52888` |
 | 密码与近期记录 | ID 凭据与 `cloud_id` 记录 | 独立 LAN 凭据与 `lan_direct` 记录 |
 
-以下流程图以原生桌面客户端互连为主。浏览器通过 ID 模式接入时，MiniRTC 使用 `DataChannelConnection` 适配 WebRTC；不能直接连接 LAN 的 WSS 协商入口来代替 Web 客户端协议。
+以下流程图以原生桌面客户端互连为主。
 
 ## 2. ID 连接模式
 
@@ -212,7 +212,7 @@ MiniRTC 的可选 `MiniRtcOnSignalExchange` 回调提供登录请求替换、入
 | 有 DTLS 指纹，但未声明音频/数据 SRTP 能力 | 保留旧端兼容：视频使用 SRTP，音频和数据为明文 |
 | 没有 DTLS 指纹 | 关闭该传输的 SRTP，允许进入兼容路径，不因缺少指纹直接按 IP 模式的规则拒绝连接 |
 
-该表适用于 `MiniRtcConnection` 原生传输。浏览器使用 `DataChannelConnection` 的 WebRTC 适配路径，不按此表推断其加密行为。
+该表适用于 `MiniRtcConnection` 原生传输。
 
 对应代码：[应用层登录认证](../rust/cacrremote-core/src/device_login.rs)、[常驻身份与信令](../rust/cacrremote-client/src/lib.rs)、[控制端会话登录与 Join](../rust/cacrremote-controller/src/controller_session.rs)、[通用信令回调](../deps/minirtc/src/api/minirtc.h)、[SRTP 能力协商](../deps/minirtc/src/transport/ice_transport.cpp)。
 
@@ -309,7 +309,7 @@ LAN 近期记录的设备 ID 用于归档，不用于确认对端身份。重连
 
 ## 7. 支持范围与排查入口
 
-Windows、macOS 普通桌面客户端可发起和接受 IP 直连。Android、鸿蒙手机和平板通过共享的控制端会话管理器发起连接，沿用桌面端的 TLS 认证、MiniRTC 协商和设备配对流程。移动端不会开启局域网监听。浏览器通过 ID 入口接入；安装版 Windows 桌面客户端可通过“登录前远控”提供服务。鸿蒙只保留手机/平板控制端，不提供被控端。直连域名可解析为 IPv4 或 IPv6，媒体使用 UDP host 候选。所有接口模式可接受 VPN 或虚拟网卡上的连接，控制端也允许通过这些接口发起连接，但仍要求双方 TCP、UDP 路径可达；回环远控和公网 NAT 穿透不在直连模式的能力范围内。
+Windows、macOS 普通桌面客户端可发起和接受 IP 直连。Android、iOS、鸿蒙手机和平板通过共享的控制端会话管理器发起连接，沿用桌面端的 TLS 认证、MiniRTC 协商和设备配对流程。移动端不会开启局域网监听。安装版 Windows 桌面客户端可通过“登录前远控”提供服务。鸿蒙只保留手机/平板控制端，不提供被控端。直连域名可解析为 IPv4 或 IPv6，媒体使用 UDP host 候选。所有接口模式可接受 VPN 或虚拟网卡上的连接，控制端也允许通过这些接口发起连接，但仍要求双方 TCP、UDP 路径可达；回环远控和公网 NAT 穿透不在直连模式的能力范围内。
 
 | 现象 | 首先检查的层 |
 | --- | --- |

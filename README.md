@@ -1,12 +1,12 @@
 <div align="center">
   <img src="docs/images/cacrremote-banner.svg" width="420" alt="CaCrRemote logo with the icon on the left and a two-tone wordmark on the right" />
-  <p>A lightweight, cross-platform remote desktop for computers, browsers, and mobile devices, with DeskHub for viewing and controlling multiple desktops.</p>
+  <p>A lightweight, cross-platform remote desktop for computers and mobile devices, with DeskHub for viewing and controlling multiple desktops.</p>
   <p><a href="https://github.com/cacr92/CaCrRemote">GitHub</a> · <a href="https://github.com/cacr92/CaCrRemote/releases">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#build">Build guide</a> · <a href="README_ZH.md">中文</a> · <a href="README_RU.md">Русский</a> · <a href="README_JA.md">日本語</a></p>
 </div>
 
 <div align="center">
 
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20HarmonyOS-blue?style=flat)](#download)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS%20%7C%20HarmonyOS-blue?style=flat)](#download)
 
 [![Clients](https://img.shields.io/badge/client-Desktop%20%7C%20Mobile-2ea44f?style=flat)](#download)
 
@@ -21,7 +21,7 @@
 
 ## Overview
 
-CaCrRemote connects your computers from desktop, browser, and mobile clients, with a desktop wall for viewing and controlling multiple devices together. It is built on [MiniRTC](https://github.com/cacr92/minirtc) and supports self-hosting.
+CaCrRemote connects your computers from desktop and mobile clients, with a desktop wall for viewing and controlling multiple devices together. It is built on [MiniRTC](https://github.com/cacr92/minirtc) and supports self-hosting.
 
 [Features](#features) · [Download and platforms](#download) · [Build guide](#build) · [Quick start](#quick-start) · [Direct IP](#lan-direct) · [Trusted devices](#trusted-devices) · [Preview](#preview) · [User guide](docs/USER_GUIDE_EN.md) · [Self-hosting](#self-hosting) · [Documentation and feedback](#development)
 
@@ -29,10 +29,10 @@ CaCrRemote connects your computers from desktop, browser, and mobile clients, wi
 
 ## Features
 
-- **Cross-platform access:** control Windows and macOS desktops from computers, browsers, or native Android clients. HarmonyOS PC and mobile clients are in development.
+- **Cross-platform access:** control Windows and macOS desktops from the desktop app or native Android, iOS, and HarmonyOS clients. HarmonyOS support is still in development.
 - **Direct IP over LAN:** connect to a desktop from Android, HarmonyOS, or another desktop using an IP address, port, and six-character password without a cloud signaling service. You can change the port and view recent devices separately by mode.
 - **DeskHub:** live multi-device previews, groups, enlarged control, group input, and batch file distribution.
-- **Video and audio:** The default desktop setting prefers H.265 when both peers support it and falls back to H.264. You can also select H.264 or AV1. Compatible Windows systems can encode and decode AV1 in hardware. Supported Macs can decode it in hardware. Native mobile clients with hardware HEVC decoding can receive H.265. Web controllers can receive H.265 or AV1 when the browser supports the host’s selected codec, with H.264 as the fallback. Session controls include remote audio, quality, capture rates up to 144 FPS on supported hosts, and remote display resolution.
+- **Video and audio:** The default desktop setting prefers H.265 when both peers support it and falls back to H.264. You can also select H.264 or AV1. Compatible Windows systems can encode and decode AV1 in hardware. Supported Macs can decode it in hardware. Native mobile clients with hardware HEVC decoding can receive H.265. Session controls include remote audio, quality, capture rates up to 144 FPS on supported hosts, and remote display resolution.
 - **Everyday controls:** monitor switching, keyboard and mouse input, shortcuts, and text clipboard. A dual-pane file browser supports directory navigation, bidirectional file and folder transfers, drag and drop, and transfer management.
 - **Trusted devices:** optionally restrict desktop access to trusted device identities in addition to the connection password. Copy and paste pairing information to approve devices before they connect.
 - **Deployment:** direct P2P connections, TURN relay, SRTP media encryption, self-hosting, and a virtual display driver for headless hosts.
@@ -48,8 +48,8 @@ Get a package matching your OS and CPU architecture from [GitHub Releases](https
 | Windows | **Control + host**. Windows 10+, x64 and x86. Installer and portable packages for both architectures. [Build instructions](docs/BUILD_EN.md#windows). |
 | macOS | **Control + host**. macOS 14.0+; x64 / arm64 `.pkg` for Intel / Apple Silicon |
 | Android | **Control only**. Android 8.0+, arm64; install the signed APK or build from source |
+| iOS / iPadOS | **Control only**. iOS 16+; install from the App Store or build and sign with Xcode |
 | HarmonyOS phones / tablets (development) | **Control only**. API 20+, arm64; build and sign a HAP with DevEco; physical-device validation is ongoing |
-| Web | **Control only**. Requires a separately deployed web client; this repository contains no web client |
 
 This README describes the current development branch. Check the release notes for the features included in your download.
 
@@ -108,7 +108,7 @@ Pairing information contains only the public key, device name, and ID, with no p
 
 Adding or removing a device takes effect immediately. With the restriction enabled, **Remove trust** disconnects that device’s sessions, and an empty list rejects all controllers. The dialog also lets you add connected controllers that have completed identity verification.
 
-**Compatibility:** Use a recent desktop, Android, or HarmonyOS mobile client with pairing support. On a phone or tablet, copy the pairing information under **Settings → This device’s pairing info** and add it on the host computer. Older clients cannot connect to a host with this restriction enabled.
+**Compatibility:** Use a recent desktop, Android, iOS, or HarmonyOS mobile client with pairing support. On a phone or tablet, copy the pairing information under **Settings → This device’s pairing info** and add it on the host computer. Older clients cannot connect to a host with this restriction enabled.
 
 Before reinstalling, clearing application data, or moving to another computer, see [identity backup and migration](docs/CONNECTIONS.md#backup) (Chinese). An ID and password alone cannot restore a bound desktop identity; a changed identity must be paired again.
 
@@ -173,9 +173,9 @@ For Windows and macOS hosts, **Video settings → Resolution** selects a mode su
 
 <a id="mobile"></a>
 
-## Mobile and HarmonyOS
+## Mobile clients
 
-On Android and HarmonyOS phones and tablets, open the floating session menu to use **Native touch** with a compatible host. Pinching then zooms inside a remote app that supports the gesture. **Game mode** provides a configurable stick and action buttons. See [mobile input modes and host requirements](docs/USER_GUIDE_EN.md#mobile-input).
+On Android, iOS, and HarmonyOS phones and tablets, open the floating session menu to use **Native touch** with a compatible host. Pinching then zooms inside a remote app that supports the gesture. **Game mode** provides a configurable stick and action buttons. See [mobile input modes and host requirements](docs/USER_GUIDE_EN.md#mobile-input).
 
 <a id="android"></a>
 
@@ -184,6 +184,14 @@ On Android and HarmonyOS phones and tablets, open the floating session menu to u
 The native controller supports touch, external keyboards and mice, monitor switching, file transfers, text clipboard, and video settings. By default, switching apps opens Picture in Picture when available. You can turn this off in Settings. When Picture in Picture is inactive, the client tries to keep the session connected with a foreground service and notification. Use the floating menu to toggle the computer’s privacy screen. Android phones and tablets cannot currently act as hosts.
 
 [User guide](docs/USER_GUIDE_EN.md#android) · [Build from source](apps/android/README.md) (Chinese)
+
+<a id="ios"></a>
+
+### iOS / iPadOS
+
+The native iPhone and iPad controller supports touch, external keyboards and mice, monitor switching, file transfers, text clipboard, video settings, Picture in Picture, and trusted-device pairing. It uses the same signaling and media protocol as the desktop client, with no browser runtime. iOS and iPadOS devices cannot act as hosts.
+
+[User guide](docs/USER_GUIDE_EN.md#ios) · [Build and sign](apps/ios/README.md)
 
 <a id="harmonyos"></a>
 
@@ -223,13 +231,9 @@ Host your own signaling and TURN services, then enable them under **Settings →
 
 On a desktop, open **Main menu → Feedback & suggestions → Export diagnostic logs**. For ID connection issues on Android or HarmonyOS mobile, open **Settings → About** to copy the diagnostic ID or the last error details. Include the time of the failure, both operating systems and client versions, the connection mode, and steps to reproduce. Review logs and screenshots for private information before sharing. [Report an issue](https://github.com/cacr92/CaCrRemote/issues) · [Desktop diagnostic logs](docs/USER_GUIDE_EN.md#feedback)
 
-<a id="sponsor"></a>
+## License
 
-## Acknowledgements and license
-
-Thanks to [HelloGitHub](https://hellogithub.com/), [Ruanyf Weekly](https://github.com/ruanyf/weekly), and the [LinuxDo](https://linux.do) community for featuring CaCrRemote and contributing feedback.
-
-Copyright (c) 2026 JUNKUN DI.
+Copyright (c) 2026 JUNKUN DI and CaCrRemote contributors.
 
 CaCrRemote is licensed under [GPL-3.0-only](LICENSE). See the [Privacy Policy](PRIVACY.md#english).
 

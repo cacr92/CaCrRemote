@@ -73,18 +73,6 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 - On **Windows**, select **IP direct only** in the installed Release client and save to keep using the host’s LAN address, port and direct IP password after a restart. Without a physical monitor, the virtual display driver prepared by the installer provides a capture surface. Installed builds can enable the Windows service and pre-sign-in access; see [Windows lock screen and pre-sign-in access](#windows-service).
 - **This is not a network firewall.** ID password changes, device presence, and announcements require signaling and are unavailable in IP-only mode. IP passwords and trusted-device authentication still work locally. Independent app update checks and links can still use the network.
 
-### Connect from a browser
-
-1. Keep CaCrRemote running and connected to the server on the host computer.
-2. Open the [Web Client](https://github.com/cacr92/CaCrRemote/), enter the **Remote Device ID** and **Password**, and click **Connect**.
-3. Use the page's display, mouse-mode, and keyboard controls during the session. Phone and tablet browsers can also connect.
-
-For self-hosting, connect both sides to the same service. A web client must be deployed separately and use the same service.
-
-<p align="center">
-  <img src="images/web-client.png" width="800" alt="Web client connection page (Chinese)" />
-</p>
-
 <a id="deskhub"></a>
 
 ## DeskHub: view and control multiple devices
@@ -286,7 +274,7 @@ relay_start_bitrate_bps = 1500000
 disable_receiver_padding_probing = true
 ```
 
-Both values are in bps and set the local native media sender's initial congestion-control estimate for P2P / direct IP and TURN relay paths, respectively. Desktop defaults are 2.5 Mbps and 1.5 Mbps; the accepted range is 300000–20000000. Missing or invalid values use the corresponding default, which is written to the file on startup. If an entered value is invalid, a dismissible notice at the bottom of the main window lists the affected setting and its default. You can still connect to a device while the notice is visible. Network feedback continues to adjust bandwidth, and DeskHub bandwidth budgets still apply. To change the stream you watch remotely, edit the host that sends the video. Browser connections use separate bandwidth control and are unaffected.
+Both values are in bps and set the local native media sender's initial congestion-control estimate for P2P / direct IP and TURN relay paths, respectively. Desktop defaults are 2.5 Mbps and 1.5 Mbps; the accepted range is 300000–20000000. Missing or invalid values use the corresponding default, which is written to the file on startup. If an entered value is invalid, a dismissible notice at the bottom of the main window lists the affected setting and its default. You can still connect to a device while the notice is visible. Network feedback continues to adjust bandwidth, and DeskHub bandwidth budgets still apply. To change the stream you watch remotely, edit the host that sends the video.
 
 The file is in `~/.cache/CaCrRemote/` on macOS (`CaCrRemote/` under `XDG_CACHE_HOME` when set), and `%LOCALAPPDATA%\CaCrRemote\cache\` for installed Windows Release builds. Windows Debug builds use `cache/` under the working directory; portable builds use `data/` beside the executable.
 
@@ -373,6 +361,18 @@ The Android client supports Android 8.0+ arm64 phones and tablets. Install the s
 
 Android can receive H.264 and AV1 video. Devices with hardware HEVC decoding can also negotiate H.265. The Android app acts as a controller only. Use **Privacy screen** in the floating menu to toggle the computer’s local cover and block its local keyboard and mouse when supported. The button shows the state confirmed by the computer.
 
+<a id="ios"></a>
+
+## Native iOS / iPadOS controller
+
+The native iPhone and iPad client supports iOS 16+ and acts as a controller only. Install it from the App Store or build and sign it with Xcode using the [iOS build guide](../apps/ios/README.md).
+
+1. Run CaCrRemote on the computer. Enter its device ID on the iPhone or iPad, connect, and enter its password.
+2. Choose relative or absolute mouse control in Settings, and open the floating menu to switch displays, adjust video, send and receive files, toggle the privacy screen, and use **Native touch** or **Game mode**.
+3. Sessions continue in Picture in Picture when you switch apps; change this under **Settings → Enter Picture in Picture when switching apps**.
+
+iOS and iPadOS devices cannot act as hosts. Video uses H.264, H.265 when VideoToolbox reports hardware HEVC decoding, and AV1 through VideoToolbox or dav1d. Trusted-device pairing is available under **Settings → This device’s pairing info**.
+
 <a id="harmonyos"></a>
 
 ## HarmonyOS support
@@ -447,7 +447,7 @@ If your self-hosted server rejects the saved device ID, select **Reconnect** in 
 Host your own signaling and TURN services, then enter their connection details under **☰ → Settings → General → Self-Hosted Config**. Enable the same server configuration on both the controller and host.
 
 - [Self-hosting guide](SELF_HOSTING_EN.md): current Compose deployment, client settings, certificate trust, and troubleshooting.
-- The signaling server and web client are deployed separately; this repository contains the native clients only.
+- The signaling server is deployed separately; this repository contains the native clients only.
 
 <p align="center">
   <img src="images/desktop-self-hosted-en.png" width="720" alt="Self-hosted server settings" />
