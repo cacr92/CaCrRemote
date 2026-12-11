@@ -57,6 +57,7 @@ export function SessionView() {
   } = useApp();
 
   const [wheelSlider, setWheelSlider] = useState(wheelSensitivity);
+  const [clipboardSync, setClipboardSync] = useState(false);
   const [displayValue, setDisplayValue] = useState("0");
   const [resolutionValue, setResolutionValue] = useState("-1");
   const [qualityValue, setQualityValue] = useState("0");
@@ -144,6 +145,14 @@ export function SessionView() {
     },
     [api],
   );
+
+  useEffect(() => {
+    if (!connected) return;
+    api
+      .invoke<boolean>("session_clipboard_sync")
+      .then((value) => setClipboardSync(value === true))
+      .catch(() => undefined);
+  }, [api, connected]);
 
   const setRemoteKeyboardFocus = (focused: boolean) => {
     api.invoke("session_keyboard_focus", { focused }).catch(() => undefined);
@@ -689,6 +698,25 @@ export function SessionView() {
           onChange={(event) => setAudio(event.target.checked)}
         />
         <span data-i18n="声音">{t("声音")}</span>
+      </label>
+      <label className="toggle" hidden={!connected}>
+        <input
+          id="session-clipboard-sync"
+          type="checkbox"
+          checked={clipboardSync}
+          onChange={(event) => {
+            const enabled = event.target.checked;
+            setClipboardSync(enabled);
+            api
+              .invoke<boolean>("session_set_clipboard_sync", { enabled })
+              .then((value) => setClipboardSync(value === true))
+              .catch((error) => {
+                setClipboardSync(!enabled);
+                console.warn(error);
+              });
+          }}
+        />
+        <span data-i18n="剪贴板同步">{t("剪贴板同步")}</span>
       </label>
       <div className="device-id-row">
         {microphoneVisible && (

@@ -537,7 +537,10 @@ impl Session {
         direct: Option<DirectRuntime>,
     ) {
         let ticket = self.ticket.fetch_add(1, Ordering::Relaxed) + 1;
-        let sync = config.is_clipboard_sync_enabled();
+        // The global switch and this device's saved opt-out both gate sync.
+        let key = self.preference_key();
+        let sync = config.is_clipboard_sync_enabled()
+            && (key.is_empty() || config.is_device_clipboard_sync_enabled(&key));
         self.viewer.started(viewer_remote, ticket);
         self.viewer.set_sync_enabled(sync);
         let controller = ClipboardController::new(

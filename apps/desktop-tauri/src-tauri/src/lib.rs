@@ -359,7 +359,18 @@ fn save_settings(
         state.host.stop();
     }
     state.host.set_clipboard_sync(settings.clipboard_sync);
-    state.session.set_clipboard_sync(settings.clipboard_sync);
+    let clipboard_sync = {
+        let key = state.session.preference_key();
+        state
+            .config
+            .lock()
+            .map(|config| {
+                config.is_clipboard_sync_enabled()
+                    && (key.is_empty() || config.is_device_clipboard_sync_enabled(&key))
+            })
+            .unwrap_or(false)
+    };
+    state.session.set_clipboard_sync(clipboard_sync);
     state
         .session
         .set_macos_modifier_swap(settings.swap_macos_ctrl_cmd);
@@ -691,6 +702,35 @@ fn session_key(
     state
         .session
         .with(|session| session.key_with_scan(key, down, scan_code, extended))
+}
+
+/// Effective clipboard sync for this device: the global switch and its opt-out.
+#[tauri::command]
+fn session_clipboard_sync(state: tauri::State<'_, AppState>) -> Result<bool, String> {
+    let key = state.session.preference_key();
+    let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+    Ok(config.is_clipboard_sync_enabled()
+        && (key.is_empty() || config.is_device_clipboard_sync_enabled(&key)))
+}
+
+#[tauri::command]
+fn session_set_clipboard_sync(
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let key = state.session.preference_key();
+    if key.is_empty() {
+        return Err("Connect to a device first".into());
+    }
+    let effective = {
+        let mut config = state.config.lock().map_err(|_| "Settings unavailable")?;
+        if !config.set_device_clipboard_sync_enabled(&key, enabled) {
+            return Err("Cannot save clipboard sync".into());
+        }
+        config.is_clipboard_sync_enabled() && enabled
+    };
+    state.session.set_clipboard_sync(effective);
+    Ok(effective)
 }
 
 #[tauri::command]
@@ -1884,6 +1924,8 @@ pub fn run() {
             session_wheel,
             wheel_sensitivity,
             save_wheel_sensitivity,
+            session_clipboard_sync,
+            session_set_clipboard_sync,
             session_key,
             session_keyboard_focus,
             session_text,

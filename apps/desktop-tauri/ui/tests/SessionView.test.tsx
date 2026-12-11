@@ -132,6 +132,35 @@ describe("SessionView", () => {
     });
   });
 
+  it("lets each device opt out of clipboard sync", async () => {
+    const mock = createMockApi({
+      session_snapshot: connectedSession(),
+      session_clipboard_sync: true,
+      session_set_clipboard_sync: false,
+    });
+    render(<App api={mock.api} />);
+
+    const toggle = await waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>("#session-clipboard-sync");
+      if (!found) throw new Error("clipboard toggle missing");
+      return found;
+    });
+    await waitFor(() => {
+      expect(document.querySelector<HTMLInputElement>("#session-clipboard-sync")?.checked).toBe(
+        true,
+      );
+    });
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) =>
+            call.command === "session_set_clipboard_sync" && call.args?.enabled === false,
+        ),
+      ).toBe(true);
+    });
+  });
+
   it("passes the device ID and password to start_session", async () => {
     const mock = createMockApi({ start_session: connectedSession() });
     render(<App api={mock.api} />);
