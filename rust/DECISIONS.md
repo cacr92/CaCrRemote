@@ -1261,3 +1261,26 @@ guard 子进程），原实现切换后仍沿用切换前的物理显示器列�
 
 **后果**：桌面墙可以同时控制多台设备，普通连接仍然只使用自己的窗口；
 群控不会复制画面设置、音频或剪贴板状态，Windows 全局键盘钩子只驱动聚焦窗口。
+
+## ADR-047 删除遗留的非 Rust 桌面构建配方与本地化死数据
+
+**状态**：已接受（2026-12-11）
+
+**背景**：迁移到 Rust + Tauri 后，`deps/thirdparty`（cpp-httplib、libsdl3、
+openssl、rust、slint 五个 xmake 包配方与 39 个补丁）已没有任何 xmake 目标、
+CI 任务或脚本 `includes()`/`add_requires()`。`localization/catalog.json` 的
+`platforms.slint` 与 `platforms.desktop` 两个列表也不再被 `generate.py`
+消费（桌面端直接读取 `catalog.json`），`localization/README.md` 仍在指导
+维护者追加 Slint 索引并声称生成 C++ 文案表。
+
+**决策**：
+- 删除 `deps/thirdparty` 整个目录及 `.gitattributes` 中对应的补丁换行规则；
+  第三方依赖只保留 MiniRTC（ADR-003）及其配方。
+- 删除 `catalog.json` 中未被消费的 `platforms.slint` / `platforms.desktop`，
+  README 改为说明桌面端在构建时直接读取目录。
+- 不触碰 `apps/android`、`apps/ios`、`apps/harmony`、`libs/*` 与
+  `deps/minirtc`：前两者（移动端）与后者（差分 oracle、移动端共享库、
+  MiniRTC FFI）按 ADR-001/ADR-003 保留。
+
+**后果**：仓库不再携带已删除桌面的构建输入；`python3 localization/generate.py
+--check` 仍通过，Rust/Tauri 构建与测试不受影响。
