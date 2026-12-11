@@ -318,6 +318,45 @@ pub fn apply_display_resolution(
     false
 }
 
+/// `MacResolutionModes::AtRefreshRate` + `CGDisplaySetDisplayMode`: change only
+/// the refresh rate of CaCrRemote's own headless display.
+pub fn set_display_refresh_rate(id: CGDirectDisplayID, hz: u32) -> bool {
+    let Some(current_mode) = CGDisplayCopyDisplayMode(id) else {
+        return false;
+    };
+    let desktop = (
+        CGDisplayMode::width(Some(&current_mode)),
+        CGDisplayMode::height(Some(&current_mode)),
+    );
+    let pixels = (
+        CGDisplayMode::pixel_width(Some(&current_mode)),
+        CGDisplayMode::pixel_height(Some(&current_mode)),
+    );
+    let Some(array) = display_modes(id) else {
+        return false;
+    };
+    for index in 0..array.count().max(0) as usize {
+        let Some(mode) = mode_at(&array, index) else {
+            continue;
+        };
+        let same_size = (
+            CGDisplayMode::width(Some(mode)),
+            CGDisplayMode::height(Some(mode)),
+        ) == desktop
+            && (
+                CGDisplayMode::pixel_width(Some(mode)),
+                CGDisplayMode::pixel_height(Some(mode)),
+            ) == pixels;
+        if !same_size || (CGDisplayMode::refresh_rate(Some(mode)) - f64::from(hz)).abs() >= 0.5 {
+            continue;
+        }
+        let mode = unsafe { CFRetained::retain(NonNull::from(mode)) };
+        // SAFETY: the mode outlives the call; `None` keeps the change dynamic.
+        return unsafe { CGDisplaySetDisplayMode(id, Some(&mode), None) } == CGError::Success;
+    }
+    false
+}
+
 /// `CaptureMacDisplayResolution`: the closure restores the exact active mode.
 pub fn capture_display_resolution(
     id: CGDirectDisplayID,

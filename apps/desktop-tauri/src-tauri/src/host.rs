@@ -54,6 +54,7 @@ use cacrremote_platform::speaker_capture::{platform_speaker, SpeakerCaptureContr
 #[cfg(target_os = "macos")]
 use cacrremote_platform::{
     macos_capture::CaptureInterruption,
+    macos_headless_display::HeadlessDisplay,
     macos_privacy::{create_mac_privacy_backend, MainThreadDispatcher},
     macos_privacy_capture::MacPrivacyCapture,
 };
@@ -483,6 +484,14 @@ impl Drop for HostMicrophone {
     }
 }
 
+/// The host's own display while the Mac has no monitor, shared with the loop.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Default)]
+struct HeadlessRuntime {
+    display: Arc<Mutex<HeadlessDisplay>>,
+    enabled: Arc<AtomicBool>,
+}
+
 /// The desktop hosts at most one controlled session.
 #[derive(Default)]
 pub struct Host {
@@ -502,6 +511,9 @@ pub struct Host {
     /// A headless Windows session plugged the prepared virtual display.
     #[cfg(target_os = "windows")]
     virtual_display: Arc<AtomicBool>,
+    /// A monitorless Mac hosts against a display CaCrRemote creates itself.
+    #[cfg(target_os = "macos")]
+    headless: HeadlessRuntime,
 }
 
 impl Host {
@@ -565,9 +577,19 @@ impl Host {
         if identity.is_empty() && !ip_only {
             return Err("Register this device before hosting".into());
         }
+        let fps = fps.clamp(1, 120);
+        // A monitorless Mac reports a synthetic output; create the host's own
+        // display before capture looks for one.
+        #[cfg(target_os = "macos")]
+        {
+            let enabled = config.is_auto_virtual_display_enabled();
+            self.headless.enabled.store(enabled, Ordering::Relaxed);
+            if let Ok(mut headless) = self.headless.display.lock() {
+                headless.update(enabled, false, fps, Instant::now());
+            }
+        }
         let displays = capture_displays()?;
         let displays = self.ensure_display(displays)?;
-        let fps = fps.clamp(1, 120);
         self.lock_on_disconnect
             .store(config.is_lock_on_disconnect(), Ordering::Relaxed);
         let peer_config = host_peer_config(config, log_directory, identity, self_hosted);
@@ -663,6 +685,8 @@ impl Host {
             recent_directory.to_path_buf(),
             privacy,
             Arc::clone(&self.automatic_privacy),
+            #[cfg(target_os = "macos")]
+            self.headless.clone(),
         );
         Ok(self.snapshot())
     }
@@ -766,6 +790,12 @@ impl Host {
     /// Applies the lock-on-disconnect setting to a running host.
     pub fn set_lock_on_disconnect(&self, enabled: bool) {
         self.lock_on_disconnect.store(enabled, Ordering::Relaxed);
+    }
+
+    /// A running loop picks this up on its next display check.
+    #[cfg(target_os = "macos")]
+    pub fn set_headless_enabled(&self, enabled: bool) {
+        self.headless.enabled.store(enabled, Ordering::Relaxed);
     }
 
     /// Applies privacy text and mode settings to a running privacy screen.
@@ -1602,6 +1632,7 @@ fn spawn(
     recent_directory: PathBuf,
     privacy: HostPrivacy,
     automatic_privacy: Arc<AtomicBool>,
+    #[cfg(target_os = "macos")] headless: HeadlessRuntime,
 ) {
     thread::spawn(move || {
         let ip_only = lan.as_ref().is_some_and(|lan| lan.ip_only);
@@ -2104,6 +2135,12 @@ fn spawn(
             let display_off_active = false;
             if !display_off_active && now.duration_since(last_topology) >= Duration::from_secs(2) {
                 last_topology = now;
+                // Keep a display of our own while the Mac has no monitor; a
+                // change then reaches capture through the topology check below.
+                #[cfg(target_os = "macos")]
+                if let Ok(mut display) = headless.display.lock() {
+                    display.update(headless.enabled.load(Ordering::Relaxed), true, fps, now);
+                }
                 if let Ok(current) = capture_displays() {
                     if topology_changed(&displays, &current) {
                         log_warn!("Display topology changed; restarting capture");
@@ -2317,6 +2354,10 @@ fn spawn(
         let _ = app.emit("file-transfer", transfers.snapshot());
         privacy.controller.capture_changed(false);
         drop(capturers);
+        #[cfg(target_os = "macos")]
+        if let Ok(mut display) = headless.display.lock() {
+            display.release(Instant::now());
+        }
         if let Some(mut manager) = manager.take() {
             manager.stop();
             let deadline = Instant::now() + Duration::from_secs(5);

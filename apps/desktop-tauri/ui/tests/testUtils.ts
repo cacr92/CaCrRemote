@@ -52,6 +52,7 @@ export const sampleSettings: SettingsDto = {
   lockOnDisconnect: false,
   trustedDevicesOnly: false,
   saveRemotePreviews: true,
+  autoVirtualDisplay: true,
   pauseVideoWhenMinimized: true,
   useRemoteCursor: false,
   clipboardSync: true,

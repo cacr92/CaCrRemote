@@ -21,6 +21,7 @@ export interface SettingsForm {
   lockOnDisconnect: boolean;
   trustedDevicesOnly: boolean;
   saveRemotePreviews: boolean;
+  autoVirtualDisplay: boolean;
   useRemoteCursor: boolean;
   clipboardSync: boolean;
   pauseVideoWhenMinimized: boolean;
@@ -52,6 +53,7 @@ export function settingsToForm(settings: SettingsDto): SettingsForm {
     lockOnDisconnect: settings.lockOnDisconnect,
     trustedDevicesOnly: settings.trustedDevicesOnly,
     saveRemotePreviews: settings.saveRemotePreviews,
+    autoVirtualDisplay: settings.autoVirtualDisplay,
     useRemoteCursor: settings.useRemoteCursor,
     clipboardSync: settings.clipboardSync,
     pauseVideoWhenMinimized: settings.pauseVideoWhenMinimized,
@@ -83,6 +85,7 @@ export function formToSettings(form: SettingsForm, settings: SettingsDto): Setti
     lockOnDisconnect: form.lockOnDisconnect,
     trustedDevicesOnly: form.trustedDevicesOnly,
     saveRemotePreviews: form.saveRemotePreviews,
+    autoVirtualDisplay: form.autoVirtualDisplay,
     useRemoteCursor: form.useRemoteCursor,
     clipboardSync: form.clipboardSync,
     pauseVideoWhenMinimized: form.pauseVideoWhenMinimized,

@@ -1125,3 +1125,30 @@ RDP 移交与无人值守开机流程仍需在真实 Windows 机器上验证；h
 
 **后果**：按设备关闭双向文本/文件同步恢复可用，重新连接与新设备仍按各自
 保存的选择生效。该开关只影响控制端会话，不改变被控端的共享设置。
+
+## ADR-040 无显示器 Mac 自动创建虚拟屏
+
+**状态**：已接受（2026-12-11）
+
+**背景**：原 macOS 被控端在设置页提供“未连接显示器时自动创建虚拟屏”
+（`auto_virtual_display`，默认开启）。无显示器的 Mac 会报告一个合成的
+1080p 输出；原实现用 `CGVirtualDisplay` 创建自有屏幕，让采集端始终有可
+捕获的桌面。Rust 迁移保留了配置读写，但没有暴露设置，也从不创建屏幕，
+无显示器主机启动采集会以 “No capturable display” 失败。
+
+**决策**：
+- 新增 `cacrremote-platform::macos_headless_display`，移植
+  `headless_display.mm` 的更新策略：2s 检查间隔、创建失败 8s 重试、新建
+  屏幕 2.5s 内延迟释放、过滤 `'unkn'/'virt'` 合成输出、按采集帧率把自有
+  屏幕切到不低于 60Hz 的刷新率；创建复用隐私屏的
+  `macos_privacy_display::create_virtual_display`（串号 1，隐私屏用 2）。
+- 被控端启动时先按设置创建/释放，再枚举显示器；运行中随 2s 拓扑检查
+  更新（`capturing = true`，物理屏热插不会中断已协商的流）；主机停止后
+  释放。设置保存后通过共享开关即时生效。
+- 设置页“画面设置”在 macOS 上显示该开关，保存到既有
+  `auto_virtual_display` 配置。
+
+**后果**：无显示器 Mac 恢复可托管；有显示器时行为不变。虚拟屏句柄只在
+创建时读取 `displayID`，之后仅做 retain/release，跨线程持有由互斥锁串行化
+（`OwnedDisplay` 的 `unsafe impl Send` 附 SAFETY 注释）。无显示器与热插拔
+仍需 macOS 实机验证；Windows 走既有的 usbmmidd 路径，不受此设置影响。

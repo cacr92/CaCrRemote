@@ -99,6 +99,7 @@ struct SettingsDto {
     lock_on_disconnect: bool,
     trusted_devices_only: bool,
     save_remote_previews: bool,
+    auto_virtual_display: bool,
     pause_video_when_minimized: bool,
     use_remote_cursor: bool,
     clipboard_sync: bool,
@@ -139,6 +140,7 @@ impl SettingsDto {
             lock_on_disconnect: config.is_lock_on_disconnect(),
             trusted_devices_only: config.is_trusted_devices_only(),
             save_remote_previews: config.is_save_remote_previews(),
+            auto_virtual_display: config.is_auto_virtual_display_enabled(),
             pause_video_when_minimized: config.is_pause_video_when_minimized(),
             use_remote_cursor: config.use_remote_cursor(),
             clipboard_sync: config.is_clipboard_sync_enabled(),
@@ -181,6 +183,7 @@ impl SettingsDto {
         config.set_lock_on_disconnect(self.lock_on_disconnect);
         config.set_trusted_devices_only(self.trusted_devices_only);
         config.set_save_remote_previews(self.save_remote_previews);
+        config.set_auto_virtual_display(self.auto_virtual_display);
         config.set_pause_video_when_minimized(self.pause_video_when_minimized);
         config.set_use_remote_cursor(self.use_remote_cursor);
         config.set_clipboard_sync_enabled(self.clipboard_sync);
@@ -377,6 +380,10 @@ fn save_settings(
     state
         .host
         .set_lock_on_disconnect(settings.lock_on_disconnect);
+    #[cfg(target_os = "macos")]
+    state
+        .host
+        .set_headless_enabled(settings.auto_virtual_display);
     if let Ok(config) = state.config.lock() {
         state.host.set_privacy_settings(&config);
     }

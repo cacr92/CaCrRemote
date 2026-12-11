@@ -36,6 +36,7 @@ const EMPTY_SETTINGS: SettingsDto = {
   lockOnDisconnect: false,
   trustedDevicesOnly: false,
   saveRemotePreviews: false,
+  autoVirtualDisplay: true,
   pauseVideoWhenMinimized: false,
   useRemoteCursor: false,
   clipboardSync: false,
@@ -232,6 +233,17 @@ export function SettingsView() {
           >
             {t("从下一次桌面连接起，优先使用编码器支持的低负载设置。已有连接沿用原设置。")}
           </p>
+          <label className="row" id="auto-virtual-display-row" hidden={!macController}>
+            <span data-i18n="未连接显示器时自动创建虚拟屏">
+              {t("未连接显示器时自动创建虚拟屏")}
+            </span>
+            <input
+              type="checkbox"
+              id="auto-virtual-display"
+              checked={form.autoVirtualDisplay}
+              onChange={(event) => update("autoVirtualDisplay", event.target.checked)}
+            />
+          </label>
         </article>
 
         <article className="panel">

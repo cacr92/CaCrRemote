@@ -25,6 +25,7 @@ export interface SettingsDto {
   lockOnDisconnect: boolean;
   trustedDevicesOnly: boolean;
   saveRemotePreviews: boolean;
+  autoVirtualDisplay: boolean;
   pauseVideoWhenMinimized: boolean;
   useRemoteCursor: boolean;
   clipboardSync: boolean;

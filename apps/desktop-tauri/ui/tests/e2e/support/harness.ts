@@ -56,6 +56,7 @@ export const baseSettings: SettingsDto = {
   lockOnDisconnect: false,
   trustedDevicesOnly: false,
   saveRemotePreviews: false,
+  autoVirtualDisplay: true,
   pauseVideoWhenMinimized: false,
   useRemoteCursor: false,
   clipboardSync: false,
