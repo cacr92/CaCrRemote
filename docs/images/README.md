@@ -11,9 +11,7 @@
 | `desktop-lan-password-*.png` | IP 直连密码与记住密码 / Direct IP password dialog | 1280 × 1008 |
 | `desktop-settings-network-*.png` | IP 直连开关与网络设置 / Direct IP switch and Network settings | 1280 × 1008 |
 | `desktop-deskhub-*.png`（不含 `focus`） | 六设备桌面墙 / Six-device DeskHub grid | 1920 × 1064 |
-| `desktop-deskhub-focus-*.png` | 桌面墙放大视图 / Enlarged DeskHub view | 1920 × 1460 |
 | `desktop-settings-zh.png` / `desktop-settings-en.png` | 常规设置 / General settings | 1280 × 1008 |
-| `desktop-settings-deskhub-*.png` | 桌面墙传输设置 / DeskHub video settings | 1280 × 1008 |
 | `desktop-self-hosted-*.png` | 自托管设置 / Self-hosting | 1280 × 1008 |
 | `desktop-stream-video-settings-*.png` | 会话工具栏与画面设置 / Session video settings | 1920 × 1264 |
 | `desktop-about-*.png` | 关于与检查更新 / About and update check | 1280 × 1008 |

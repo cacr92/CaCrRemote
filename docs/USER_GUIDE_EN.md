@@ -75,34 +75,25 @@ The UDP range includes both endpoints. Publish each UDP port under the same numb
 
 <a id="deskhub"></a>
 
-## DeskHub: view and control multiple devices
+## DeskHub: preview multiple devices
 
-Click **DeskHub** at the top left of the main window to open a separate window. The connection window remains available for ordinary remote sessions and global settings. DeskHub saves its device membership, groups, order, and window layout; connections must be started manually after relaunching.
+Click **DeskHub** at the top left of the main window to open the DeskHub page. The main window remains available for ordinary remote sessions and global settings. DeskHub saves device membership, groups, order and video settings; start connections manually after relaunching.
 
-1. **Add devices.** Choose **Add → Add by device ID**, enter an ID, password, and optional group, then click **Add and connect**. Connection records do not store passwords. For a direct connection, choose **Add → Add by IP**, enter an IP address or hostname with an optional port, and use the remote computer’s direct IP password. Alternatively, choose **Add from recent** and import multiple records; use **Select → Connect** to connect after importing.
-2. **Arrange the view.** Switch from **All devices** to a group, drag grid dividers to resize all previews, or drag a device onto another to swap positions. **Compact** hides device names and management controls; fullscreen provides more viewing space. Changing pages keeps connections open.
-3. **Enlarge and control.** Click a preview to open a read-only enlarged view. Switch devices with the thumbnails above it, and drag the divider to resize the two areas. Click **Control** to send keyboard and mouse input. Click **Release** or press **Ctrl / ⌘ + Shift + Esc** to release; switching devices or losing window focus also releases control.
-4. **Apply batch actions.** Click **Select**, choose devices or **Select all**, and connect, disconnect with **Close**, or use **More** to mute / unmute or send a file. **Select all** includes every page in the current group; switching groups clears the selection.
+1. **Add devices.** Choose **Add device → Add by device ID**, enter an ID, passcode and optional group. Connection records do not store passwords. For a direct connection, choose **Add by IP**, enter an IP address or hostname with an optional port, and the remote computer's six-character direct IP passcode. You can also import devices from recent connections.
+2. **Arrange the view.** Switch groups with the group selector, drag a card onto another to swap positions, and use **Select all** for every page in the current group. Changing pages keeps connections open.
+3. **Connect.** Select **Connect** on a card to open that device in the session view. DeskHub controls one session at a time; connecting another device replaces the current session.
 
-<p align="center">
-  <img src="images/desktop-deskhub-focus-en.png" width="960" alt="DeskHub enlarged view with thumbnails above the main preview and View only status, Group control, and Control buttons; screens are illustrative" />
-</p>
-
-**Group control:** click **Group control** in the enlarged view to mirror input from the current device to **all connected devices**, including other groups, pages, and connections not displayed in the wall. The scope is independent of the batch selection. Devices receive the same coordinates and keys without additional scaling for different screen sizes. Releasing control also ends group control.
-
-DeskHub connections are muted by default. Enable sound with **Select → More → Unmute**. The bottom **Network** button shows direct / relay mode, encryption, receive/send rates, video latency, packet loss, resolution, and frame rate for all connected devices. For the full single-session toolbar, including display switching and privacy screens, click a connected device under **Recent Connections** in the main window to open its separate session window.
-
-**Closing DeskHub disconnects all remote devices and closes session windows sharing those connections; minimizing it keeps connections open.** The disconnect scope includes all groups and pages, regardless of selection. See the [DeskHub guide](deskhub.md) (Chinese) for further controls, preview behavior, and compatibility details.
+Set a shared resolution cap, frame rate and total video bandwidth at the bottom of the DeskHub page. Supported hosts pause video while the wall is not visible and resume when it returns. See the [DeskHub guide](deskhub.md) (Chinese) for details.
 
 <a id="session"></a>
 
 ## Session controls
 
-Each connection opens its own control window. The first connection uses the default window size. Reconnecting restores the last windowed size for that device. You can view multiple devices at once. Focus a window to direct keyboard and mouse input to that device. Closing a control window disconnects that device and leaves the other connections running. If DeskHub is using the device, its preview stays connected. Expand the control bar if it is collapsed, and hover over icons to see their tooltips.
+The remote session appears in the session view of the main window. Opening another device replaces the current session; use **Disconnect** to end it. Expand the control bar if it is collapsed, and hover over icons to see their tooltips.
 
 | Control | Action |
 | --- | --- |
-| Display tabs in the title bar | Select a tab to switch monitors. Use its detach button to move that monitor to a separate window. At least one monitor stays in the main window. Close a detached window to return its tab. Click, drag, scroll or type in the detached window to control that monitor. View-only mode applies to all windows in the session. |
+| Display tabs in the title bar | Select a tab to switch remote monitors. |
 | View only | Click the monitor with an eye in the session toolbar to turn on view-only mode. The button is highlighted while the mode is on. Click it again to resume control. You can still listen to audio, switch monitors and adjust video quality. |
 | Speaker | Play / mute remote audio |
 | Microphone | Send the controller's default microphone to a host application. See [Microphone forwarding](#microphone-forwarding). |
@@ -220,10 +211,10 @@ Desktop and native mobile controllers remember confirmed resolutions per remote 
 
 ## Client settings and updates
 
-Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**, and click **Save** to apply changes. Switching tabs preserves pending changes; **Cancel** discards them. General settings are grouped into interface, video, networking, and further sections available by scrolling. Configure codecs and connections before connecting; some settings are disabled during an active session. Adjust ordinary session quality, frame rate, and video preference from its toolbar.
+Open **☰ → Settings** in the top-right corner and click **Save** to apply changes. **Cancel** discards them. Settings are grouped into interface, video, networking, and further sections available by scrolling. Configure codecs and connections before connecting; some settings are disabled during an active session. Adjust ordinary session quality, frame rate, and video preference from its toolbar.
 
 <p align="center">
-  <img src="images/desktop-settings-en.png" width="720" alt="Updated General settings with General and DeskHub tabs, language, video codec, and networking options" />
+  <img src="images/desktop-settings-en.png" width="720" alt="Updated General settings with language, video codec, and networking options" />
 </p>
 
 | Setting | Purpose |
@@ -286,17 +277,13 @@ The desktop default for `disable_receiver_padding_probing` is `true`, suppressin
 
 ### DeskHub video transmission
 
-Use **Settings → DeskHub** to configure wall sessions together. Saving applies changes immediately to current DeskHub sessions and future connections; ordinary connections are unaffected.
+Use the controls at the bottom of the DeskHub page to configure previews together. Changes apply immediately to the current wall and future connections; ordinary connections are unaffected.
 
 | Setting | Purpose |
 | --- | --- |
-| Resolution limit | Auto, 320 × 180, 640 × 360, 1280 × 720, 1920 × 1080, 2560 × 1440, 3840 × 2160, or Original resolution; Auto adapts to grid / enlarged views, while fixed limits preserve aspect ratio without upscaling the source |
+| Resolution | Follow device settings, 320 × 180 through 3840 × 2160, or Original resolution; fixed limits preserve aspect ratio without upscaling the source |
 | Frame rate | Follow device settings, or choose 15 / 30 / 60 / 120 / 144 FPS |
-| Video budget | Defaults to 20 Mbps; choose 2 / 5 / 10 / 20 / 50 / 100 Mbps, shared by compatible DeskHub sessions with priority for enlarged views. Audio, file transfers, and ordinary connections are excluded; this is not a hard limit on instantaneous traffic |
-
-<p align="center">
-  <img src="images/desktop-settings-deskhub-en.png" width="720" alt="DeskHub video settings with Auto resolution, Follow device settings frame rate, and a 20 Mbps video budget" />
-</p>
+| Video budget | Shared by compatible DeskHub previews. Audio, file transfers, and ordinary connections are excluded; this is not a hard limit on instantaneous traffic |
 
 Devices supporting preview subscriptions can pause video while their views are hidden and resume when visible. Older hosts fall back according to their capabilities, so not every resolution, frame-rate, or bandwidth setting will apply.
 

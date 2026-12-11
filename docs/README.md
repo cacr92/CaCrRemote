@@ -33,7 +33,7 @@
 | 桌面构建、打包与签名 | [中文](BUILD.md) · [English](BUILD_EN.md) |
 | GUI 分层、状态与代码归属 | [GUI 架构](gui-architecture.md) |
 | ID / IP 寻址、认证与会话生命周期 | [连接架构](connection-architecture.md) |
-| 桌面墙订阅与带宽接口 | [预览和传输协议](deskhub.md#传输实现与接口) |
+| 桌面墙使用说明 | [桌面墙（DeskHub）](deskhub.md) |
 | 移动端构建与平台行为 | [Android](../apps/android/README.md#构建) · [iOS](../apps/ios/README.md#build) · [HarmonyOS](../apps/harmony/README.md#构建) |
 | 组件版本 | [版本管理](VERSIONING.md) |
 | 更新签名、清单与升级流程 | [升级器构建与发布](UPDATER.md#升级器构建与发布) |

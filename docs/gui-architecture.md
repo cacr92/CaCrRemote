@@ -16,7 +16,7 @@ apps/desktop-tauri/
 │   │   │   ├── SessionView.tsx        # 远程会话（画面、控制栏、文件、视频设置）
 │   │   │   ├── HostView.tsx           # 被控主机面板
 │   │   │   ├── GalleryView.tsx        # 桌面墙
-│   │   │   ├── SettingsView.tsx       # 常规与桌面墙设置
+│   │   │   ├── SettingsView.tsx       # 常规设置
 │   │   │   ├── FileBrowser.tsx        # 双栏文件传输
 │   │   │   ├── RecentConnectionsView.tsx
 │   │   │   ├── TrustedDevicesView.tsx

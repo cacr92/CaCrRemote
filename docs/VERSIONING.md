@@ -76,7 +76,7 @@ python3 scripts/version.py bump android build
 
 ## 与构建和发布配合
 
-每次发布桌面版本或补丁时，在 `packaging/release-notes.json` 中填写该版本面向用户的变更，每条一项。全新安装或升级后首次打开客户端时，同一个「更新内容」弹窗会展示当前版本的变更。同一版本只展示一次。更新内容随安装包提供，按界面语言展示，缺少译文时使用英文。发布流程也从同一文件生成 GitHub Release 和更新清单中的中英文摘要。
+每次发布桌面版本或补丁时，在 `packaging/release-notes.json` 中填写该版本面向用户的变更，每条一项，提供 `zh-CN` 和 `en-US` 两个数组。发布流程从该文件生成 GitHub Release 和更新清单中的中英文摘要；客户端的「更新内容」弹窗展示同一段摘要。
 
 桌面版本同时控制 Tauri/Cargo 源码版本，以及 GitHub Actions 分支构建未填写 `desktop_version` 时的默认版本。发布构建通过 `CACRREMOTE_VERSION` 环境变量把完整版本传给 Cargo，Actions 的 `desktop_version` 和发布标签继续按原流程覆盖默认值。正式发布时应使标签的基础版本与客户端源码版本一致。日期和热修订后缀仍由发布流程处理，本脚本不修改既有标签格式。各端可分开构建和发布，但共用同一个源码发布版本。
 

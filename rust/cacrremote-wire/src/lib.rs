@@ -4,9 +4,9 @@
 //! It carries the same JSON control messages, binary file-transfer framing,
 //! clipboard framing, cursor policy, and release-version comparison.
 //!
-//! The wire format is the contract between desktop, CLI, MCP and the mobile
-//! controllers. It must stay byte-compatible with the C++ implementation; the
-//! differential tests under `rust/difftest` prove that.
+//! The wire format is the contract between the desktop and mobile controllers.
+//! It must stay byte-compatible with the C++ implementation; the differential
+//! tests under `rust/difftest` prove that.
 
 pub mod app_version;
 pub mod constants;

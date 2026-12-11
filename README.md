@@ -1,6 +1,6 @@
 <div align="center">
   <img src="docs/images/cacrremote-banner.svg" width="420" alt="CaCrRemote logo with the icon on the left and a two-tone wordmark on the right" />
-  <p>A lightweight, cross-platform remote desktop for computers and mobile devices, with DeskHub for viewing and controlling multiple desktops.</p>
+  <p>A lightweight, cross-platform remote desktop for computers and mobile devices, with DeskHub for previewing multiple desktops and connecting to one.</p>
   <p><a href="https://github.com/cacr92/CaCrRemote">GitHub</a> · <a href="https://github.com/cacr92/CaCrRemote/releases">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#build">Build guide</a> · <a href="README_ZH.md">中文</a> · <a href="README_RU.md">Русский</a> · <a href="README_JA.md">日本語</a></p>
 </div>
 
@@ -21,7 +21,7 @@
 
 ## Overview
 
-CaCrRemote connects your computers from desktop and mobile clients, with a desktop wall for viewing and controlling multiple devices together. It is built on [MiniRTC](https://github.com/cacr92/minirtc) and supports self-hosting.
+CaCrRemote connects your computers from desktop and mobile clients, with a desktop wall for previewing multiple devices. It is built on [MiniRTC](https://github.com/cacr92/minirtc) and supports self-hosting.
 
 [Features](#features) · [Download and platforms](#download) · [Build guide](#build) · [Quick start](#quick-start) · [Direct IP](#lan-direct) · [Trusted devices](#trusted-devices) · [Preview](#preview) · [User guide](docs/USER_GUIDE_EN.md) · [Self-hosting](#self-hosting) · [Documentation and feedback](#development)
 
@@ -31,7 +31,7 @@ CaCrRemote connects your computers from desktop and mobile clients, with a deskt
 
 - **Cross-platform access:** control Windows and macOS desktops from the desktop app or native Android, iOS, and HarmonyOS clients. HarmonyOS support is still in development.
 - **Direct IP over LAN:** connect to a desktop from Android, iOS, HarmonyOS, or another desktop using an IP address, port, and six-character password without a cloud signaling service. You can change the port and view recent devices separately by mode.
-- **DeskHub:** live multi-device previews, groups, enlarged control, group input, and batch file distribution.
+- **DeskHub:** live multi-device previews with groups, drag-to-sort, paging, and one-click connect.
 - **Video and audio:** The default desktop setting prefers H.265 when both peers support it and falls back to H.264. You can also select H.264 or AV1. Compatible Windows systems can encode and decode AV1 in hardware. Supported Macs can decode it in hardware. Native mobile clients with hardware HEVC decoding can receive H.265. Session controls include remote audio, quality, capture rates up to 144 FPS on supported hosts, and remote display resolution.
 - **Everyday controls:** monitor switching, keyboard and mouse input, shortcuts, and text clipboard. A dual-pane file browser supports directory navigation, bidirectional file and folder transfers, drag and drop, and transfer management.
 - **Trusted devices:** optionally restrict desktop access to trusted device identities in addition to the connection password. Copy and paste pairing information to approve devices before they connect.
@@ -136,13 +136,13 @@ Select the local IP, edit its port and password, and connect using the other des
 
 ### DeskHub
 
-Choose **Add → Add by device ID** or **Add → Add by IP** to build a wall of devices. For a LAN host, enter its address and direct IP password. View devices by group, click a preview to enlarge it, and take control when needed. Batch actions include connecting, muting, and sending files.
+Choose **Add → Add by device ID** or **Add → Add by IP** to build a wall of devices, or import devices from recent connections. For a LAN host, enter its address and direct IP passcode. View devices by group, drag cards to reorder them, select all on a page, and set a shared resolution, frame rate and total video bandwidth. Select **Connect** on a card to open a full session with that device.
 
 <p align="center">
   <img src="docs/images/desktop-deskhub-en.png" width="960" alt="DeskHub with six remote desktops and its management toolbar" />
 </p>
 
-Group control sends input to all connected devices; closing DeskHub disconnects all remote connections. See the [DeskHub user guide](docs/USER_GUIDE_EN.md#deskhub) for exact scopes and controls.
+DeskHub previews several devices but controls one session at a time; opening a device replaces the current session. See the [DeskHub user guide](docs/USER_GUIDE_EN.md#deskhub) for details.
 
 ### Dual-pane file transfers
 
@@ -157,7 +157,7 @@ Open file transfer from the session toolbar to browse local and remote directori
 
 ## Session controls and settings
 
-On a desktop controller, select a monitor tab in the title bar to switch remote screens. Use the tab’s detach button to view and control that monitor in a separate window. Closing the window returns the tab to the main window. The session toolbar also shows network statistics and lets you toggle the privacy screen.
+On a desktop controller, select a monitor tab in the title bar to switch remote screens. The session toolbar also shows network statistics and lets you toggle the privacy screen.
 
 To use your microphone in a meeting or recording app on the host, click the microphone button in the desktop session toolbar or select **Share microphone** from the floating menu on Android or HarmonyOS. Sharing starts off in each session. One controller at a time can share its microphone with a host. [Microphone setup for Windows and macOS hosts](docs/USER_GUIDE_EN.md#microphone-forwarding)
 
@@ -168,8 +168,8 @@ For Windows and macOS hosts, **Video settings → Resolution** selects a mode su
 </p>
 
 - [Session controls](docs/USER_GUIDE_EN.md#session): toolbar, text clipboard, received files, and privacy screens.
-- [Client settings and updates](docs/USER_GUIDE_EN.md#settings): general options, DeskHub video settings, and version checks.
-- [DeskHub guide](docs/deskhub.md) (Chinese): organize devices, use group control, distribute files, and reduce bandwidth use.
+- [Client settings and updates](docs/USER_GUIDE_EN.md#settings): general options and version checks.
+- [DeskHub guide](docs/deskhub.md) (Chinese): organize devices, arrange the wall, and reduce bandwidth use.
 
 <a id="mobile"></a>
 
