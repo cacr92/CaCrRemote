@@ -5,7 +5,7 @@ on:
     branches:
       - "**"
     tags:
-      - "*"
+      - "v*"
   workflow_dispatch:
     inputs:
       desktop_version:
@@ -364,6 +364,8 @@ jobs:
   # iOS (also available as a standalone workflow)
   build-ios:
     name: Build iOS
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
     uses: ./.github/workflows/build-ios.yml
     with:
       patch: ${{ inputs.patch || '0' }}
@@ -373,6 +375,8 @@ jobs:
   # Android (also available as a standalone workflow)
   build-android:
     name: Build Android
+    needs: version-check
+    if: needs.version-check.outputs.changed == 'true'
     uses: ./.github/workflows/build-android.yml
     with:
       patch: ${{ inputs.patch || '0' }}
