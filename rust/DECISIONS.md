@@ -435,6 +435,7 @@ DXGI/WGC，因此 Auto 顺序依次为 DXGI、WGC、GDI。
   启动共享采集，最后一个关闭或断线才停止；每帧 960 字节由 `Peer::send_audio`
   广播到 `control_audio`（MiniRTC 强制 10ms 帧长）。
 - 不移植 CoreAudio 静音 tap：它只服务未在 Tauri UI 暴露的 `mute_local_audio`。
+  （后续更新：ADR-041 已移植静音 tap 并在设置页暴露 `mute_local_audio`。）
 
 **后果**：远端“声音”恢复为真实系统音频；控制端继续用既有 Web Audio 播放。
 广播而非每控制端暂停意味着未请求音频的控制端也会收到帧，但控制端在开关关闭
