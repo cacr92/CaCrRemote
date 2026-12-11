@@ -1116,7 +1116,20 @@ fn resolve_paths() -> Paths {
 }
 
 fn initialize() -> AppState {
-    let paths = resolve_paths();
+    initialize_at(resolve_paths())
+}
+
+/// The unattended host reads the machine identity cache, never a user profile.
+#[cfg(target_os = "windows")]
+fn initialize_unattended(cache_dir: PathBuf, log_dir: PathBuf) -> AppState {
+    initialize_at(Paths {
+        config_dir: cache_dir.clone(),
+        cache_dir,
+        log_dir,
+    })
+}
+
+fn initialize_at(paths: Paths) -> AppState {
     let _ = std::fs::create_dir_all(&paths.config_dir);
     let _ = std::fs::create_dir_all(&paths.cache_dir);
     let _ = std::fs::create_dir_all(&paths.log_dir);
@@ -1138,6 +1151,251 @@ fn initialize() -> AppState {
         host: host::Host::new(),
         gallery,
         updates,
+    }
+}
+
+/// Machine host status shown in Settings; Windows only.
+#[tauri::command]
+fn unattended_status() -> Result<Value, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let text = cacrremote_platform::windows_service::unattended::read_unattended_status();
+        serde_json::from_str(&text).map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(serde_json::json!({"enabled": false, "online": false, "supported": false}))
+    }
+}
+
+/// Applies the pre-login host switch from Settings.
+#[tauri::command]
+fn set_unattended_startup(enabled: bool) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        set_unattended(enabled)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        Err("Unattended startup is available on Windows only".into())
+    }
+}
+
+/// Enables or disables boot startup (`--unattended-enable/disable`).
+///
+/// Enabling publishes this user's device identity and host settings into the
+/// machine profile, registers the service for automatic start and starts it.
+/// The GUI commands use the same entry point.
+#[cfg(target_os = "windows")]
+pub fn set_unattended(enabled: bool) -> Result<String, String> {
+    use cacrremote_platform::windows_service::{host, registration, unattended};
+
+    if !unattended::is_administrator_process() {
+        return Err("Run this command from an administrator terminal.".into());
+    }
+    if !enabled {
+        if !unattended::set_unattended_enabled(Some(false)) {
+            return Err("Could not save the unattended startup preference".into());
+        }
+        registration::set_start_type(registration::SERVICE_DEMAND_START).map_err(|code| {
+            format!("Could not change the Windows service to manual startup ({code})")
+        })?;
+        return Ok("Unattended host disabled.".into());
+    }
+    let paths = resolve_paths();
+    let (config, error) =
+        ConfigCenter::open(paths.cache_dir.join("config.ini"), LoadMode::ReadOnly);
+    if let Some(error) = error {
+        return Err(format!(
+            "Could not read the previous CaCrRemote settings: {error:?}"
+        ));
+    }
+    if config.is_ip_direct_only()
+        || (config.is_ip_direct_enabled()
+            && paths.config_dir.join("lan").join("password-key").exists())
+    {
+        unattended::prepare_lan_profile(&paths.config_dir.join("lan"))?;
+    }
+    let host_config = config.export_shared_host_config(None, None);
+    let snapshot = unattended::prepare_initial_snapshot(
+        &paths.cache_dir,
+        &paths.config_dir.join("trusted-devices"),
+        &host_config,
+        config.is_ip_direct_only(),
+    )?;
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let state = registration::query_registration(&executable).state;
+    if state == registration::ServiceRegistrationState::NotInstalled {
+        registration::install(&executable, registration::SERVICE_DEMAND_START)
+            .map_err(|code| format!("Could not register the Windows service ({code})"))?;
+    } else if state != registration::ServiceRegistrationState::Current
+        && !registration::repair(&executable)
+    {
+        return Err("Could not repair the Windows service registration".into());
+    }
+    registration::set_start_type(registration::SERVICE_AUTO_START).map_err(|code| {
+        format!("Could not register the Windows service for boot startup ({code})")
+    })?;
+    if registration::start().is_err() {
+        return Err("The Windows service did not start or respond".into());
+    }
+    // Boot hosting waits for the shared snapshot, so commit it last.
+    let mut started = false;
+    for _ in 0..40 {
+        if cacrremote_platform::windows_service::query_named_pipe(
+            host::SERVICE_PIPE_NAME,
+            b"ping",
+            2000,
+        )
+        .is_ok()
+        {
+            started = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    if !started {
+        return Err("The Windows service did not start or respond".into());
+    }
+    if !unattended::set_unattended_enabled(Some(true)) {
+        return Err("Could not save the unattended startup preference".into());
+    }
+    unattended::commit_initial_snapshot(&snapshot)?;
+    Ok("Unattended host enabled for boot startup with the GUI's device ID and password.".into())
+}
+
+/// The service spawns this binary as `--unattended-host` in the console
+/// session under a SYSTEM token. It serves the machine identity with no
+/// window, publishing the heartbeat and status the service and CLI read.
+#[cfg(target_os = "windows")]
+pub fn run_unattended(stop_event_name: &str, lifetime_name: &str) -> i32 {
+    use cacrremote_platform::windows_service::unattended;
+    use std::sync::atomic::AtomicBool;
+
+    static EXITING: AtomicBool = AtomicBool::new(false);
+    let identity = match unattended::acquire_host_identity() {
+        Ok(identity) => identity,
+        Err(error) => {
+            log_warn!("Cannot acquire the unattended host identity: {error}");
+            return 1;
+        }
+    };
+    let log_dir = match std::env::var_os("LOCALAPPDATA") {
+        Some(local) => unattended::unattended_log_path_from(std::path::Path::new(&local)),
+        None => identity.cache.join("logs"),
+    };
+    let state = initialize_unattended(identity.cache.clone(), log_dir);
+    let log_directory = state.paths.log_dir.to_string_lossy().into_owned();
+    let _ = std::fs::create_dir_all(&state.paths.log_dir);
+    let power = unattended::UnattendedPower::new(stop_event_name);
+    let stop = match unattended::open_unattended_stop_event(stop_event_name) {
+        Ok(stop) => stop,
+        Err(error) => {
+            log_warn!("{error}");
+            return 1;
+        }
+    };
+    let lifetime_name = lifetime_name.to_string();
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    let app = tauri::Builder::default()
+        .manage(state)
+        .setup(move |app| {
+            let state = app.state::<AppState>();
+            let _ = start_hosting(app.handle(), &state, 60)?;
+            let handle = app.handle().clone();
+            let status_handle = handle.clone();
+            std::thread::spawn(move || {
+                let mut published_online = false;
+                let mut published_restarting = false;
+                let mut published_identity = String::new();
+                let mut next_poll = std::time::Instant::now();
+                let mut next_write = std::time::Instant::now();
+                let mut next_heartbeat = std::time::Instant::now();
+                while !EXITING.load(Ordering::Relaxed) {
+                    let now = std::time::Instant::now();
+                    if now >= next_heartbeat {
+                        power.signal_heartbeat();
+                        next_heartbeat = now + std::time::Duration::from_secs(1);
+                    }
+                    if now >= next_poll {
+                        next_poll = now + std::time::Duration::from_millis(250);
+                        let state = status_handle.state::<AppState>();
+                        let snapshot = state.host.snapshot();
+                        let self_hosted = state
+                            .config
+                            .lock()
+                            .map(|config| config.is_self_hosted())
+                            .unwrap_or(false);
+                        let identity = state
+                            .identity
+                            .lock()
+                            .map(|cache| cache.active_identity(self_hosted).to_string())
+                            .unwrap_or_default();
+                        let online = snapshot.signal == "registered";
+                        let restarting = snapshot.signal == "serverRestarting";
+                        let changed = online != published_online
+                            || restarting != published_restarting
+                            || identity != published_identity;
+                        if changed || now >= next_write {
+                            if unattended::write_unattended_status(
+                                &identity,
+                                online,
+                                unattended::current_session_id(),
+                                restarting,
+                            )
+                            .is_ok()
+                            {
+                                published_online = online;
+                                published_restarting = restarting;
+                                published_identity = identity;
+                                next_write = now + std::time::Duration::from_secs(5);
+                            }
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            });
+            std::thread::spawn(move || {
+                let _ = unattended::wait_for_unattended_stop(&stop, &lifetime_name);
+                let state = handle.state::<AppState>();
+                let (self_hosted, _) = state
+                    .config
+                    .lock()
+                    .map(|config| (config.is_self_hosted(), config.is_ip_direct_only()))
+                    .unwrap_or((false, false));
+                let identity = state
+                    .identity
+                    .lock()
+                    .map(|cache| cache.active_identity(self_hosted).to_string())
+                    .unwrap_or_default();
+                let _ = unattended::write_unattended_status(
+                    &identity,
+                    false,
+                    unattended::current_session_id(),
+                    false,
+                );
+                EXITING.store(true, Ordering::Relaxed);
+                handle.exit(0);
+            });
+            log_info!("Unattended host listening on machine identity {log_directory}");
+            Ok(())
+        })
+        .build(context);
+    match app {
+        Ok(app) => {
+            app.run(|_app, event| {
+                if let tauri::RunEvent::Exit = event {
+                    EXITING.store(true, Ordering::Relaxed);
+                }
+            });
+            0
+        }
+        Err(error) => {
+            log_warn!("Cannot start the unattended host: {error}");
+            1
+        }
     }
 }
 
@@ -1298,6 +1556,8 @@ pub fn run() {
             session_clipboard,
             start_host,
             stop_host,
+            unattended_status,
+            set_unattended_startup,
             host_snapshot,
             host::lan_status,
             host::lan_update,

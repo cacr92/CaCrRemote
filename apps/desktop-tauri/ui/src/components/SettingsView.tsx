@@ -57,10 +57,39 @@ export function SettingsView() {
     showToast,
   } = useApp();
   const [form, setForm] = useState<SettingsForm>(EMPTY_FORM);
+  const [unattended, setUnattended] = useState<{
+    enabled: boolean;
+    online: boolean;
+    supported?: boolean;
+  } | null>(null);
+  const [unattendedBusy, setUnattendedBusy] = useState(false);
+  const windowsHost = navigator.userAgent.includes("Windows");
 
   useEffect(() => {
     if (settings) setForm(settingsToForm(settings));
   }, [settings]);
+
+  useEffect(() => {
+    if (!windowsHost) return;
+    void api
+      .invoke<{ enabled: boolean; online: boolean; supported?: boolean }>("unattended_status")
+      .then(setUnattended)
+      .catch(() => setUnattended(null));
+  }, [api, windowsHost]);
+
+  const toggleUnattended = async (enabled: boolean) => {
+    setUnattendedBusy(true);
+    try {
+      await api.invoke<string>("set_unattended_startup", { enabled });
+      const status = await api.invoke<{ enabled: boolean; online: boolean }>("unattended_status");
+      setUnattended(status);
+      showToast(t("已保存并生效。"));
+    } catch (error) {
+      showToast(String(error), true);
+    } finally {
+      setUnattendedBusy(false);
+    }
+  };
 
   const update = <K extends keyof SettingsForm,>(key: K, value: SettingsForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -373,6 +402,25 @@ export function SettingsView() {
               onChange={(event) => update("autostart", event.target.checked)}
             />
           </label>
+          {windowsHost && unattended && (
+            <>
+              <label className="row">
+                <span data-i18n="登录前远控">{t("登录前远控")}</span>
+                <input
+                  type="checkbox"
+                  id="unattended-startup"
+                  checked={unattended.enabled}
+                  disabled={unattendedBusy}
+                  onChange={(event) => void toggleUnattended(event.target.checked)}
+                />
+              </label>
+              <p className="muted" id="unattended-hint">
+                {t(
+                  "开机后无需登录即可连接；登录后继续使用同一 ID、密码和完整功能。建议为无人值守设备开启“连接断开后锁屏”。",
+                )}
+              </p>
+            </>
+          )}
           <label className="row">
             <span data-i18n="启用守护进程">{t("启用守护进程")}</span>
             <input

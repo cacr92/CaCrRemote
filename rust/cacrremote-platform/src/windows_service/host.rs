@@ -948,9 +948,9 @@ mod windows_imp {
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
     use windows_sys::Win32::System::Threading::{
         CreateEventW, CreateMutexW, CreateProcessAsUserW, CreateProcessW, GetCurrentProcess,
-        GetCurrentProcessId, GetExitCodeProcess, OpenProcessToken, ReleaseMutex, ResetEvent,
-        SetEvent, TerminateProcess, WaitForMultipleObjects, WaitForSingleObject, CREATE_NO_WINDOW,
-        CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
+        GetCurrentProcessId, GetExitCodeProcess, GetProcessId, OpenProcessToken, ReleaseMutex,
+        ResetEvent, SetEvent, TerminateProcess, WaitForMultipleObjects, WaitForSingleObject,
+        CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
     };
 
     use super::*;
@@ -961,13 +961,21 @@ mod windows_imp {
     use crate::windows_service::secure_input::{
         build_secure_keyboard_command, build_secure_mouse_command, parse_secure_text_input_command,
     };
-    use crate::windows_service::{pipe, registration, sas, SECURE_TEXT_INPUT_PREFIX};
+    use crate::windows_service::{pipe, registration, sas, unattended, SECURE_TEXT_INPUT_PREFIX};
 
     /// Kids of the service: the interactive helper and the SYSTEM secure-input
     /// helper. Handles are only touched while holding the runtime mutex.
     struct Child {
         process: HANDLE,
         stop: HANDLE,
+    }
+
+    struct UnattendedChild {
+        process: HANDLE,
+        stop: HANDLE,
+        heartbeat: HANDLE,
+        suspended: HANDLE,
+        health: crate::windows_service::UnattendedHeartbeat,
     }
 
     struct HostRuntime {
@@ -986,6 +994,9 @@ mod windows_imp {
         session_thread: Option<std::thread::JoinHandle<()>>,
         ipc_thread: Option<std::thread::JoinHandle<()>>,
         monitor_thread: Option<std::thread::JoinHandle<()>>,
+        unattended: Option<UnattendedChild>,
+        unattended_session: u32,
+        unattended_logoff_generation: u64,
     }
 
     struct ServiceHost {
@@ -1225,6 +1236,9 @@ mod windows_imp {
                     session_thread: None,
                     ipc_thread: None,
                     monitor_thread: None,
+                    unattended: None,
+                    unattended_session: NO_SESSION,
+                    unattended_logoff_generation: 0,
                 }),
                 sample_ready: Condvar::new(),
             };
@@ -1908,9 +1922,177 @@ mod windows_imp {
         error != ERROR_NO_MORE_FILES
     }
 
+    fn launch_unattended_host(host: &ServiceHost, session_id: u32) -> bool {
+        if unattended::repair_unattended_directory(false).is_err() {
+            return false;
+        }
+        let Some(executable) = std::env::current_exe()
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned())
+        else {
+            return false;
+        };
+        let mut guid: GUID = unsafe { std::mem::zeroed() };
+        // SAFETY: plain output parameter for a fresh GUID.
+        if unsafe { CoCreateGuid(&mut guid) } < 0 {
+            return false;
+        }
+        let mut buffer = [0u16; 40];
+        // SAFETY: the buffer has room for the braced GUID text.
+        if unsafe { StringFromGUID2(&guid, buffer.as_mut_ptr(), 40) } == 0 {
+            return false;
+        }
+        let end = buffer
+            .iter()
+            .position(|&value| value == 0)
+            .unwrap_or(buffer.len());
+        let event_name = format!(
+            "Global\\CaCrRemoteUnattendedStop-{}",
+            String::from_utf16_lossy(&buffer[..end])
+        );
+        let Some(security) = pipe::PipeSecurity::with_sddl("D:P(A;;GA;;;SY)") else {
+            return false;
+        };
+        let attributes = &security.attributes;
+        let create_event = |suffix: &str, manual: u32, initial: u32| {
+            let name = wide(&format!("{event_name}{suffix}"));
+            // SAFETY: the name and descriptor stay alive for the call.
+            let handle =
+                unsafe { CreateEventW(attributes, manual as i32, initial as i32, name.as_ptr()) };
+            let error = unsafe { GetLastError() };
+            if handle.is_null() || error == ERROR_ALREADY_EXISTS {
+                if !handle.is_null() {
+                    unsafe { CloseHandle(handle) };
+                }
+                None
+            } else {
+                Some(handle)
+            }
+        };
+        let Some(stop) = create_event("", 1, 0) else {
+            return false;
+        };
+        let Some(heartbeat) = create_event(".heartbeat", 0, 0) else {
+            unsafe { CloseHandle(stop) };
+            return false;
+        };
+        let Some(suspended) = create_event(".suspended", 1, 0) else {
+            unsafe {
+                CloseHandle(heartbeat);
+                CloseHandle(stop);
+            }
+            return false;
+        };
+        let lifetime = lock(host).lifetime_name.clone();
+        let command = format!(
+            "{} --unattended-host {} {}",
+            quote_argument(&executable),
+            quote_argument(&event_name),
+            quote_argument(&lifetime)
+        );
+        let token = match create_session_system_token(session_id) {
+            Ok(token) => token,
+            Err(_) => {
+                unsafe {
+                    CloseHandle(suspended);
+                    CloseHandle(heartbeat);
+                    CloseHandle(stop);
+                }
+                return false;
+            }
+        };
+        let (created, info, _, _) = create_process_with_token(
+            token,
+            &executable,
+            &command,
+            "winsta0\\default",
+            "create_unattended_host_failed",
+        );
+        // SAFETY: the token is owned here.
+        unsafe { CloseHandle(token) };
+        if !created {
+            unsafe {
+                CloseHandle(suspended);
+                CloseHandle(heartbeat);
+                CloseHandle(stop);
+            }
+            return false;
+        }
+        // SAFETY: the thread handle is not needed.
+        unsafe { CloseHandle(info.hThread) };
+        let mut guard = lock(host);
+        guard.unattended = Some(UnattendedChild {
+            process: info.hProcess,
+            stop,
+            heartbeat,
+            suspended,
+            health: crate::windows_service::UnattendedHeartbeat::default(),
+        });
+        guard.unattended_session = session_id;
+        true
+    }
+
+    fn stop_unattended_host(host: &ServiceHost) {
+        let child = {
+            let mut guard = lock(host);
+            guard.unattended_session = NO_SESSION;
+            guard.unattended.take()
+        };
+        let Some(child) = child else {
+            return;
+        };
+        // SAFETY: the stop event is owned by this child.
+        unsafe { SetEvent(child.stop) };
+        // SAFETY: plain waits on the owned process handle.
+        unsafe {
+            if WaitForSingleObject(child.process, 5000) == WAIT_TIMEOUT {
+                TerminateProcess(child.process, ERROR_PROCESS_ABORTED);
+            }
+            // Do not start another instance until the previous identity exited.
+            WaitForSingleObject(child.process, u32::MAX);
+            CloseHandle(child.process);
+            CloseHandle(child.heartbeat);
+            CloseHandle(child.suspended);
+            CloseHandle(child.stop);
+        }
+    }
+
+    /// The host signals a heartbeat while its loop progresses; a manual-reset
+    /// suspend event pauses the budget without restarting the host.
+    fn unattended_health_expired(host: &ServiceHost) -> bool {
+        let mut guard = lock(host);
+        let session_id = guard.unattended_session;
+        let Some(child) = guard.unattended.as_mut() else {
+            return false;
+        };
+        let handles = [child.suspended, child.heartbeat];
+        // SAFETY: both handles are owned by the child.
+        let signal = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, 0) };
+        let progressed = signal == WAIT_OBJECT_0 + 1;
+        if signal == WAIT_OBJECT_0 || !child.health.expired(progressed, CLIENT_MONITOR_INTERVAL_MS)
+        {
+            return false;
+        }
+        // The host can suspend or resume while the legacy status file is read.
+        let pid = unsafe { GetProcessId(child.process) };
+        if unattended::has_recent_host_status(pid, session_id) {
+            child.health.expired(true, CLIENT_MONITOR_INTERVAL_MS);
+            return false;
+        }
+        // SAFETY: both handles are owned by the child.
+        let again = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, 0) };
+        if again != WAIT_TIMEOUT {
+            child.health.expired(true, CLIENT_MONITOR_INTERVAL_MS);
+            false
+        } else {
+            true
+        }
+    }
+
     fn client_process_monitor_loop(host: &'static ServiceHost) {
         let monitor_started = tick();
         let stop = lock(host).stop_event;
+        let mut logoff_generation = lock(host).unattended_logoff_generation;
         loop {
             // SAFETY: the stop event is live for the loop.
             match unsafe { WaitForSingleObject(stop, CLIENT_MONITOR_INTERVAL_MS) } {
@@ -1918,9 +2100,51 @@ mod windows_imp {
                 WAIT_TIMEOUT => {}
                 _ => continue,
             }
-            // shortcut: unattended host launch is a later unit; until then the
-            // service follows the original's "disabled" branch and stops once
-            // the console client is gone.
+            let enabled = unattended::is_unattended_enabled();
+            let generation = lock(host).unattended_logoff_generation;
+            if generation != logoff_generation {
+                logoff_generation = generation;
+                stop_unattended_host(host);
+                // Windows may destroy/recreate Default during logoff, even when
+                // the numeric console session ID does not change. Rebind next tick.
+                continue;
+            }
+            let exited = {
+                let guard = lock(host);
+                guard.unattended.as_ref().is_some_and(|child| {
+                    // SAFETY: the process handle is owned by the runtime.
+                    (unsafe { WaitForSingleObject(child.process, 0) }) != WAIT_TIMEOUT
+                })
+            };
+            if exited || unattended_health_expired(host) {
+                stop_unattended_host(host);
+            }
+            // SAFETY: plain query.
+            let console_session = unsafe { WTSGetActiveConsoleSessionId() };
+            let (running, process_session) = {
+                let guard = lock(host);
+                (guard.unattended.is_some(), guard.unattended_session)
+            };
+            let action = crate::windows_service::unattended_action(
+                (enabled || unattended::gui_present()) && unattended::shared_identity_configured(),
+                console_session,
+                running,
+                process_session,
+            );
+            if action == crate::windows_service::UnattendedProcessAction::Stop {
+                stop_unattended_host(host);
+            } else if action == crate::windows_service::UnattendedProcessAction::Start
+                && !launch_unattended_host(host, console_session)
+            {
+                // Boot can precede creation of WinSta0 or network availability.
+                // SAFETY: the stop event is live.
+                unsafe { WaitForSingleObject(stop, 4000) };
+            }
+            // An enabled host is independent of the GUI, including while
+            // Windows is between console sessions or the host is retrying.
+            if enabled {
+                continue;
+            }
             if tick() - monitor_started < CLIENT_MONITOR_STARTUP_GRACE_MS {
                 continue;
             }
@@ -2205,8 +2429,7 @@ mod windows_imp {
             return "{\"ok\":true,\"reply\":\"pong\"}".to_string();
         }
         if normalized == "host-presence" {
-            // shortcut: unattended status lands with the unattended-host unit.
-            return host_error_json("unattended_status_unavailable", 0);
+            return unattended::read_unattended_host_presence();
         }
         if normalized == "status" {
             return build_status_response(host, client_session);
@@ -2388,6 +2611,12 @@ mod windows_imp {
                     let mut guard = lock(host);
                     let now = tick();
                     let console_session = unsafe { WTSGetActiveConsoleSessionId() };
+                    if event_type == WTS_SESSION_LOGOFF
+                        && session_id == guard.session.active_session
+                    {
+                        guard.unattended_logoff_generation =
+                            guard.unattended_logoff_generation.wrapping_add(1);
+                    }
                     guard.session.record_session_event(
                         event_type,
                         session_id,
@@ -2443,6 +2672,7 @@ mod windows_imp {
         if let Some(thread) = session {
             let _ = thread.join();
         }
+        stop_unattended_host(host);
         stop_child(host, true);
         stop_child(host, false);
         let (lifetime, wake, stop) = {

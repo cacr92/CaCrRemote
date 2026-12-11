@@ -17205,6 +17205,20 @@
       "pt-BR": "Aceitar conexões",
       "tr": "Bağlantıları kabul et",
       "he": "קבלת חיבורים"
+    },
+    "登录前远控": {
+      "zh-Hans": "登录前远控",
+      "en": "Remote access before sign-in",
+      "ru": "Удалённый доступ до входа",
+      "zh-Hant": "登入前遠端控制",
+      "ja": "サインイン前のリモートアクセス",
+      "ko": "로그인 전 원격 제어",
+      "de": "Fernzugriff vor der Anmeldung",
+      "fr": "Accès à distance avant connexion",
+      "es": "Acceso remoto antes de iniciar sesión",
+      "pt-BR": "Acesso remoto antes do logon",
+      "tr": "Oturum açmadan önce uzaktan erişim",
+      "he": "גישה מרחוק לפני כניסה"
     }
   },
   "desktop": {

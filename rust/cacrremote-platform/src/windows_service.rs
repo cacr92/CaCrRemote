@@ -77,6 +77,7 @@ mod pipe;
 pub mod rdp_handoff;
 #[cfg(windows)]
 mod sas;
+pub mod unattended;
 #[cfg(windows)]
 pub use pipe::{query_named_pipe, PipeError};
 

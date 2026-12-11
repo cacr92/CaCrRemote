@@ -1268,6 +1268,169 @@ impl ConfigCenter {
 
     // getters
 
+    /// `ExportSharedHostConfig`: the host-only settings the machine identity
+    /// carries across users. Local UI, startup and preview choices stay out.
+    pub fn export_shared_host_config(
+        &self,
+        ip_only: Option<bool>,
+        enable_ip: Option<bool>,
+    ) -> String {
+        let mut host = Ini::new();
+        host.set_long(SECTION, "shared_identity_config_version", 1);
+        host.set_bool(SECTION, "enable_self_hosted", self.enable_self_hosted);
+        write_proxy(&mut host, &self.proxy);
+        host.set(SECTION, "signal_server_host", &self.signal_server_host);
+        host.set_long(
+            SECTION,
+            "signal_server_port",
+            i64::from(self.signal_server_port),
+        );
+        host.set_long(SECTION, "turn_mode", self.turn_mode as i64);
+        host.set_long(
+            SECTION,
+            "direct_start_bitrate_bps",
+            i64::from(self.direct_start_bitrate_bps),
+        );
+        host.set_long(
+            SECTION,
+            "relay_start_bitrate_bps",
+            i64::from(self.relay_start_bitrate_bps),
+        );
+        host.set_bool(
+            SECTION,
+            "disable_receiver_padding_probing",
+            self.disable_receiver_padding_probing,
+        );
+        host.set_bool(
+            SECTION,
+            "desktop_realtime_rate_control",
+            self.desktop_realtime_rate_control,
+        );
+        // Older persistent hosts still read the NVIDIA-only spelling.
+        host.set_bool(
+            SECTION,
+            "nvenc_single_pass",
+            self.desktop_realtime_rate_control,
+        );
+        host.set_long(
+            SECTION,
+            "video_encode_format",
+            self.video_encode_format as i64,
+        );
+        host.set_bool(SECTION, "trusted_devices_only", self.trusted_devices_only);
+        host.set_bool(SECTION, "lock_on_disconnect", self.lock_on_disconnect);
+        host.set_bool(SECTION, "enable_privacy_screen", false);
+        host.set_bool(SECTION, "save_remote_previews", false);
+        host.set_bool(
+            SECTION,
+            "enable_ip_direct",
+            enable_ip.unwrap_or(self.enable_ip_direct),
+        );
+        host.set_bool(SECTION, "shared_lan_policy", true);
+        host.set_bool(
+            SECTION,
+            "ip_direct_only",
+            ip_only.unwrap_or(self.ip_direct_only),
+        );
+        host.render()
+    }
+
+    /// `ApplySharedHostConfig`: rejects documents without the shared version.
+    /// `import_ip_policy` is reserved for bootstrap; ordinary snapshots keep
+    /// the local ID/LAN policy.
+    pub fn apply_shared_host_config(
+        &mut self,
+        contents: &str,
+        import_ip_policy: bool,
+        apply_lan_availability: bool,
+    ) -> bool {
+        let host = Ini::parse(contents);
+        if host.get_long(SECTION, "shared_identity_config_version", 0) != 1 {
+            return false;
+        }
+        let ip_only = if import_ip_policy {
+            host.get_bool(SECTION, "ip_direct_only", false)
+        } else {
+            self.ip_direct_only
+        };
+        let enable_ip = if (import_ip_policy || apply_lan_availability)
+            && host.get_bool(SECTION, "shared_lan_policy", false)
+        {
+            host.get_bool(SECTION, "enable_ip_direct", false)
+        } else {
+            self.enable_ip_direct
+        };
+        let self_hosted = host.get_bool(SECTION, "enable_self_hosted", false);
+        let proxy = read_proxy(&host);
+        if !crate::config_center::proxy_settings_valid(&proxy) {
+            return false;
+        }
+        let server = host.get(SECTION, "signal_server_host").unwrap_or("");
+        let port = host.get_long(SECTION, "signal_server_port", 0);
+        let turn = host.get_long(SECTION, "turn_mode", self.turn_mode as i64);
+        let Some(turn) = turn_mode_from_value(turn) else {
+            return false;
+        };
+        if self_hosted
+            && (!(1..=65535).contains(&port)
+                || crate::config_center::signal_server_address_valid(server).is_none())
+        {
+            return false;
+        }
+        let Some(format) = VIDEO_ENCODE_FORMATS.iter().copied().find(|format| {
+            *format as i64
+                == host.get_long(
+                    SECTION,
+                    "video_encode_format",
+                    self.video_encode_format as i64,
+                )
+        }) else {
+            return false;
+        };
+        self.set_network_access(enable_ip, ip_only);
+        self.set_self_hosted(self_hosted);
+        self.set_proxy_settings(proxy);
+        self.ini.set(SECTION, "signal_server_host", server);
+        self.signal_server_host = server.to_string();
+        self.set_server_port(port as i32);
+        self.set_turn_mode(turn);
+        self.set_video_encode_format(format);
+        self.set_trusted_devices_only(host.get_bool(SECTION, "trusted_devices_only", false));
+        self.set_lock_on_disconnect(host.get_bool(SECTION, "lock_on_disconnect", false));
+        self.set_privacy_screen(false);
+        self.set_save_remote_previews(false);
+        self.set_desktop_realtime_rate_control(host.get_bool(
+            SECTION,
+            "desktop_realtime_rate_control",
+            host.get_bool(
+                SECTION,
+                "nvenc_single_pass",
+                self.desktop_realtime_rate_control,
+            ),
+        ));
+        if let Some(rate) = read_shared_bitrate(&host, "direct_start_bitrate_bps") {
+            self.direct_start_bitrate_bps = rate;
+            self.ini
+                .set_long(SECTION, "direct_start_bitrate_bps", i64::from(rate));
+        }
+        if let Some(rate) = read_shared_bitrate(&host, "relay_start_bitrate_bps") {
+            self.relay_start_bitrate_bps = rate;
+            self.ini
+                .set_long(SECTION, "relay_start_bitrate_bps", i64::from(rate));
+        }
+        self.disable_receiver_padding_probing = host.get_bool(
+            SECTION,
+            "disable_receiver_padding_probing",
+            self.disable_receiver_padding_probing,
+        );
+        self.ini.set_bool(
+            SECTION,
+            "disable_receiver_padding_probing",
+            self.disable_receiver_padding_probing,
+        );
+        true
+    }
+
     pub fn language(&self) -> Language {
         self.language
     }
@@ -1613,6 +1776,73 @@ fn parse_from_chars(text: &str) -> Option<i64> {
         return None;
     }
     text.parse().ok()
+}
+
+fn turn_mode_from_value(value: i64) -> Option<TurnMode> {
+    match value {
+        0 => Some(TurnMode::Disabled),
+        1 => Some(TurnMode::AutoUdpTcp),
+        2 => Some(TurnMode::ForceUdp),
+        3 => Some(TurnMode::ForceTcp),
+        _ => None,
+    }
+}
+
+fn proxy_settings_valid(proxy: &ProxySettings) -> bool {
+    match proxy.mode {
+        ProxyMode::Off | ProxyMode::System => true,
+        ProxyMode::Manual => normalize_proxy(&proxy.url, false).is_some(),
+        ProxyMode::SignalingOnly => normalize_proxy(&proxy.url, true).is_some(),
+        ProxyMode::Invalid => false,
+    }
+}
+
+fn normalize_proxy(input: &str, signaling: bool) -> Option<String> {
+    let mut output = [0i8; 272];
+    let call = if signaling {
+        cacrremote_minirtc_sys::MiniRtcNormalizeSignalingProxy
+    } else {
+        cacrremote_minirtc_sys::MiniRtcNormalizeNetworkProxy
+    };
+    // SAFETY: the input slice and the fixed output buffer are live for the call.
+    let status = unsafe {
+        call(
+            input.as_ptr().cast(),
+            input.len(),
+            output.as_mut_ptr(),
+            output.len(),
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    // SAFETY: success writes a NUL-terminated value inside the buffer.
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(output.as_ptr()) }
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+fn signal_server_address_valid(input: &str) -> Option<()> {
+    let mut output =
+        std::mem::MaybeUninit::<cacrremote_minirtc_sys::MiniRtcSignalServerAddress>::zeroed();
+    // SAFETY: the input slice and output struct are live for the call.
+    let status = unsafe {
+        cacrremote_minirtc_sys::MiniRtcParseSignalServerAddress(
+            input.as_ptr().cast(),
+            input.len(),
+            output.as_mut_ptr(),
+        )
+    };
+    (status == 0).then_some(())
+}
+
+fn read_shared_bitrate(ini: &Ini, key: &str) -> Option<i32> {
+    let value = ini.get_long(SECTION, key, MIN_START_BITRATE_BPS);
+    (MIN_START_BITRATE_BPS..=MAX_START_BITRATE_BPS)
+        .contains(&value)
+        .then_some(value as i32)
 }
 
 fn read_proxy(ini: &Ini) -> ProxySettings {

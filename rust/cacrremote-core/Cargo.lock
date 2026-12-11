@@ -239,6 +239,7 @@ dependencies = [
  "cacrremote-wire",
  "core-foundation 0.10.1",
  "dispatch2",
+ "getrandom",
  "libc",
  "objc2",
  "objc2-app-kit",
