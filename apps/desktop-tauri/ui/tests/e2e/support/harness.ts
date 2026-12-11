@@ -107,6 +107,13 @@ export const idleSession: SessionSnapshot = {
   swapModifier: false,
   hostPlatform: "unknown",
   textInput: false,
+  microphone: {
+    supported: false,
+    state: "off",
+    pending: false,
+    active: false,
+    error: "",
+  },
 };
 
 export function connectedSession(

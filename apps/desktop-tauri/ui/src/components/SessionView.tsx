@@ -46,6 +46,7 @@ export function SessionView() {
     stopSession,
     setControl,
     setAudio,
+    setMicrophone,
     saveWheelSensitivity,
     selectDisplay,
     changeResolution,
@@ -76,6 +77,27 @@ export function SessionView() {
   const modes = Array.isArray(resolution?.modes) ? resolution.modes : [];
   const video = session?.videoSettings;
   const privacy = session?.privacy;
+  const microphone = session?.microphone;
+  const microphoneVisible = Boolean(connected && microphone?.supported);
+  const microphoneActive = Boolean(microphone?.active);
+  const microphonePending = Boolean(microphone?.pending);
+  const microphoneTooltip = microphone?.error
+    ? microphone.error === "local_error"
+      ? "无法使用本机麦克风。请检查默认输入设备和麦克风权限。"
+      : "麦克风连接失败，点击重试"
+    : microphone?.state === "busy"
+      ? "另一会话正在共享麦克风，请稍后重试"
+      : microphone?.state === "unavailable"
+        ? session?.hostPlatform === "windows"
+          ? "在被控端的设置中重试安装 VB-CABLE，并确认其录音和播放设备均已启用。"
+          : session?.hostPlatform === "macos"
+            ? "被控 Mac 的麦克风不可用。请在那台 Mac 的 CaCrRemote 设置中打开“管理系统权限”。"
+            : "被控电脑的虚拟麦克风不可用。请检查该电脑的音频设备后重试。"
+        : microphoneActive
+          ? "停止共享麦克风"
+          : session?.hostPlatform === "windows"
+            ? "共享麦克风。首次使用时，被控端会准备 VB-CABLE。"
+            : "共享麦克风";
   const supported = Boolean(connected && video?.supported);
   const rates =
     Array.isArray(video?.frameRates) && video.frameRates.length ? video.frameRates : [30, 60];
@@ -613,6 +635,23 @@ export function SessionView() {
         <span data-i18n="声音">{t("声音")}</span>
       </label>
       <div className="device-id-row">
+        {microphoneVisible && (
+          <button
+            id="session-microphone"
+            className="ghost"
+            type="button"
+            disabled={!controlEnabled || microphonePending}
+            data-i18n={microphoneActive ? "停止共享麦克风" : "共享麦克风"}
+            title={t(microphoneTooltip)}
+            onClick={() => setMicrophone(!microphoneActive)}
+          >
+            {microphoneActive
+              ? t("停止共享麦克风")
+              : microphonePending
+                ? t("连接中…")
+                : t("共享麦克风")}
+          </button>
+        )}
         <button
           id="session-privacy"
           className="ghost"

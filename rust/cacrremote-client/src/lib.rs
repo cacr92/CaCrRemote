@@ -17,6 +17,7 @@ use cacrremote_minirtc::{
 };
 
 const AUDIO_STREAM: &str = "control_audio";
+const MICROPHONE_STREAM: &str = "microphone";
 const DATA_STREAM: &str = "data";
 const MOUSE_STREAM: &str = "mouse";
 const KEYBOARD_STREAM: &str = "keyboard";
@@ -70,6 +71,7 @@ pub fn connect(
     )
     .map_err(|error| error.to_string())?;
     peer.add_audio_stream(AUDIO_STREAM);
+    peer.add_audio_stream(MICROPHONE_STREAM);
     peer.add_data_stream(DATA_STREAM, false);
     for stream in [
         MOUSE_STREAM,
@@ -212,6 +214,13 @@ impl Transport for PeerTransport {
         if let Ok(peer) = self.peer.lock() {
             peer.request_remote_video_key_frame(device, stream);
         }
+    }
+
+    fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+        self.peer
+            .lock()
+            .map(|peer| peer.send_audio(stream, pcm))
+            .unwrap_or(false)
     }
 }
 

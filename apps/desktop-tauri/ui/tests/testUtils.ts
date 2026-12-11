@@ -103,6 +103,13 @@ export const idleSession: SessionSnapshot = {
   swapModifier: false,
   hostPlatform: "unknown",
   textInput: false,
+  microphone: {
+    supported: false,
+    state: "off",
+    pending: false,
+    active: false,
+    error: "",
+  },
 };
 
 export function connectedSession(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
@@ -294,6 +301,7 @@ export function createMockApi(responses: Record<string, MockResponse> = {}): Moc
     stop_session: undefined,
     session_set_control: undefined,
     session_set_audio: undefined,
+    session_set_microphone: undefined,
     session_select_display: undefined,
     session_resolution: undefined,
     session_video_settings: undefined,

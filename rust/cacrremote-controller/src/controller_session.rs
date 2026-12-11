@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use cacrremote_wire::constants::{
     is_video_frame_rate, AUDIO_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM,
-    FILE_STREAM, MAX_CLIPBOARD_BYTES, VIDEO_FRAME_RATES, WEB_CONTROL_STREAM,
+    FILE_STREAM, MAX_CLIPBOARD_BYTES, MICROPHONE_STREAM, VIDEO_FRAME_RATES, WEB_CONTROL_STREAM,
 };
 use cacrremote_wire::cursor::HostPlatform;
 use cacrremote_wire::display_resolution::{
@@ -29,9 +29,10 @@ use cacrremote_wire::first_frame_retry::FirstFrameRetry;
 use cacrremote_wire::preview_subscription::PreviewSubscription;
 use cacrremote_wire::privacy_control::privacy_control_state;
 use cacrremote_wire::remote_action::{
-    make_host_information, valid_video_settings, HostDisplay, HostInfo, Key, KeyFlag, Mouse,
-    MouseFlag, Payload, PrivacyCommand, PrivacyCommandFlag, PrivacyState, PrivacyStatus,
-    RemoteAction, VideoSettings, MAX_TEXT_INPUT_BYTES,
+    make_host_information, valid_video_settings, HostDisplay, HostInfo, Key, KeyFlag,
+    MicrophoneControl, MicrophoneState, Mouse, MouseFlag, Payload, PrivacyCommand,
+    PrivacyCommandFlag, PrivacyState, PrivacyStatus, RemoteAction, VideoSettings,
+    MAX_TEXT_INPUT_BYTES,
 };
 use cacrremote_wire::web_clipboard;
 use serde_json::{json, Value};
@@ -110,6 +111,10 @@ pub trait Transport: Send {
     fn request_video_keyframe(&self, device: &str, stream: &str);
     /// Application signaling (announcements, presence), not media.
     fn signal(&self, message: &[u8]) -> bool;
+    /// One 10 ms microphone frame on the audio transport.
+    fn send_audio(&self, _stream: &str, _pcm: &[u8]) -> bool {
+        false
+    }
 }
 
 /// One queued library callback.
@@ -215,6 +220,18 @@ impl Shared {
         transport
             .as_ref()
             .is_some_and(|transport| transport.send(stream, payload))
+    }
+
+    fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+        if !self.connected.load(Ordering::Relaxed) {
+            return false;
+        }
+        let Ok(transport) = self.transport.lock() else {
+            return false;
+        };
+        transport
+            .as_ref()
+            .is_some_and(|transport| transport.send_audio(stream, pcm))
     }
 
     fn enqueue(&self, event: Event) {
@@ -372,6 +389,42 @@ pub struct PrivacyView {
     pub unlock_notice: bool,
 }
 
+/// Microphone sharing requested from this controller.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MicrophoneView {
+    /// The host advertises microphone forwarding.
+    pub supported: bool,
+    /// Last state the host reported for the current request.
+    pub state: MicrophoneState,
+    /// A request is waiting for the host's status.
+    pub pending: bool,
+    /// The host accepted; capture may run and frames may be sent.
+    pub active: bool,
+    pub request_id: u32,
+    /// Local capture or transport failure, as a window-facing reason.
+    pub error: String,
+}
+
+/// How long to wait for the host's microphone status; Windows hosts can be
+/// installing the audio driver and asking for elevation.
+fn microphone_timeout(platform: HostPlatform) -> Duration {
+    if platform == HostPlatform::Windows {
+        Duration::from_secs(150)
+    } else {
+        Duration::from_secs(5)
+    }
+}
+
+/// Microphone state names, as the window and status JSON report them.
+pub fn microphone_state_name(state: MicrophoneState) -> &'static str {
+    match state {
+        MicrophoneState::Off => "off",
+        MicrophoneState::Ready => "ready",
+        MicrophoneState::Busy => "busy",
+        MicrophoneState::Unavailable => "unavailable",
+    }
+}
+
 pub struct ControllerSession {
     shared: Arc<Shared>,
     options: SessionOptions,
@@ -420,6 +473,14 @@ pub struct ControllerSession {
     privacy_command_at: Instant,
     privacy_request_revision: u32,
     privacy_unlock_notice: bool,
+    microphone_supported: bool,
+    microphone_state: MicrophoneState,
+    microphone_request: u32,
+    microphone_counter: u32,
+    microphone_pending: bool,
+    microphone_active: bool,
+    microphone_requested_at: Instant,
+    microphone_error: String,
     modifier_swap: MacosModifierSwap,
     modifier_swap_enabled: bool,
     host_name: String,
@@ -538,6 +599,14 @@ impl ControllerSession {
             privacy_command_at: Instant::now(),
             privacy_request_revision: 0,
             privacy_unlock_notice: false,
+            microphone_supported: false,
+            microphone_state: MicrophoneState::Off,
+            microphone_request: 0,
+            microphone_counter: 0,
+            microphone_pending: false,
+            microphone_active: false,
+            microphone_requested_at: Instant::now(),
+            microphone_error: String::new(),
             modifier_swap: MacosModifierSwap::default(),
             modifier_swap_enabled: false,
             host_name: String::new(),
@@ -655,6 +724,7 @@ impl ControllerSession {
         self.clipboard_chunked = false;
         self.displays.clear();
         self.host_platform = HostPlatform::Unknown;
+        self.reset_microphone();
         self.modifier_swap = MacosModifierSwap::default();
         self.host_name.clear();
         self.preview_supported = false;
@@ -756,6 +826,17 @@ impl ControllerSession {
         {
             self.resolution_pending = false;
             self.resolution_failed = true;
+        }
+        if self.microphone_pending
+            && now.duration_since(self.microphone_requested_at)
+                >= microphone_timeout(self.host_platform)
+        {
+            self.microphone_pending = false;
+            self.microphone_error = "connection_timeout".into();
+            let request = std::mem::take(&mut self.microphone_request);
+            if request != 0 && self.connected() {
+                self.send_microphone_control(request, MicrophoneState::Off);
+            }
         }
         if self.connected() && self.options.fps > 0 {
             let waiting = match self.shared.data.lock() {
@@ -1013,6 +1094,7 @@ impl ControllerSession {
             }
             Payload::VideoSettingsStatus(settings) => self.apply_video_settings_status(*settings),
             Payload::PrivacyStatus(status) => self.apply_privacy_status(status.clone()),
+            Payload::MicrophoneStatus(status) => self.apply_microphone_status(*status),
             _ => {}
         }
     }
@@ -1039,6 +1121,7 @@ impl ControllerSession {
         self.high_frame_rate = info.supports_high_frame_rate;
         self.bandwidth = info.supports_deskhub_bandwidth;
         self.text_supported = info.supports_text_input;
+        self.microphone_supported = info.supports_microphone;
         self.clipboard_chunked = info.supports_chunked_clipboard_text;
         // Live video settings are negotiated once per connection: the first
         // host information that advertises them sends the remembered values.
@@ -1312,6 +1395,7 @@ impl ControllerSession {
 
     fn close_peers(&mut self) {
         self.files = None;
+        self.reset_microphone();
         self.resolution_displays.clear();
         self.resolution_request = DisplayResolutionChange::default();
         self.resolution_pending = false;
@@ -1663,6 +1747,132 @@ impl ControllerSession {
         let frame = state.audio.pop_front()?;
         state.audio_bytes -= frame.pcm.len();
         Some(frame)
+    }
+
+    /// Current microphone sharing state for the window and the ticker.
+    pub fn microphone(&self) -> MicrophoneView {
+        MicrophoneView {
+            supported: self.microphone_supported,
+            state: self.microphone_state,
+            pending: self.microphone_pending,
+            active: self.microphone_active,
+            request_id: self.microphone_request,
+            error: self.microphone_error.clone(),
+        }
+    }
+
+    /// Starts or stops sharing this controller's microphone. Idempotent, so
+    /// the window may call it from a checkbox without tracking wire states.
+    pub fn set_microphone(&mut self, enabled: bool) -> Result<(), String> {
+        if !self.connected() {
+            return Err("NOT_CONNECTED".into());
+        }
+        if enabled {
+            if !self.microphone_supported {
+                return Err("NOT_SUPPORTED".into());
+            }
+            if self.microphone_request != 0 {
+                return Ok(());
+            }
+            let request = self.next_microphone_request();
+            self.microphone_request = request;
+            self.microphone_pending = true;
+            self.microphone_active = false;
+            self.microphone_requested_at = Instant::now();
+            self.microphone_error.clear();
+            if !self.send_microphone_control(request, MicrophoneState::Ready) {
+                self.microphone_request = 0;
+                self.microphone_pending = false;
+                self.microphone_error = "connection_error".into();
+                return Err("CONNECTION_LOST".into());
+            }
+            return Ok(());
+        }
+        let request = std::mem::take(&mut self.microphone_request);
+        self.microphone_pending = false;
+        self.microphone_active = false;
+        self.microphone_state = MicrophoneState::Off;
+        self.microphone_error.clear();
+        if request != 0 && self.connected() {
+            self.send_microphone_control(request, MicrophoneState::Off);
+        }
+        Ok(())
+    }
+
+    /// Sends one captured 10 ms frame while sharing is active.
+    pub fn send_microphone_frame(&self, pcm: &[u8]) -> bool {
+        self.microphone_active
+            && self.microphone_request != 0
+            && self.shared.send_audio(MICROPHONE_STREAM, pcm)
+    }
+
+    /// Reports a local capture or transport failure and stops sharing.
+    pub fn microphone_failed(&mut self, reason: &'static str) {
+        if self.microphone_request == 0 && !self.microphone_pending {
+            return;
+        }
+        self.microphone_error = reason.to_string();
+        self.microphone_active = false;
+        self.microphone_pending = false;
+        self.microphone_state = MicrophoneState::Off;
+        let request = std::mem::take(&mut self.microphone_request);
+        if request != 0 && self.connected() {
+            self.send_microphone_control(request, MicrophoneState::Off);
+        }
+    }
+
+    fn next_microphone_request(&mut self) -> u32 {
+        // Zero means no request, so wrap past it like the C++ counter.
+        let mut request = self.microphone_counter.wrapping_add(1);
+        if request == 0 {
+            request = 1;
+        }
+        self.microphone_counter = request;
+        request
+    }
+
+    fn send_microphone_control(&self, request_id: u32, state: MicrophoneState) -> bool {
+        let action = RemoteAction {
+            payload: Payload::MicrophoneRequest(MicrophoneControl { request_id, state }),
+            ..RemoteAction::default()
+        };
+        let message = action.to_json();
+        !message.is_empty() && self.send(CONTROL_STREAM, message.as_bytes())
+    }
+
+    fn apply_microphone_status(&mut self, status: MicrophoneControl) {
+        // A late reply for an earlier request must not revive sharing.
+        if self.microphone_request == 0 || status.request_id != self.microphone_request {
+            return;
+        }
+        self.microphone_pending = false;
+        self.microphone_state = status.state;
+        match status.state {
+            MicrophoneState::Ready => {
+                self.microphone_active = true;
+                self.microphone_error.clear();
+            }
+            MicrophoneState::Off => {
+                self.microphone_active = false;
+                self.microphone_request = 0;
+            }
+            MicrophoneState::Busy | MicrophoneState::Unavailable => {
+                self.microphone_active = false;
+                let request = std::mem::take(&mut self.microphone_request);
+                if self.connected() {
+                    self.send_microphone_control(request, MicrophoneState::Off);
+                }
+            }
+        }
+    }
+
+    fn reset_microphone(&mut self) {
+        self.microphone_supported = false;
+        self.microphone_state = MicrophoneState::Off;
+        self.microphone_request = 0;
+        self.microphone_pending = false;
+        self.microphone_active = false;
+        self.microphone_error.clear();
     }
 
     pub fn set_control(&mut self, enabled: bool) {
@@ -2206,6 +2416,14 @@ impl ControllerSession {
                 "received": state.audio_sequence,
                 "dropped": state.audio_dropped,
             },
+            "microphone": {
+                "supported": self.microphone_supported,
+                "state": microphone_state_name(self.microphone_state),
+                "pending": self.microphone_pending,
+                "active": self.microphone_active,
+                "request_id": self.microphone_request,
+                "error": self.microphone_error,
+            },
             "capabilities": self.remote_capabilities,
             "clipboard_ready": self.clipboard_ready,
             "preview_supported": self.preview_supported,
@@ -2284,6 +2502,7 @@ mod tests {
         joined: Mutex<Vec<String>>,
         keyframes: Mutex<Vec<(String, String)>>,
         signals: Mutex<Vec<String>>,
+        audio: Mutex<Vec<(String, Vec<u8>)>>,
     }
 
     impl Transport for Recorder {
@@ -2318,6 +2537,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(String::from_utf8_lossy(message).into());
+            true
+        }
+
+        fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+            self.audio
+                .lock()
+                .unwrap()
+                .push((stream.into(), pcm.to_vec()));
             true
         }
     }
@@ -2496,6 +2723,9 @@ mod tests {
         }
         fn signal(&self, message: &[u8]) -> bool {
             self.0.signal(message)
+        }
+        fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+            self.0.send_audio(stream, pcm)
         }
     }
 
@@ -3195,6 +3425,144 @@ mod tests {
             frames += 1;
         }
         assert_eq!(frames, MAX_AUDIO_BYTES / 960);
+    }
+
+    const MICROPHONE_REQUEST_TYPE: i64 = 18;
+    const MICROPHONE_STATUS_TYPE: i64 = 19;
+
+    fn microphone_action(request_id: u32, state: MicrophoneState) -> RemoteAction {
+        RemoteAction {
+            payload: Payload::MicrophoneStatus(MicrophoneControl { request_id, state }),
+            ..RemoteAction::default()
+        }
+    }
+
+    fn feed_microphone_support(harness: &mut Harness) {
+        let mut hello = host_action(Vec::new());
+        if let Payload::HostInformation(info) = &mut hello.payload {
+            info.supports_microphone = true;
+        }
+        feed(harness, hello);
+    }
+
+    #[test]
+    fn microphone_sharing_follows_the_host_status() {
+        let mut harness = harness();
+        harness.connect();
+        assert_eq!(
+            harness.session.set_microphone(true),
+            Err(String::from("NOT_SUPPORTED"))
+        );
+        feed_microphone_support(&mut harness);
+        assert!(harness.session.microphone().supported);
+
+        harness.session.set_microphone(true).expect("request");
+        let view = harness.session.microphone();
+        assert!(view.pending && !view.active);
+        let requests = harness.controls(MICROPHONE_REQUEST_TYPE);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["microphone"]["state"], 1);
+        let request = requests[0]["microphone"]["request_id"].as_u64().unwrap() as u32;
+        assert!(request != 0);
+
+        // A late reply for another request is ignored.
+        feed(
+            &mut harness,
+            microphone_action(request.wrapping_add(1), MicrophoneState::Ready),
+        );
+        assert!(!harness.session.microphone().active);
+
+        feed(
+            &mut harness,
+            microphone_action(request, MicrophoneState::Ready),
+        );
+        let view = harness.session.microphone();
+        assert!(view.active && !view.pending);
+        assert!(harness.session.send_microphone_frame(&[0u8; 960]));
+        assert_eq!(harness.recorder.audio.lock().unwrap().len(), 1);
+
+        harness.session.set_microphone(false).expect("stop");
+        let off = harness
+            .controls(MICROPHONE_REQUEST_TYPE)
+            .pop()
+            .expect("stop request");
+        assert_eq!(off["microphone"]["request_id"], request);
+        assert_eq!(off["microphone"]["state"], 0);
+        assert!(!harness.session.microphone().active);
+        assert!(!harness.session.send_microphone_frame(&[0u8; 960]));
+    }
+
+    #[test]
+    fn a_busy_or_unavailable_host_stops_microphone_sharing() {
+        let mut harness = harness();
+        harness.connect();
+        feed_microphone_support(&mut harness);
+        for state in [MicrophoneState::Busy, MicrophoneState::Unavailable] {
+            harness.session.set_microphone(true).expect("request");
+            let request = harness.session.microphone().request_id;
+            feed(&mut harness, microphone_action(request, state));
+            let view = harness.session.microphone();
+            assert_eq!(view.state, state);
+            assert!(!view.active && !view.pending);
+            assert_eq!(view.request_id, 0);
+            let off = harness
+                .controls(MICROPHONE_REQUEST_TYPE)
+                .pop()
+                .expect("stop request");
+            assert_eq!(off["microphone"]["request_id"], request);
+            assert_eq!(off["microphone"]["state"], 0);
+        }
+    }
+
+    #[test]
+    fn an_unanswered_microphone_request_times_out() {
+        let mut harness = harness();
+        harness.connect();
+        feed_microphone_support(&mut harness);
+        harness.session.set_microphone(true).expect("request");
+        let request = harness.session.microphone().request_id;
+        harness
+            .session
+            .tick(Instant::now() + Duration::from_secs(6));
+        let view = harness.session.microphone();
+        assert!(!view.pending && !view.active);
+        assert_eq!(view.request_id, 0);
+        assert_eq!(view.error, "connection_timeout");
+        let off = harness
+            .controls(MICROPHONE_REQUEST_TYPE)
+            .pop()
+            .expect("stop request");
+        assert_eq!(off["microphone"]["request_id"], request);
+    }
+
+    #[test]
+    fn a_local_capture_failure_stops_microphone_sharing() {
+        let mut harness = harness();
+        harness.connect();
+        feed_microphone_support(&mut harness);
+        harness.session.set_microphone(true).expect("request");
+        let request = harness.session.microphone().request_id;
+        feed(
+            &mut harness,
+            microphone_action(request, MicrophoneState::Ready),
+        );
+        assert!(harness.session.microphone().active);
+        harness.session.microphone_failed("local_error");
+        let view = harness.session.microphone();
+        assert!(!view.active);
+        assert_eq!(view.error, "local_error");
+        assert_eq!(view.request_id, 0);
+        let off = harness
+            .controls(MICROPHONE_REQUEST_TYPE)
+            .pop()
+            .expect("stop request");
+        assert_eq!(off["microphone"]["request_id"], request);
+    }
+
+    #[test]
+    fn microphone_status_type_is_the_wire_value() {
+        let request = microphone_action(3, MicrophoneState::Busy);
+        assert_eq!(request.control_type() as i64, MICROPHONE_STATUS_TYPE);
     }
 
     #[test]

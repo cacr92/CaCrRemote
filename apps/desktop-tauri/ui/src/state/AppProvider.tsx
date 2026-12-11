@@ -389,6 +389,18 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     [api, showToast],
   );
 
+  const setMicrophone = useCallback(
+    (enabled: boolean) => {
+      api
+        .invoke<SessionSnapshot>("session_set_microphone", { enabled })
+        .then(applySessionSnapshot)
+        .catch((error) => {
+          showToast(String(error), true);
+        });
+    },
+    [api, applySessionSnapshot, showToast],
+  );
+
   const saveWheelSensitivity = useCallback(
     async (percent: number): Promise<boolean> => {
       try {
@@ -1417,6 +1429,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     stopSession,
     setControl,
     setAudio,
+    setMicrophone,
     saveWheelSensitivity,
     selectDisplay,
     changeResolution,

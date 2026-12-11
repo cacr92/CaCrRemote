@@ -58,13 +58,13 @@ use cacrremote_platform::{
 };
 use cacrremote_wire::constants::{
     CLIPBOARD_FILES_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
-    KEYBOARD_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
+    KEYBOARD_STREAM, MICROPHONE_STREAM, MOUSE_STREAM, WEB_CONTROL_STREAM,
 };
 use cacrremote_wire::cursor::HostPlatform;
 use cacrremote_wire::display_stream_id::make_display_stream_id;
 use cacrremote_wire::remote_action::{
-    HostDisplay, HostInfo, Payload, PrivacyCommand, PrivacyCommandFlag, PrivacyState,
-    PrivacyStatus, RemoteAction,
+    HostDisplay, HostInfo, MicrophoneControl, MicrophoneState, Payload, PrivacyCommand,
+    PrivacyCommandFlag, PrivacyState, PrivacyStatus, RemoteAction,
 };
 use cacrremote_wire::web_clipboard;
 use serde::Serialize;
@@ -391,6 +391,74 @@ impl AudioRequesters {
     fn remove(&mut self, controller: &str) -> bool {
         self.0.remove(controller);
         !self.0.is_empty()
+    }
+}
+
+/// Plays one controller's microphone into the host's virtual cable.
+#[derive(Default)]
+struct HostMicrophone {
+    output: Option<cacrremote_platform::microphone::VirtualMicrophone>,
+    controller: String,
+    request: u32,
+}
+
+impl HostMicrophone {
+    /// Applies one controller's request and returns the status to answer it.
+    fn request(&mut self, controller: &str, control: MicrophoneControl) -> MicrophoneControl {
+        let reply = |state| MicrophoneControl {
+            request_id: control.request_id,
+            state,
+        };
+        if control.state == MicrophoneState::Off {
+            if self.controller == controller {
+                self.close();
+            }
+            return reply(MicrophoneState::Off);
+        }
+        // One host plays one controller's microphone at a time.
+        if !self.controller.is_empty() && self.controller != controller {
+            return reply(MicrophoneState::Busy);
+        }
+        self.close();
+        match cacrremote_platform::microphone::VirtualMicrophone::open() {
+            Ok(output) => {
+                self.output = Some(output);
+                self.controller = controller.to_string();
+                self.request = control.request_id;
+                reply(MicrophoneState::Ready)
+            }
+            Err(_) => reply(MicrophoneState::Unavailable),
+        }
+    }
+
+    /// Queues received audio, reporting a broken cable stream once.
+    fn frame(&mut self, controller: &str, pcm: &[u8]) -> Option<MicrophoneControl> {
+        if self.controller != controller {
+            return None;
+        }
+        let output = self.output.as_mut()?;
+        if output.error().is_none() {
+            output.push(pcm);
+            return None;
+        }
+        let request = self.request;
+        self.close();
+        Some(MicrophoneControl {
+            request_id: request,
+            state: MicrophoneState::Unavailable,
+        })
+    }
+
+    fn disconnected(&mut self, controller: &str) {
+        if self.controller == controller {
+            self.close();
+        }
+    }
+
+    fn close(&mut self) {
+        self.output = None;
+        self.controller.clear();
+        self.request = 0;
     }
 }
 
@@ -1355,6 +1423,7 @@ enum Event {
     Signal(SignalStatus, String),
     Connection(ConnectionStatus, String),
     SignalMessage(Vec<u8>),
+    Audio(Vec<u8>, String, String),
     Data(Vec<u8>, String, String),
 }
 
@@ -1375,6 +1444,14 @@ impl PeerEvents for Events {
         let _ = self
             .tx
             .send(Event::Connection(status, remote_id.to_string()));
+    }
+
+    fn audio(&self, data: &[u8], remote_id: &str, source_id: &str) {
+        let _ = self.tx.send(Event::Audio(
+            data.to_vec(),
+            remote_id.to_string(),
+            source_id.to_string(),
+        ));
     }
 
     fn data(&self, data: &[u8], remote_id: &str, source_id: &str) {
@@ -1617,6 +1694,7 @@ fn spawn(
         };
         let mut audio = SpeakerCaptureController::new(Arc::new(platform_speaker), audio_sink);
         let mut audio_requesters = AudioRequesters::default();
+        let mut microphone = HostMicrophone::default();
         let mut manager = None;
         let lan_error = Arc::new(Mutex::new(String::new()));
         if let Some(runtime) = lan.as_ref() {
@@ -1814,6 +1892,7 @@ fn spawn(
                                 lock_on_disconnect.load(Ordering::Relaxed),
                             );
                             audio.set_enabled(audio_requesters.remove(&controller));
+                            microphone.disconnected(&controller);
                             privacy_policy.disconnected(&controller);
                             apply_privacy_admission(
                                 &privacy_policy,
@@ -1824,6 +1903,13 @@ fn spawn(
                         }
                         _ => {}
                     },
+                    Ok(Event::Audio(data, controller, stream)) => {
+                        if stream == MICROPHONE_STREAM {
+                            if let Some(status) = microphone.frame(&controller, &data) {
+                                send_microphone_status(&peers, &controller, status);
+                            }
+                        }
+                    }
                     Ok(Event::Data(data, controller, stream)) => {
                         if !trust.handle(&controller, &stream, &data, now)
                             && trust.allows(&controller)
@@ -1874,6 +1960,10 @@ fn spawn(
                                         audio.set_enabled(
                                             audio_requesters.update(&controller, enabled),
                                         );
+                                    }
+                                    DataOutcome::MicrophoneRequest(control) => {
+                                        let status = microphone.request(&controller, control);
+                                        send_microphone_status(&peers, &controller, status);
                                     }
                                     DataOutcome::PrivacyCommand(command) => {
                                         // Only a controller that advertised
@@ -1951,6 +2041,7 @@ fn spawn(
                         lock_request
                             .disconnected(&controller, lock_on_disconnect.load(Ordering::Relaxed));
                         audio.set_enabled(audio_requesters.remove(&controller));
+                        microphone.disconnected(&controller);
                         if notify {
                             let message = ControllerTrust::rejection_message(reason);
                             send_reliable(&peers, &controller, CONTROL_STREAM, message.as_bytes());
@@ -2256,6 +2347,22 @@ fn send_reliable(peers: &Arc<Mutex<PeerSet>>, controller: &str, stream: &str, da
     peer.is_some_and(|peer| peer.send_reliable_to(controller, stream, data))
 }
 
+/// Answers a controller's microphone request or failure with a status.
+fn send_microphone_status(
+    peers: &Arc<Mutex<PeerSet>>,
+    controller: &str,
+    status: MicrophoneControl,
+) {
+    let message = RemoteAction {
+        payload: Payload::MicrophoneStatus(status),
+        ..RemoteAction::default()
+    }
+    .to_json();
+    if !message.is_empty() {
+        send_reliable(peers, controller, CONTROL_STREAM, message.as_bytes());
+    }
+}
+
 /// Locks the screen on platforms with a ported screen-lock backend.
 #[cfg(target_os = "macos")]
 fn request_screen_lock() {
@@ -2457,6 +2564,7 @@ fn build_peer(
         peer.add_video_stream(&make_display_stream_id(display));
     }
     peer.add_audio_stream(AUDIO_STREAM);
+    peer.add_audio_stream(MICROPHONE_STREAM);
     for stream in [
         MOUSE_STREAM,
         KEYBOARD_STREAM,
@@ -2924,6 +3032,8 @@ fn host_information(displays: &[DisplaySpec], _fps: u32) -> HostInfo {
         supports_video_settings: false,
         supports_high_frame_rate: false,
         supports_text_input: true,
+        // The installer provides the virtual cable both backends play into.
+        supports_microphone: cfg!(any(target_os = "macos", target_os = "windows")),
         supports_relative_mouse: cacrremote_wire::remote_action::host_supports_relative_mouse(),
         supports_deskhub_preview: true,
         supports_deskhub_resolution: true,

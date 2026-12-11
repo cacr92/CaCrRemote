@@ -94,6 +94,17 @@ export interface SessionSnapshot {
   swapModifier: boolean;
   hostPlatform: string;
   textInput: boolean;
+  microphone: MicrophoneSnapshot;
+}
+
+export interface MicrophoneSnapshot {
+  supported: boolean;
+  /** `off`, `ready`, `busy` or `unavailable`. */
+  state: string;
+  pending: boolean;
+  active: boolean;
+  /** `local_error` or `connection_error` after a failed share. */
+  error: string;
 }
 
 export interface FilePushSnapshot {

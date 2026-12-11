@@ -38,6 +38,8 @@ pub mod macos_speaker;
 pub mod macos_system_info;
 #[cfg(target_os = "macos")]
 pub mod macos_update;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod microphone;
 pub mod nv12_scaler;
 pub mod privacy_controller;
 pub mod runtime_daemon;

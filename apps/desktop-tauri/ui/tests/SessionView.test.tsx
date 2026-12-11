@@ -79,6 +79,59 @@ describe("SessionView", () => {
     ).toBe(true);
   });
 
+  it("shares the microphone through the session command", async () => {
+    const pending = connectedSession({
+      microphone: {
+        supported: true,
+        state: "off",
+        pending: true,
+        active: false,
+        error: "",
+      },
+    });
+    const mock = createMockApi({
+      session_snapshot: connectedSession({
+        microphone: {
+          supported: true,
+          state: "off",
+          pending: false,
+          active: false,
+          error: "",
+        },
+      }),
+      session_set_microphone: pending,
+    });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    const control = await waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>("#session-control");
+      if (!found) throw new Error("control toggle missing");
+      return found;
+    });
+    await user.click(control);
+    const microphone = await waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>("#session-microphone");
+      if (!found) throw new Error("microphone button missing");
+      return found;
+    });
+    expect(microphone.disabled).toBe(false);
+    expect(microphone.textContent).toBe("共享麦克风");
+    await user.click(microphone);
+
+    await waitFor(() => {
+      expect(
+        mock.calls.some(
+          (call) =>
+            call.command === "session_set_microphone" && call.args?.enabled === true,
+        ),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(document.querySelector("#session-microphone")?.textContent).toBe("连接中…");
+    });
+  });
+
   it("passes the device ID and password to start_session", async () => {
     const mock = createMockApi({ start_session: connectedSession() });
     render(<App api={mock.api} />);

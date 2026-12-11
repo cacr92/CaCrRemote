@@ -17,7 +17,8 @@ use cacrremote_wire::display_resolution::{
 };
 use cacrremote_wire::display_stream_id::make_display_stream_id;
 use cacrremote_wire::remote_action::{
-    valid_video_settings, HostInfo, Payload, PrivacyCommand, RemoteAction, VideoSettings,
+    valid_video_settings, HostInfo, MicrophoneControl, Payload, PrivacyCommand, RemoteAction,
+    VideoSettings,
 };
 
 use crate::remote_input::{InputBackend, PushResult, RemoteInputDispatcher};
@@ -52,6 +53,7 @@ pub enum DataOutcome {
     PrivacyCommand(PrivacyCommand),
     VideoSettings(VideoSettings),
     AudioCapture(bool),
+    MicrophoneRequest(MicrophoneControl),
     DisplaySelected(i32),
     DisplayResolution(DisplayResolutionChange),
     HostInformation {
@@ -229,6 +231,9 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
                 DataOutcome::VideoSettings(settings)
             }
             Payload::AudioCapture(enabled) if control => DataOutcome::AudioCapture(enabled),
+            Payload::MicrophoneRequest(request) if control => {
+                DataOutcome::MicrophoneRequest(request)
+            }
             Payload::DisplayId(display) if control => {
                 self.selected_display = Some(display);
                 self.input.backend_mut().set_display(display);
@@ -306,7 +311,7 @@ impl<B: InputBackend, T: HostTransport, F: FrameSource> HostSession<B, T, F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cacrremote_wire::remote_action::{Key, KeyFlag, PrivacyCommandFlag};
+    use cacrremote_wire::remote_action::{Key, KeyFlag, MicrophoneState, PrivacyCommandFlag};
 
     #[derive(Default)]
     struct Input {
@@ -566,6 +571,40 @@ mod tests {
         }
         let text = RemoteAction {
             payload: Payload::AudioCapture(true),
+            ..RemoteAction::default()
+        }
+        .to_json();
+        assert_eq!(
+            host.data("peer", MOUSE_STREAM, text.as_bytes(), start),
+            DataOutcome::Ignored
+        );
+    }
+
+    #[test]
+    fn microphone_requests_are_surfaced_only_on_control() {
+        let start = Instant::now();
+        let (mut host, _frames) = session(1, 60);
+        host.controller_connected("peer");
+        for state in [MicrophoneState::Ready, MicrophoneState::Off] {
+            let request = MicrophoneControl {
+                request_id: 7,
+                state,
+            };
+            let text = RemoteAction {
+                payload: Payload::MicrophoneRequest(request),
+                ..RemoteAction::default()
+            }
+            .to_json();
+            assert_eq!(
+                host.data("peer", CONTROL_STREAM, text.as_bytes(), start),
+                DataOutcome::MicrophoneRequest(request)
+            );
+        }
+        let text = RemoteAction {
+            payload: Payload::MicrophoneRequest(MicrophoneControl {
+                request_id: 7,
+                state: MicrophoneState::Ready,
+            }),
             ..RemoteAction::default()
         }
         .to_json();

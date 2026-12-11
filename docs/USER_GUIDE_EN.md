@@ -16,7 +16,7 @@ Windows Setup prepares the Amyuni virtual display driver and standard VB-CABLE, 
 
 To check permission status in CaCrRemote, open **Settings → General → Privacy → Manage system permissions**. If the screen stays black or remote input stops working after an upgrade, see [macOS permission repair](FAQ.md#repair-macos-permissions).
 
-The same dialog shows whether the built-in virtual microphone is installed on the host Mac. [Set up the microphone on macOS](#macos-virtual-microphone)
+The macOS virtual microphone comes with the full installer, and Windows Setup prepares VB-CABLE. [See the microphone setup](#microphone-forwarding)
 
 <a id="quick-start"></a>
 
@@ -160,17 +160,18 @@ On a Windows 11 host, turn on the speaker in the session toolbar to hear apps, i
 
 ### Microphone forwarding
 
-Use your microphone in a call, recording, or browser app on the remote computer. The host currently needs a macOS desktop version of CaCrRemote that supports microphone forwarding; microphone capture on a Windows host is not implemented. You can also share from an Android or HarmonyOS phone or tablet.
+Use your microphone in a call, recording, or browser app on the remote computer. macOS and Windows desktop hosts are supported, and you can also share from an Android or HarmonyOS phone or tablet.
 
-1. **On the controller**, connect and click the microphone icon in the session toolbar. On mobile, open the floating session menu and tap **Share microphone**. Allow CaCrRemote to use the microphone if prompted. CaCrRemote uses the controller’s default audio input.
-2. **On the host**, open the app you want to use and select `CaCrRemote Microphone` in its microphone list. After enabling sharing on the controller, speak into its microphone and check that the host app’s input meter moves.
-3. **To stop sharing**, click the microphone icon again or disconnect. On mobile, entering the background or switching to view-only mode also stops sharing. Tap the microphone control to share again. Sharing starts off in every new session. One controller at a time can share a microphone with a host. The speaker button separately controls the audio you hear from the host.
+1. **On the controller**, connect and click the microphone button in the session toolbar (it changes to **Stop sharing microphone** while active). On mobile, open the floating session menu and tap **Share microphone**. Allow CaCrRemote to use the microphone if prompted. CaCrRemote uses the controller’s default audio input.
+2. **On the host**, open the app you want to use and select the device listed below in its microphone list. After enabling sharing on the controller, speak into its microphone and check that the host app’s input meter moves.
+3. **To stop sharing**, click the microphone button again or disconnect. On mobile, entering the background or switching to view-only mode also stops sharing. Tap the microphone control to share again. Sharing starts off in every new session. One controller at a time can share a microphone with a host. The speaker button separately controls the audio you hear from the host.
 
-When the last controller disconnects, CaCrRemote removes the virtual microphone it created.
+CaCrRemote does not change the default recording device on a Windows host automatically; select `CABLE Output` in the host app when needed. When sharing stops or the last controller disconnects, CaCrRemote releases the audio stream but leaves the virtual driver installed for the next session.
 
 | Host | Microphone to select in the host app | First-time setup |
 | --- | --- | --- |
 | macOS | `CaCrRemote Microphone` | The CaCrRemote installer includes the virtual microphone. |
+| Windows | `CABLE Output (VB-Audio Virtual Cable)` | Windows Setup prepares VB-CABLE. If the device is missing, run the CaCrRemote installer again and complete the audio driver setup. VB-CABLE is donationware from VB-Audio. [Support the author or buy a license](https://vb-audio.com/Cable/). |
 
 <a id="macos-virtual-microphone"></a>
 
@@ -178,8 +179,8 @@ When the last controller disconnects, CaCrRemote removes the virtual microphone 
 
 Open macOS **System Settings → Sound → Input**. If `CaCrRemote Microphone` is listed, select it in the meeting or recording app. **When connecting to the same Mac for a test**, keep the physical microphone as the system default input and select `CaCrRemote Microphone` only in the recording app.
 
-- **The microphone is not installed.** At startup, CaCrRemote opens the System permissions dialog. Click **Install** next to **Built-in virtual microphone** and authorize the installer. You can choose **Later** and return to **Settings → General → Privacy → Manage system permissions** in CaCrRemote.
-- **CaCrRemote shows “Installed,” but Sound → Input does not list the device.** Try restarting the audio service on the host Mac. This briefly interrupts all audio on that Mac, so finish any calls or recordings before running this command in Terminal.
+- **The virtual microphone is not listed.** Reinstall CaCrRemote with the full installer; it includes the `CaCrRemote Microphone` HAL driver, while the portable edition does not. Reopen the recording app afterwards.
+- **It was installed, but Sound → Input does not list the device.** Try restarting the audio service on the host Mac. This briefly interrupts all audio on that Mac, so finish any calls or recordings before running this command in Terminal.
 
   ```sh
   sudo killall coreaudiod
@@ -187,7 +188,11 @@ Open macOS **System Settings → Sound → Input**. If `CaCrRemote Microphone` i
 
   Once the device appears in **Sound → Input**, reopen the recording app and select `CaCrRemote Microphone`. If the system still does not list the device, restart the Mac.
 
-When sharing stops or the controller disconnects, CaCrRemote removes the devices it created. If you created the virtual microphone manually using the earlier guide, CaCrRemote reuses it and leaves it available.
+When sharing stops or the controller disconnects, CaCrRemote releases the audio stream without uninstalling the driver; the next session can use it right away.
+
+#### Select the microphone on a Windows host
+
+Select `CABLE Output (VB-Audio Virtual Cable)` in the host app’s microphone list. Windows Setup prepares VB-CABLE; if the device is missing, run the CaCrRemote installer again and complete the audio driver setup, then confirm that both `CABLE Input` and `CABLE Output` are enabled under **Settings → System → Sound** in Windows. CaCrRemote does not switch the default recording device automatically; choose it manually when needed.
 
 ### Browse directories and transfer files
 
@@ -391,8 +396,6 @@ The Windows desktop client captures with Windows Graphics Capture (falling back 
 ### Not available in the current build
 
 The current Rust desktop build does **not** provide a Windows service, pre-sign-in access, or secure-desktop control. Remote control of the Windows sign-in screen, lock screen, or secure desktop, and automatic unlock with the Windows account password, are therefore unavailable. Auto Start launches the client after that user signs in, and the daemon restarts it one second after an abnormal exit. Connect after the host user has signed in and CaCrRemote is running.
-
-Microphone capture on a Windows host is also not implemented; microphone forwarding currently depends on a macOS host.
 
 The optional data removal checkbox in the Windows uninstaller deletes the machine device ID and its local access password, trusted devices, and the current user's settings and connection history. Remote connection passwords saved in Windows Credential Manager may remain. After a clean uninstall, a fresh registration assigns a new device ID and password.
 

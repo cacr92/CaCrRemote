@@ -1007,3 +1007,35 @@ usbmmidd 虚拟显示器。Windows 专属单测覆盖参数顺序与显示模式
 145 项 macOS 单测、桌面 47 项单测 + 1 项集成测试通过，
 `x86_64-pc-windows-msvc` 交叉 clippy 通过；CCD 隔离、最大化窗口恢复、
 热插拔与真实显示器拔插仍需 Windows 实机验证。
+
+## ADR-036 麦克风透传：控制器状态机 + cpal 采集与虚拟声卡播放
+
+**状态**：已接受（2026-12-11）
+
+**背景**：原 C++ 桌面端由 `microphone_runtime`、`microphone_capture` 与
+`virtual_microphone` 实现控制端采集、10ms/48kHz 单声道 PCM 经 MiniRTC 发送、
+被控端写入虚拟声卡。迁移后需要保持与移动端一致的线格式，同时不引回 SDL 音频依赖。
+
+**决策**：
+- 控制器侧状态机放在 `cacrremote-controller::controller_session`：
+  `set_microphone` 发送 `MicrophoneRequest`（request_id 从 1 递增），收到匹配的
+  `MicrophoneStatus::Ready` 才进入 active；`Busy`/`Unavailable` 立即停止并回 `Off`；
+  `Off` 或超时（macOS 5s、Windows 150s）清除请求。`MicrophoneView` 进入会话快照，
+  供窗口显示待定/占用/不可用/错误状态。
+- 采集与播放放在 `cacrremote-platform::microphone`，用 `cpal`（macOS CoreAudio /
+  Windows WASAPI）替代原 SDL 音频：采集按设备默认格式读取，混为单声道并流式
+  重采样到 48kHz，按 480 样本（960 字节）切帧；播放把 48kHz 单声道 PCM 重采样到
+  虚拟声卡格式。两端队列上限 250ms，积压时丢弃旧语音。
+- 虚拟声卡沿用安装包提供的设备：macOS 为 `CaCrRemote Microphone`（兼容旧名
+  `CrossDesk Microphone`），Windows 为 VB-CABLE 的 `CABLE Input` 播放端点
+  （兼容 16 通道备用引脚）。驱动由完整安装包安装，运行时不再自动安装；被控端
+  只负责打开/关闭音频流。
+- 被控端同一时刻只接受一个控制端的麦克风：其他控制端请求回 `Busy`；控制端断开、
+  拒绝准入或音频流出错时释放虚拟声卡并通知 `Unavailable`。
+- 会话页以按钮切换共享；`HostInformation` 的 `supports_microphone` 在 macOS/Windows
+  被控端为 true。
+
+**后果**：与 C++ 桌面端和移动端的线格式一致。控制器 5 项、平台 12 项、`host_session`
+1 项与桌面 UI 1 项单测通过，macOS 与 `x86_64-pc-windows-msvc` 交叉 clippy 通过；
+真实设备采集、TCC 权限、VB-CABLE 播放，以及被控端默认录音设备切换（本次未移植
+`SessionMicrophoneDefaults`，文档要求手动选择 `CABLE Output`）仍需实机验证。

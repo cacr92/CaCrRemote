@@ -609,6 +609,14 @@ fn session_set_audio(state: tauri::State<'_, AppState>, enabled: bool) {
 }
 
 #[tauri::command]
+fn session_set_microphone(
+    state: tauri::State<'_, AppState>,
+    enabled: bool,
+) -> Result<session::SessionSnapshot, String> {
+    state.session.set_microphone(enabled)
+}
+
+#[tauri::command]
 fn session_set_control(state: tauri::State<'_, AppState>, enabled: bool) -> Result<(), String> {
     state.session.with(|session| session.set_control(enabled))
 }
@@ -1814,6 +1822,7 @@ pub fn run() {
             subscribe_frames,
             subscribe_audio,
             session_set_audio,
+            session_set_microphone,
             session_set_control,
             session_pointer,
             session_wheel,

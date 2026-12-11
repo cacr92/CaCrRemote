@@ -74,6 +74,7 @@ export interface AppContextValue {
   stopSession(): Promise<void>;
   setControl(enabled: boolean): void;
   setAudio(enabled: boolean): void;
+  setMicrophone(enabled: boolean): void;
   saveWheelSensitivity(percent: number): Promise<boolean>;
   selectDisplay(index: number): void;
   changeResolution(index: number): void;

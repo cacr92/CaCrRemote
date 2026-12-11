@@ -1388,11 +1388,13 @@ impl ConfigCenter {
             return false;
         };
         self.set_network_access(enable_ip, ip_only);
-        self.set_self_hosted(self_hosted);
-        self.set_proxy_settings(proxy);
+        // The endpoint must be in place before enabling a self-hosted server.
         self.ini.set(SECTION, "signal_server_host", server);
         self.signal_server_host = server.to_string();
-        self.set_server_port(port as i32);
+        self.ini.set_long(SECTION, "signal_server_port", port);
+        self.signal_server_port = port as i32;
+        self.set_self_hosted(self_hosted);
+        self.set_proxy_settings(proxy);
         self.set_turn_mode(turn);
         self.set_video_encode_format(format);
         self.set_trusted_devices_only(host.get_bool(SECTION, "trusted_devices_only", false));
@@ -2271,6 +2273,124 @@ mod tests {
         std::fs::write(&path, "[Settings]\nprivacy_black_screen = true\n").unwrap();
         config.load(LoadMode::ReadOnly).unwrap();
         assert_eq!(config.privacy_screen_mode(), PrivacyScreenMode::Black);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn shared_host_config_round_trips_host_preferences() {
+        let (mut host, host_path) = center("shared-export");
+        std::fs::write(
+            &host_path,
+            "[Settings]\n\
+             enable_self_hosted = true\n\
+             signal_server_host = example.org\n\
+             signal_server_port = 9443\n\
+             turn_mode = 3\n\
+             video_encode_format = 3\n\
+             trusted_devices_only = true\n\
+             lock_on_disconnect = true\n\
+             desktop_realtime_rate_control = false\n\
+             direct_start_bitrate_bps = 3000000\n\
+             relay_start_bitrate_bps = 1000000\n\
+             disable_receiver_padding_probing = false\n\
+             language = 1\n\
+             privacy_black_screen = true\n\
+             save_remote_previews = true\n",
+        )
+        .unwrap();
+        host.load(LoadMode::ReadOnly).unwrap();
+        let exported = host.export_shared_host_config(Some(true), Some(false));
+
+        let (mut target, target_path) = center("shared-apply");
+        assert!(target.set_language(Language::English));
+        assert!(target.set_privacy_screen(true));
+        assert!(target.set_save_remote_previews(true));
+        assert!(target.apply_shared_host_config(&exported, true, true));
+
+        assert!(target.is_self_hosted());
+        assert_eq!(target.signal_server_host(), "example.org");
+        assert_eq!(target.signal_server_port(), 9443);
+        assert_eq!(target.turn_mode(), TurnMode::ForceTcp);
+        assert_eq!(target.video_encode_format(), VideoEncodeFormat::H264);
+        assert!(target.is_trusted_devices_only());
+        assert!(target.is_lock_on_disconnect());
+        assert!(!target.is_desktop_realtime_rate_control_enabled());
+        assert_eq!(target.direct_start_bitrate_bps(), 3_000_000);
+        assert_eq!(target.relay_start_bitrate_bps(), 1_000_000);
+        assert!(!target.disable_receiver_padding_probing);
+        // The imported document carried the IP policy for a bootstrap.
+        assert!(target.is_ip_direct_only());
+        assert!(target.is_ip_direct_enabled());
+        // Local-only choices are neither exported nor imported.
+        assert_eq!(target.language(), Language::English);
+        assert!(!target.is_privacy_screen_enabled());
+        assert!(!target.is_save_remote_previews());
+        let _ = std::fs::remove_dir_all(host_path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(target_path.parent().unwrap());
+    }
+
+    #[test]
+    fn shared_host_config_keeps_local_network_policy_unless_imported() {
+        let (mut host, host_path) = center("shared-local");
+        std::fs::write(
+            &host_path,
+            "[Settings]\nenable_ip_direct = true\nip_direct_only = false\n",
+        )
+        .unwrap();
+        host.load(LoadMode::ReadOnly).unwrap();
+        let exported = host.export_shared_host_config(None, None);
+        assert!(exported.contains("shared_lan_policy = true"));
+
+        let (mut target, target_path) = center("shared-local-target");
+        assert!(target.set_network_access(false, true));
+        assert!(target.apply_shared_host_config(&exported, false, false));
+        assert!(target.is_ip_direct_only());
+        assert!(!target.enable_ip_direct);
+
+        // An applied LAN availability update imports the host's enable flag.
+        assert!(target.apply_shared_host_config(&exported, false, true));
+        assert!(target.is_ip_direct_only());
+        assert!(target.enable_ip_direct);
+        let _ = std::fs::remove_dir_all(host_path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(target_path.parent().unwrap());
+    }
+
+    #[test]
+    fn shared_host_config_rejects_stale_or_invalid_documents() {
+        let (mut config, path) = center("shared-reject");
+        load_repair(&mut config);
+        assert!(!config.apply_shared_host_config(
+            "[Settings]\nsignal_server_port = 9443\n",
+            false,
+            false
+        ));
+        assert!(!config.apply_shared_host_config(
+            "[Settings]\nshared_identity_config_version = 1\nturn_mode = 9\n",
+            false,
+            false
+        ));
+        assert!(!config.apply_shared_host_config(
+            "[Settings]\nshared_identity_config_version = 1\nvideo_encode_format = 9\n",
+            false,
+            false
+        ));
+        assert!(!config.apply_shared_host_config(
+            "[Settings]\nshared_identity_config_version = 1\n\
+             network_proxy_mode = 2\nnetwork_proxy_url = not a proxy\n",
+            false,
+            false
+        ));
+        assert!(!config.apply_shared_host_config(
+            "[Settings]\nshared_identity_config_version = 1\n\
+             enable_self_hosted = true\nsignal_server_host = \n",
+            false,
+            false
+        ));
+        assert!(config.apply_shared_host_config(
+            "[Settings]\nshared_identity_config_version = 1\n",
+            false,
+            false
+        ));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

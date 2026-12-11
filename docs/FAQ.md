@@ -43,7 +43,8 @@ tccutil reset Accessibility com.cacr92.cacrremote
 
 - **没有麦克风图标。** 在控制端打开会话工具栏或移动端悬浮菜单，确认已关闭仅观看，且被控电脑和控制端的 CaCrRemote 都支持麦克风透传。
 - **有图标，但录不到声音。** 在控制端开启麦克风共享，确认系统默认麦克风有输入，并允许 CaCrRemote 访问它。然后在被控端的会议或录音应用中选对应的虚拟麦克风。[各系统的输入设备名称](USER_GUIDE.md#microphone-forwarding)
-- **被控 Mac 提示虚拟麦克风不可用。** 先到 macOS **系统设置 → 声音 → 输入** 查找 `CaCrRemote Microphone`。如果缺少设备，按安装状态处理。[检查被控 Mac 的虚拟麦克风](USER_GUIDE.md#macos-virtual-microphone)
+- **被控 Mac 提示虚拟麦克风不可用。** 先到 macOS **系统设置 → 声音 → 输入** 查找 `CaCrRemote Microphone`。如果缺少设备，请用完整安装包重新安装 CaCrRemote。[检查被控 Mac 的虚拟麦克风](USER_GUIDE.md#macos-virtual-microphone)
+- **被控 Windows 提示虚拟麦克风不可用。** 在 Windows **设置 → 系统 → 声音** 中确认 `CABLE Input` 和 `CABLE Output` 已启用；缺少设备时重新运行 CaCrRemote 安装程序完成 VB-CABLE 安装。CaCrRemote 不会自动切换默认录音设备，请在录音应用中手动选择 `CABLE Output`。
 
 ## Windows 锁屏或登录界面无法操作
 
@@ -109,7 +110,8 @@ iOS 客户端需自行构建并签名后才能装到设备上，可通过 Xcode 
 | Black screen / no input on macOS | Grant Screen Recording and Accessibility, then reopen the app. Release updates with compatible signing identities normally retain permissions. For migration or stale grants, see [macOS permission repair](#repair-macos-permissions). |
 | Microphone icon missing | Open the session toolbar or the mobile floating menu and turn off view-only mode. Both the controller and the desktop host need a version that supports microphone forwarding. |
 | Host app receives no microphone audio | Enable microphone sharing on the controller and check its default input and microphone permission. Select the virtual microphone in the host app. [Device names by platform](USER_GUIDE_EN.md#microphone-forwarding) |
-| Virtual microphone unavailable on a Mac host | Look for `CaCrRemote Microphone` in **System Settings → Sound → Input** on that Mac. [Check the Mac host’s virtual microphone](USER_GUIDE_EN.md#macos-virtual-microphone) |
+| Virtual microphone unavailable on a Mac host | Look for `CaCrRemote Microphone` in **System Settings → Sound → Input** on that Mac; if it is missing, reinstall CaCrRemote with the full installer. [Check the Mac host’s virtual microphone](USER_GUIDE_EN.md#macos-virtual-microphone) |
+| Virtual microphone unavailable on a Windows host | Make sure `CABLE Input` and `CABLE Output` are enabled under **Settings → System → Sound**; if they are missing, run the CaCrRemote installer again to set up VB-CABLE. CaCrRemote does not change the default recording device automatically; select `CABLE Output` in the recording app. |
 | Cannot control a Windows lock screen or sign-in screen | Not available in the current Rust desktop build: there is no Windows service, pre-sign-in access, or secure-desktop control. Connect after the host user has signed in and CaCrRemote is running. Locking on disconnect uses the local lock API and still works. |
 | Chinese double quotes disappear with Baidu Pinyin on a Windows host | Check whether the privacy screen is on. Its local input guard blocks the keystrokes Baidu Pinyin 6.1.13.13 generates to complete paired quotes. To keep the screen private, switch to Microsoft Pinyin on the host or paste the quotes if clipboard sync is already enabled. If the privacy screen was off, report which computer switched input methods, the affected app, and both CaCrRemote versions. |
 | Privacy screen does not activate for a mobile connection | Use **Privacy screen** in the native mobile floating menu. Update both clients if the entry is missing. Automatic activation also requires the host setting and a supported user desktop; older or Web controllers connected at the same time may prevent it. Locking on disconnect is separate. |

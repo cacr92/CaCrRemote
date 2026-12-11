@@ -12,9 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cacrremote_controller::controller_session::{
-    ConnectionStatus as SessionConnection, ControllerSession, FilePushProgress, NetStatus,
-    SessionCallbacks, SessionOptions, SignalStatus as SessionSignal, Transport,
-    TraversalMode as SessionTraversal,
+    microphone_state_name, ConnectionStatus as SessionConnection, ControllerSession,
+    FilePushProgress, NetStatus, SessionCallbacks, SessionOptions, SignalStatus as SessionSignal,
+    Transport, TraversalMode as SessionTraversal,
 };
 use cacrremote_controller::device_trust::DeviceTrustIdentity;
 use cacrremote_controller::frame_image::nv12_to_rgba;
@@ -39,7 +39,7 @@ use cacrremote_minirtc::{
 };
 use cacrremote_wire::constants::{
     AUDIO_STREAM, CLIPBOARD_STREAM, CONTROL_STREAM, DATA_STREAM, FILE_FEEDBACK_STREAM, FILE_STREAM,
-    KEYBOARD_STREAM, MOUSE_STREAM,
+    KEYBOARD_STREAM, MICROPHONE_STREAM, MOUSE_STREAM,
 };
 use cacrremote_wire::cursor::HostPlatform;
 use serde::Serialize;
@@ -78,6 +78,23 @@ pub struct SessionSnapshot {
     pub host_platform: String,
     /// The host injects layout-resolved text, so text chords can use it.
     pub text_input: bool,
+    /// Microphone sharing state for the session toolbar.
+    pub microphone: MicrophoneSnapshot,
+}
+
+/// Microphone sharing state shown by the window.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MicrophoneSnapshot {
+    pub supported: bool,
+    /// `off`, `ready`, `busy` or `unavailable`.
+    pub state: String,
+    /// A request is waiting for the host's status.
+    pub pending: bool,
+    /// The host accepted; this controller's input is being forwarded.
+    pub active: bool,
+    /// `local_error` or `connection_error` after a failed share.
+    pub error: String,
 }
 
 /// One remote display the controller may switch to.
@@ -454,6 +471,7 @@ impl Session {
         });
         let peer = Peer::new(&peer_config, events).map_err(|error| error.to_string())?;
         peer.add_audio_stream(AUDIO_STREAM);
+        peer.add_audio_stream(MICROPHONE_STREAM);
         peer.add_data_stream(DATA_STREAM, false);
         for stream in [
             MOUSE_STREAM,
@@ -653,6 +671,13 @@ impl Session {
     /// Remote audio is streamed only while the window asks for it.
     pub fn set_audio(&self, enabled: bool) {
         self.audio_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Starts or stops forwarding this controller's microphone to the host.
+    pub fn set_microphone(&self, enabled: bool) -> Result<SessionSnapshot, String> {
+        let mut session = self.inner.lock().map_err(|_| "Session unavailable")?;
+        session.set_microphone(enabled)?;
+        Ok(snapshot_with_remote_id(&session, &self.remote_id))
     }
 
     pub fn subscribe(&self, channel: Channel<Response>) {
@@ -935,6 +960,14 @@ impl DirectPeer {
                 .unwrap_or(false)
         })
     }
+
+    fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+        self.peer().is_some_and(|peer| {
+            peer.lock()
+                .map(|peer| peer.send_audio(stream, pcm))
+                .unwrap_or(false)
+        })
+    }
 }
 
 impl LanPeer for DirectPeer {
@@ -1039,6 +1072,10 @@ impl Transport for DirectTransport {
 
     fn send(&self, stream: &str, payload: &[u8]) -> bool {
         self.peer.send_reliable(stream, payload)
+    }
+
+    fn send_audio(&self, stream: &str, pcm: &[u8]) -> bool {
+        self.peer.send_audio(stream, pcm)
     }
 
     fn request_video_keyframe(&self, _device: &str, stream: &str) {
@@ -1262,6 +1299,7 @@ fn spawn_ticker(
 ) {
     thread::spawn(move || {
         let mut direct = direct;
+        let mut microphone_capture = None;
         let mut last_status = Instant::now() - STATUS_INTERVAL;
         let mut last_push = FilePushSnapshot::default();
         loop {
@@ -1285,6 +1323,7 @@ fn spawn_ticker(
                 chunked,
                 file_progress,
                 audio_frames,
+                microphone,
                 first_connection,
             ) = {
                 let Ok(mut session) = inner.lock() else {
@@ -1339,6 +1378,7 @@ fn spawn_ticker(
                 while let Some(frame) = session.take_audio() {
                     audio_frames.push(frame.pcm);
                 }
+                let microphone = session.microphone();
                 let frame = session.take_frame(None).and_then(|frame| {
                     let rgba = nv12_to_rgba(&frame.nv12, frame.width, frame.height)?;
                     let mut payload = Vec::with_capacity(8 + rgba.len());
@@ -1366,9 +1406,49 @@ fn spawn_ticker(
                     chunked,
                     file_progress,
                     audio_frames,
+                    microphone,
                     first_connection,
                 )
             };
+            if microphone.active {
+                if microphone_capture.is_none() {
+                    match cacrremote_platform::microphone::MicrophoneCapture::start() {
+                        Ok(capture) => microphone_capture = Some(capture),
+                        Err(_) => {
+                            if let Ok(mut session) = inner.lock() {
+                                session.microphone_failed("local_error");
+                            }
+                        }
+                    }
+                }
+                if let Some(capture) = microphone_capture.as_mut() {
+                    if capture.error().is_some() {
+                        microphone_capture = None;
+                        if let Ok(mut session) = inner.lock() {
+                            session.microphone_failed("local_error");
+                        }
+                    } else {
+                        let frames = capture.drain();
+                        let sent = frames.is_empty()
+                            || inner
+                                .lock()
+                                .map(|session| {
+                                    frames
+                                        .iter()
+                                        .all(|frame| session.send_microphone_frame(frame))
+                                })
+                                .unwrap_or(false);
+                        if !sent {
+                            microphone_capture = None;
+                            if let Ok(mut session) = inner.lock() {
+                                session.microphone_failed("connection_error");
+                            }
+                        }
+                    }
+                }
+            } else {
+                microphone_capture = None;
+            }
             viewer.update(connected, control, chunked);
             if let Some(controller) = clipboard.lock().ok().and_then(|slot| slot.clone()) {
                 viewer.pump(&controller, &packets, chunked, now);
@@ -1626,6 +1706,16 @@ fn snapshot_of(session: &ControllerSession) -> SessionSnapshot {
         swap_modifier: connected && macos_modifier_swap::applies_to(session.host_platform()),
         host_platform: status["platform"].as_str().unwrap_or("unknown").to_string(),
         text_input: status["text_input"].as_bool().unwrap_or(false),
+        microphone: {
+            let microphone = session.microphone();
+            MicrophoneSnapshot {
+                supported: microphone.supported,
+                state: microphone_state_name(microphone.state).to_string(),
+                pending: microphone.pending,
+                active: microphone.active,
+                error: microphone.error,
+            }
+        },
     }
 }
 
