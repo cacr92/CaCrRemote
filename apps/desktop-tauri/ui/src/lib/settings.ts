@@ -9,6 +9,7 @@ export interface SettingsForm {
   signalServerPort: string;
   selfHosted: boolean;
   videoEncodeFormat: number;
+  forceRelay: boolean;
   desktopRealtimeRateControl: boolean;
   proxyMode: number;
   proxyUrl: string;
@@ -39,6 +40,7 @@ export function settingsToForm(settings: SettingsDto): SettingsForm {
     signalServerPort: String(settings.signalServerPort),
     selfHosted: settings.selfHosted,
     videoEncodeFormat: settings.videoEncodeFormat,
+    forceRelay: settings.forceRelay,
     desktopRealtimeRateControl: settings.desktopRealtimeRateControl,
     proxyMode: settings.proxyMode,
     proxyUrl: settings.proxyUrl,
@@ -69,6 +71,7 @@ export function formToSettings(form: SettingsForm, settings: SettingsDto): Setti
     signalServerPort: Number(form.signalServerPort) || settings.signalServerPort,
     selfHosted: form.selfHosted,
     videoEncodeFormat: Number(form.videoEncodeFormat),
+    forceRelay: form.forceRelay,
     desktopRealtimeRateControl: form.desktopRealtimeRateControl,
     proxyMode: Number(form.proxyMode),
     proxyUrl: form.proxyUrl.trim(),

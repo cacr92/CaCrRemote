@@ -61,6 +61,17 @@ const MAX_AUDIO_BYTES: usize = 96_000;
 /// Largest PCM callback payload.
 const MAX_AUDIO_FRAME: usize = 11_520;
 
+/// How the peer may use TURN; mirrors the host's saved `turn_mode`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RelayMode {
+    #[default]
+    AutoUdpTcp,
+    Disabled,
+    ForceUdp,
+    ForceTcp,
+    ForceUdpTcp,
+}
+
 /// Controller connection settings; defaults match the CLI.
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
@@ -79,6 +90,7 @@ pub struct SessionOptions {
     pub network_proxy: String,
     pub proxy_username: String,
     pub proxy_credential: String,
+    pub relay_mode: RelayMode,
 }
 
 impl Default for SessionOptions {
@@ -99,6 +111,7 @@ impl Default for SessionOptions {
             network_proxy: String::new(),
             proxy_username: String::new(),
             proxy_credential: String::new(),
+            relay_mode: RelayMode::AutoUdpTcp,
         }
     }
 }

@@ -13,13 +13,14 @@ use std::time::{Duration, Instant};
 
 use cacrremote_controller::controller_session::{
     microphone_state_name, ConnectionStatus as SessionConnection, ControllerSession,
-    FilePushProgress, NetStatus, SessionCallbacks, SessionOptions, SignalStatus as SessionSignal,
-    Transport, TraversalMode as SessionTraversal,
+    FilePushProgress, NetStatus, RelayMode, SessionCallbacks, SessionOptions,
+    SignalStatus as SessionSignal, Transport, TraversalMode as SessionTraversal,
 };
 use cacrremote_controller::device_trust::DeviceTrustIdentity;
 use cacrremote_controller::frame_image::nv12_to_rgba;
 use cacrremote_controller::macos_modifier_swap;
 use cacrremote_core::clipboard_controller::ClipboardController;
+use cacrremote_core::config_center::TurnMode as ConfigTurnMode;
 use cacrremote_core::config_center::{ConfigCenter, ProxyMode, ProxySettings};
 use cacrremote_core::credential_store::{self, Secret};
 use cacrremote_core::history_record::{HistoryRecord, LanTarget, RecordKind, RECORD_VERSION};
@@ -1762,6 +1763,12 @@ pub fn controller_options(config: &ConfigCenter, log_directory: &str) -> Session
         network_proxy: settings.url.clone(),
         proxy_username: settings.username.clone(),
         proxy_credential: settings.credential.clone(),
+        relay_mode: match config.turn_mode() {
+            ConfigTurnMode::Disabled => RelayMode::Disabled,
+            ConfigTurnMode::AutoUdpTcp => RelayMode::AutoUdpTcp,
+            ConfigTurnMode::ForceUdp => RelayMode::ForceUdp,
+            ConfigTurnMode::ForceTcp => RelayMode::ForceTcp,
+        },
         ..SessionOptions::default()
     }
 }

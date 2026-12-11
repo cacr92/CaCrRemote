@@ -19,6 +19,7 @@ const EMPTY_SETTINGS: SettingsDto = {
   videoEncodeFormat: 0,
   directStartBitrateBps: 0,
   relayStartBitrateBps: 0,
+  forceRelay: false,
   desktopRealtimeRateControl: false,
   proxyMode: 0,
   proxyUrl: "",
@@ -170,6 +171,15 @@ export function SettingsView() {
               id="ip-only"
               checked={form.ipDirectOnly}
               onChange={(event) => update("ipDirectOnly", event.target.checked)}
+            />
+          </label>
+          <label className="row">
+            <span data-i18n="强制中继连接">{t("强制中继连接")}</span>
+            <input
+              type="checkbox"
+              id="force-relay"
+              checked={form.forceRelay}
+              onChange={(event) => update("forceRelay", event.target.checked)}
             />
           </label>
           <label className="field">

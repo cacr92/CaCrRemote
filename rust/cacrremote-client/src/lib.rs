@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use cacrremote_controller::controller_session::{
-    ConnectionStatus as SessionConnection, ControllerSession, NetStatus, SessionOptions,
+    ConnectionStatus as SessionConnection, ControllerSession, NetStatus, RelayMode, SessionOptions,
     SignalStatus as SessionSignal, Transport, TraversalMode as SessionTraversal,
 };
 use cacrremote_minirtc::{
@@ -36,7 +36,13 @@ pub fn controller_peer_config(options: &SessionOptions) -> PeerConfig {
         hardware_acceleration: options.hardware_acceleration,
         native_video_output: false,
         enable_srtp: true,
-        turn_mode: TurnMode::AutoUdpTcp,
+        turn_mode: match options.relay_mode {
+            RelayMode::AutoUdpTcp => TurnMode::AutoUdpTcp,
+            RelayMode::Disabled => TurnMode::Disabled,
+            RelayMode::ForceUdp => TurnMode::ForceUdp,
+            RelayMode::ForceTcp => TurnMode::ForceTcp,
+            RelayMode::ForceUdpTcp => TurnMode::ForceUdpTcp,
+        },
         codec: VideoCodec::H264,
         ..PeerConfig::default()
     };
@@ -227,7 +233,7 @@ impl Transport for PeerTransport {
 #[cfg(test)]
 mod tests {
     use super::controller_peer_config;
-    use cacrremote_controller::controller_session::SessionOptions;
+    use cacrremote_controller::controller_session::{RelayMode, SessionOptions};
     use cacrremote_minirtc::{TurnMode, VideoCodec};
 
     #[test]
@@ -247,5 +253,23 @@ mod tests {
         assert!(peer.enable_srtp);
         assert!(!peer.native_video_output);
         assert!(peer.proxy.is_none());
+    }
+
+    #[test]
+    fn the_saved_relay_mode_reaches_the_peer() {
+        let modes = [
+            (RelayMode::AutoUdpTcp, TurnMode::AutoUdpTcp),
+            (RelayMode::Disabled, TurnMode::Disabled),
+            (RelayMode::ForceUdp, TurnMode::ForceUdp),
+            (RelayMode::ForceTcp, TurnMode::ForceTcp),
+            (RelayMode::ForceUdpTcp, TurnMode::ForceUdpTcp),
+        ];
+        for (relay_mode, turn_mode) in modes {
+            let options = SessionOptions {
+                relay_mode,
+                ..SessionOptions::default()
+            };
+            assert_eq!(controller_peer_config(&options).turn_mode, turn_mode);
+        }
     }
 }

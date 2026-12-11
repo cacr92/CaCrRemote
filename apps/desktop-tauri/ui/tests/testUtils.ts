@@ -35,6 +35,7 @@ export const sampleSettings: SettingsDto = {
   videoEncodeFormat: 1,
   directStartBitrateBps: 2_500_000,
   relayStartBitrateBps: 1_500_000,
+  forceRelay: false,
   desktopRealtimeRateControl: true,
   proxyMode: 2,
   proxyUrl: "  proxy.example:8080  ",

@@ -8,6 +8,7 @@ export interface SettingsDto {
   videoEncodeFormat: number;
   directStartBitrateBps: number;
   relayStartBitrateBps: number;
+  forceRelay: boolean;
   desktopRealtimeRateControl: boolean;
   proxyMode: number;
   proxyUrl: string;

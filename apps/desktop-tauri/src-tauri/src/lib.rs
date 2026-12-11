@@ -82,6 +82,7 @@ struct SettingsDto {
     video_encode_format: usize,
     direct_start_bitrate_bps: i32,
     relay_start_bitrate_bps: i32,
+    force_relay: bool,
     desktop_realtime_rate_control: bool,
     proxy_mode: i32,
     proxy_url: String,
@@ -117,6 +118,7 @@ impl SettingsDto {
             video_encode_format: config.video_encode_format_index(),
             direct_start_bitrate_bps: config.direct_start_bitrate_bps(),
             relay_start_bitrate_bps: config.relay_start_bitrate_bps(),
+            force_relay: config.is_force_relay(),
             desktop_realtime_rate_control: config.is_desktop_realtime_rate_control_enabled(),
             proxy_mode: proxy_mode_value(proxy.mode),
             proxy_url: proxy.url.clone(),
@@ -156,6 +158,9 @@ impl SettingsDto {
         config.set_network_access(self.enable_ip_direct, self.ip_direct_only);
         if let Some(format) = VIDEO_ENCODE_FORMATS.get(self.video_encode_format) {
             config.set_video_encode_format(*format);
+        }
+        if config.is_force_relay() != self.force_relay {
+            config.set_force_relay(self.force_relay);
         }
         config.set_desktop_realtime_rate_control(self.desktop_realtime_rate_control);
         config.set_proxy_settings(ProxySettings {

@@ -1083,3 +1083,24 @@ usbmmidd 虚拟显示器。Windows 专属单测覆盖参数顺序与显示模式
 且软件更新后会随服务启动刷新 helper 副本。SCM、多会话、安全桌面注入、
 RDP 移交与无人值守开机流程仍需在真实 Windows 机器上验证；helper 副本会
 额外占用一份可执行文件大小的磁盘空间。
+
+## ADR-038 控制端“强制中继连接”：保存的 TURN 模式直达 MiniRTC
+
+**状态**：已接受（2026-12-11）
+
+**背景**：旧设置页的“强制中继连接”写入 `turn_mode`（开启为
+`FORCE_UDP`，保留已配置的 `FORCE_TCP`；关闭为 `AUTO_UDP_TCP`）。Rust 迁移
+保存了该配置，但 `SettingsDto` 未暴露字段，客户端
+`controller_peer_config` 固定 `AutoUdpTcp`，用户无法要求连接走中继。
+
+**决策**：
+- `SettingsDto` 新增 `forceRelay`（读 `is_force_relay()`）。保存时仅在值
+  变化时调用 `set_force_relay`，避免把已禁用的 TURN 改回自动模式。
+- `SessionOptions` 新增 `RelayMode`（Disabled/AutoUdpTcp/ForceUdp/
+  ForceTcp/ForceUdpTcp），`cacrremote_client::controller_peer_config` 将其
+  映射为 MiniRTC `TurnMode`；桌面 `controller_options` 从配置的
+  `turn_mode` 读取，保留旧配置里的 TCP 选择。
+- 设置页“连接模式”面板新增开关，保存后下一次 ID 连接生效。
+
+**后果**：强制中继重新可用，且 LAN/IP 直连不经 TURN、不受影响。真实 TURN
+路径与中继服务器的联通仍需联调验证。

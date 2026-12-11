@@ -31,6 +31,7 @@ describe("settings form mapping", () => {
         proxyUrl: "  proxy.example:9099  ",
         proxyUsername: "  user  ",
         privacyMode: 2,
+        forceRelay: true,
       },
       sampleSettings,
     );
@@ -42,6 +43,7 @@ describe("settings form mapping", () => {
     expect(next.proxyUsername).toBe("user");
     expect(next.proxyCredential).toBe("secret");
     expect(next.privacyMode).toBe(2);
+    expect(next.forceRelay).toBe(true);
     expect(next.languageSetting).toBe(sampleSettings.languageSetting);
   });
 
