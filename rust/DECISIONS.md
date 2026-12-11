@@ -282,7 +282,9 @@ C++ 会原样输出字节，差异仅在非法文件名出现时。
   以免丢失未迁移的平台行为。（该参考实现现已删除，见 ADR-015；Linux 亦不再支持。）
 
 **后果**：桌面端不再依赖 Slint（已删除）运行库；WebView 的渲染、字体与系统主题
-需按平台实机验证。Tauri 安装包（bundle）尚未接入，打包随平台单元。
+需按平台实机验证。Tauri 安装包已接入：macOS 用 `cargo tauri build --bundles app`
+生成 `.app`/`.pkg`，Windows 用 `packaging/windows` 的 NSIS 脚本生成安装包
+（见 ADR-037 与 `docs/BUILD*.md`）。
 
 ---
 
@@ -400,10 +402,10 @@ Tauri 窗口内运行。
 仍需 Windows 实机验证。GDI 在独占全屏、HDR、受保护内容等场景弱于
 DXGI/WGC，因此 Auto 顺序依次为 DXGI、WGC、GDI。
 自启动由提升权限的登录任务提供（ADR-027，调试构建仍用 `Run` 项）；
-Windows 服务会话、
-共享配置、虚拟显示器创建与原生文件剪贴板仍缺失。隐私屏由 ADR-020 提供，
-`HostInfo` 如实广告 `supports_privacy_screen`；`supports_file_clipboard`
-仍为 false。
+隐私屏由 ADR-020 提供，`HostInfo` 如实广告 `supports_privacy_screen`。
+**后续更新（2026-12-11）**：Windows 服务与会话/安全输入 helper（ADR-037）、
+共享主机配置、虚拟显示器创建（ADR-025/ADR-033）与原生文件剪贴板
+（ADR-023、8c-9）均已补齐，`supports_file_clipboard` 随平台后端广告。
 `src-tauri` 的 Windows 交叉 check 仍会被 `aws-lc-sys` 的 `windows.h` 需求
 阻断（依赖链 `ureq → rustls-platform-verifier → rustls → aws-lc-rs`），
 与被控端代码无关；Windows 构建与测试由 CI 的 `windows-2022` 作业覆盖。
@@ -751,9 +753,9 @@ DXGI 拒绝的旋转/HDR 输出。缺 DXGI 时被控端在 3D 全屏场景拿不
   与 macOS LaunchAgent 的同一参数共用一条路径。
 
 **后果**：Windows 登录后客户端以最高可用令牌常驻托盘，远程输入不再受
-UAC 提权窗口阻挡；macOS 登录启动也不再弹出主窗口。未移植安装包驱动的
-`--autostart-migrate` / `--autostart-uninstall` 辅助入口与跨用户任务清理
-（本仓库的 NSIS 脚本不调用它们）。任务注册、静默启动与提权后的输入仍需
+UAC 提权窗口阻挡；macOS 登录启动也不再弹出主窗口。安装包辅助入口
+`--autostart-migrate` / `--autostart-uninstall` 已提供（本仓库的 NSIS 脚本
+不调用；跨用户任务清理未移植）。任务注册、静默启动与提权后的输入仍需
 Windows 实机验证；XML 与策略由 `cargo test` 覆盖，接口由
 `x86_64-pc-windows-msvc` 交叉 clippy 校验。
 
