@@ -2,7 +2,23 @@ name: Check component versions
 
 on:
   push:
+    paths:
+      - "version.json"
+      - "scripts/version.py"
+      - "apps/desktop-tauri/src-tauri/tauri.conf.json"
+      - "apps/desktop-tauri/src-tauri/Cargo.toml"
+      - "apps/android/gradle.properties"
+      - "apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj"
+      - "apps/harmony/AppScope/app.json5"
   pull_request:
+    paths:
+      - "version.json"
+      - "scripts/version.py"
+      - "apps/desktop-tauri/src-tauri/tauri.conf.json"
+      - "apps/desktop-tauri/src-tauri/Cargo.toml"
+      - "apps/android/gradle.properties"
+      - "apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj"
+      - "apps/harmony/AppScope/app.json5"
   workflow_dispatch:
 
 permissions:

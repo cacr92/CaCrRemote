@@ -6,6 +6,16 @@ on:
       - "**"
     tags:
       - "v*"
+    # Automatic builds only run for pushes that can change a component
+    # version; the version-check job then verifies the value really changed.
+    paths:
+      - "version.json"
+      - "scripts/version.py"
+      - "apps/desktop-tauri/src-tauri/tauri.conf.json"
+      - "apps/desktop-tauri/src-tauri/Cargo.toml"
+      - "apps/android/gradle.properties"
+      - "apps/ios/CaCrRemoteMobile.xcodeproj/project.pbxproj"
+      - "apps/harmony/AppScope/app.json5"
   workflow_dispatch:
     inputs:
       desktop_version:
