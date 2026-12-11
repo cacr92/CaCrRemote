@@ -26,6 +26,9 @@ rust/difftest/.build/
 apps/desktop-tauri/src-tauri/target/
 apps/desktop-tauri/src-tauri/gen/
 
+# rust-anything transient ledger lock
+rust/.rust-anything/
+
 # Python bytecode
 __pycache__/
 *.pyc

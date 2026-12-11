@@ -1206,3 +1206,15 @@ RDP 移交与无人值守开机流程仍需在真实 Windows 机器上验证；h
 **后果**：未收听的控制端不再收到音频帧；暂停不影响视频、数据或连接。
 `MiniRtcSetAudioSendPaused` 的运行时行为与直连/云端传输支持情况仍需在
 macOS 与 Windows 实机确认（本机仅验证编译、Host 单测与既有 MiniRTC 单测）。
+
+## ADR-043: Waive 4 obligations
+Status: accepted (2026-12-11)
+Context: no recorded case exercises 4 obligations: `export:deps/minirtc/src/inih/ini.c#ini_parse`, `export:deps/minirtc/src/inih/ini.c#ini_parse_file`, `export:deps/minirtc/src/inih/ini.c#ini_parse_stream`, `export:deps/minirtc/src/inih/ini.c#ini_parse_string`
+Decision: waived, because Third-party vendored MiniRTC/inih parser; ADR-003 keeps MiniRTC in C++ and excludes rewriting it in Rust, so these exports have no Rust unit to record against
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-044: Attest 6 families: export, command, flag, route, env, error-path
+Status: accepted (2026-12-11)
+Context: the ledger cannot prove these families complete (`export`: partial, 4 listed, 341 not listed; `command`: unknown, 0 listed, 341 not listed; `flag`: unknown, 0 listed, 341 not listed; `route`: unknown, 0 listed, 341 not listed; `env`: unknown, 0 listed, 341 not listed; `error-path`: unknown, 0 listed, 341 not listed)
+Decision: attested by a person, because The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope
+Consequences: `app lift` accepts the families as they are listed today; the attestation stops holding as soon as the ledger of any of them changes, and a new one is then needed

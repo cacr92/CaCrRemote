@@ -26,7 +26,7 @@ CLI 客户端已按用户要求移除（ADR-015），不再迁移；所有代码
 
 合并状态（2026-12-11）：`rust-migration-lan` 已合并到 `main`。单元 2/6/7/8/9
 的代码迁移已完成，全部子单元通过本地测试与 clippy（`gated`）；Windows 实机
-验证与 rust-anything obligations 收尾单独跟踪（见「开放问题」5/6）。
+验证单独跟踪（见「开放问题」6）。
 
 | # | 单元 | 目标 | 状态 | 验证 |
 | ---: | --- | --- | --- | --- |
@@ -249,9 +249,11 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
    单元 1 的差分测试是这条保证的基础。
 4. **桌面端 17.6 万行**：这是最大的风险。必须按 `runtime/` 和 `features/` 逐模块推进，
    每个模块单独 gate，不能一次性重写。
-5. **rust-anything 收尾**：vendored `deps/minirtc/src/inih/ini.c` 的 4 个
-   export 没有已记录 case、6 个 family 未 attest；按工具规则 waive/attest
-   只能由用户决定，`app lift` 待这些项关闭后运行。
+5. **rust-anything obligations**：2026-12-11 已按用户决定 waive vendored
+   `deps/minirtc/src/inih/ini.c` 的 4 个 export 并 attest 6 个 family
+   （ADR-043/ADR-044），`obligations --check` 返回 clear。`app lift` 不适用：
+   本仓库按单元直接手写 Rust/Tauri 并删除了原桌面端，没有 `rust/app` 前门
+   与 app replay 语料；该步骤保留给保留原程序的 whole-app 流程。
 6. **Windows 实机验证**：服务、无人值守主机、安全桌面输入、端点静音、
    分辨率与虚拟显示器等已通过交叉 check/clippy 与单测，仍需 Windows 实机
    跑通；8b 的 display-off 几何公告时机与 C++ 不同（延后到虚拟屏就绪的

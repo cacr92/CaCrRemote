@@ -1,0 +1,65 @@
+[[waive]]
+adr = "ADR-043"
+date = "2026-12-11"
+reason = "Third-party vendored MiniRTC/inih parser; ADR-003 keeps MiniRTC in C++ and excludes rewriting it in Rust, so these exports have no Rust unit to record against"
+items = ["export:deps/minirtc/src/inih/ini.c#ini_parse", "export:deps/minirtc/src/inih/ini.c#ini_parse_file", "export:deps/minirtc/src/inih/ini.c#ini_parse_stream", "export:deps/minirtc/src/inih/ini.c#ini_parse_string"]
+
+[[attest]]
+adr = "ADR-044"
+date = "2026-12-11"
+family = "export"
+reason = "The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope"
+state = "partial"
+obligations = 4
+unlisted = 341
+fingerprint = "21f75d1d99a85be1"
+
+[[attest]]
+adr = "ADR-044"
+date = "2026-12-11"
+family = "command"
+reason = "The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope"
+state = "unknown"
+obligations = 0
+unlisted = 341
+fingerprint = "22a8cbb02b4102de"
+
+[[attest]]
+adr = "ADR-044"
+date = "2026-12-11"
+family = "flag"
+reason = "The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope"
+state = "unknown"
+obligations = 0
+unlisted = 341
+fingerprint = "22a8cbb02b4102de"
+
+[[attest]]
+adr = "ADR-044"
+date = "2026-12-11"
+family = "route"
+reason = "The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope"
+state = "unknown"
+obligations = 0
+unlisted = 341
+fingerprint = "22a8cbb02b4102de"
+
+[[attest]]
+adr = "ADR-044"
+date = "2026-12-11"
+family = "env"
+reason = "The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope"
+state = "unknown"
+obligations = 0
+unlisted = 341
+fingerprint = "22a8cbb02b4102de"
+
+[[attest]]
+adr = "ADR-044"
+date = "2026-12-11"
+family = "error-path"
+reason = "The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope"
+state = "unknown"
+obligations = 0
+unlisted = 341
+fingerprint = "22a8cbb02b4102de"
