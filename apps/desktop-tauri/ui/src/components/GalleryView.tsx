@@ -29,6 +29,7 @@ export function GalleryView() {
     galleryChangePage,
     gallerySelectAll,
     galleryStreamChanged,
+    galleryLivePreviews,
     removeGalleryDevice,
     connectGalleryDevice,
     connectGalleryDevices,
@@ -106,6 +107,7 @@ export function GalleryView() {
 
   const card = (id: string, member: GalleryMember | undefined, assigned: Set<string>) => {
     const isSelected = selected.has(id);
+    const preview = galleryLivePreviews[id] || member?.preview;
     return (
       <div
         key={id}
@@ -135,9 +137,9 @@ export function GalleryView() {
           onClick={() => setPreviewId(id)}
           onKeyDown={(event) => event.key === "Enter" && setPreviewId(id)}
         >
-          {member?.preview ? (
+          {preview ? (
             <img
-              src={"data:image/png;base64," + member.preview}
+              src={"data:image/png;base64," + preview}
               alt=""
               draggable={false}
             />
@@ -397,9 +399,14 @@ export function GalleryView() {
         onClose={() => setPreviewId(null)}
       >
         <div className="gallery-preview-large">
-          {members.get(previewId ?? "")?.preview ? (
+          {(previewId ? galleryLivePreviews[previewId] : null) ||
+          members.get(previewId ?? "")?.preview ? (
             <img
-              src={"data:image/png;base64," + members.get(previewId ?? "")?.preview}
+              src={
+                "data:image/png;base64," +
+                (galleryLivePreviews[previewId ?? ""] ||
+                  members.get(previewId ?? "")?.preview)
+              }
               alt=""
               draggable={false}
             />

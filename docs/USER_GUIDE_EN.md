@@ -277,7 +277,7 @@ The desktop default for `disable_receiver_padding_probing` is `true`, suppressin
 
 ### DeskHub video transmission
 
-Use the controls at the bottom of the DeskHub page to configure preview settings together. DeskHub saves these values with the wall. They do not change ordinary connections or the remote display resolution.
+Use the controls at the bottom of the DeskHub page to configure preview settings together. Changes apply immediately to sessions opened from the wall and to later wall sessions. They do not change ordinary connections or the remote display resolution.
 
 | Setting | Purpose |
 | --- | --- |
@@ -285,7 +285,7 @@ Use the controls at the bottom of the DeskHub page to configure preview settings
 | Frame rate | Follow device settings, or choose 15 / 30 / 60 / 120 / 144 FPS |
 | Video budget | Shared by compatible DeskHub previews. Audio, file transfers, and ordinary connections are excluded; this is not a hard limit on instantaneous traffic |
 
-DeskHub previews in this build are the thumbnails saved by the most recent connection; no live video stream is opened. The settings are stored with the wall, and older hosts may not apply every value.
+Sessions opened from DeskHub stream a low-resolution preview, and cards refresh about every two seconds. Without an active session the card falls back to the thumbnail saved by the most recent connection. Older hosts may not apply every value.
 
 ### Check for updates
 

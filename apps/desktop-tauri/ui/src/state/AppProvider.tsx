@@ -136,6 +136,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const [recentError, setRecentError] = useState<string | null>(null);
 
   const [gallery, setGallery] = useState<GallerySnapshot | null>(null);
+  const [galleryLivePreviews, setGalleryLivePreviews] = useState<Record<string, string>>({});
   const galleryRef = useSyncedRefInternal(gallery);
   const [galleryGroup, setGalleryGroupState] = useState("*");
   const galleryGroupRef = useSyncedRefInternal(galleryGroup);
@@ -855,12 +856,34 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
 
   const galleryStreamChanged = useCallback(
     (resolution: number, frameRate: number, bandwidth: number) => {
-      galleryInvoke("gallery_stream", { resolution, frameRate, bandwidth }).catch((error) => {
-        showToast(String(error), true);
-      });
+      galleryInvoke("gallery_stream", { resolution, frameRate, bandwidth })
+        .then(() => api.invoke("apply_wall_previews"))
+        .catch((error) => {
+          showToast(String(error), true);
+        });
     },
-    [galleryInvoke, showToast],
+    [api, galleryInvoke, showToast],
   );
+
+  // Live frames from wall sessions; ordinary connections are not polled.
+  useEffect(() => {
+    if (sessionWindow || view !== "gallery" || !gallery?.members.length) return;
+    let disposed = false;
+    const poll = () => {
+      api
+        .invoke<Record<string, string>>("gallery_previews")
+        .then((previews) => {
+          if (!disposed) setGalleryLivePreviews(previews || {});
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = setInterval(poll, 2000);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [api, gallery?.members.length, sessionWindow, view]);
 
   const removeGalleryDevice = useCallback(
     (id: string, inGroup: boolean) => {
@@ -1585,6 +1608,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     galleryChangePage,
     gallerySelectAll,
     galleryStreamChanged,
+    galleryLivePreviews,
     removeGalleryDevice,
     connectGalleryDevice,
     connectGalleryDevices,

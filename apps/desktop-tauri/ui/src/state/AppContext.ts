@@ -144,6 +144,7 @@ export interface AppContextValue {
   galleryChangePage(delta: number): Promise<void>;
   gallerySelectAll(visibleIds: string[], allSelected: boolean): void;
   galleryStreamChanged(resolution: number, frameRate: number, bandwidth: number): void;
+  galleryLivePreviews: Record<string, string>;
   removeGalleryDevice(id: string, inGroup: boolean): void;
   connectGalleryDevice(id: string): void;
   connectGalleryDevices(ids: string[]): void;

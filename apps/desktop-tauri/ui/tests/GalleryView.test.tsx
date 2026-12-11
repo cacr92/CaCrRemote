@@ -82,6 +82,7 @@ describe("GalleryView", () => {
   it("opens a session window per selected device and closes them in a batch", async () => {
     const mock = createMockApi({
       gallery_snapshot: gallery,
+      gallery_previews: { "123456789": "LIVEIMAGEDATA" },
       open_session_window: "session-1",
     });
     render(<App api={mock.api} />);
@@ -90,6 +91,12 @@ describe("GalleryView", () => {
     await user.click(screen.getByRole("button", { name: "设备墙" }));
     await waitFor(() => {
       expect(document.querySelectorAll(".gallery-card").length).toBe(1);
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector(".gallery-preview img")?.getAttribute("src")).toBe(
+        "data:image/png;base64,LIVEIMAGEDATA",
+      );
     });
 
     await user.click(screen.getByRole("button", { name: "批量连接" }));

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installTauriMock, sampleGallery } from "./support/harness";
+import { connectedSession, installTauriMock, sampleGallery } from "./support/harness";
 
 const first = sampleGallery.members[0];
 
@@ -56,4 +56,15 @@ test("gallery batches connect, mute and close the selected devices", async ({ pa
   await expect.poll(async () => (await tauri.callsOf("sessions_close")).length).toBe(1);
   const [closed] = await tauri.callsOf("sessions_close");
   expect(closed.args).toEqual({ remoteIds: [first.id] });
+});
+
+test("a session window connects to the device the wall opened it for", async ({ page }) => {
+  const tauri = await installTauriMock(page, {
+    responses: { session_connect_pending: connectedSession() },
+  });
+  await page.goto("/?sessionWindow=1");
+  await expect(page.locator("#session-status")).toHaveText("已连接");
+  await expect(page.locator(".titlebar")).toHaveCount(0);
+  await expect.poll(async () => (await tauri.callsOf("session_connect_pending")).length).toBe(1);
+  await expect(page.locator("#session-stop")).toBeEnabled();
 });

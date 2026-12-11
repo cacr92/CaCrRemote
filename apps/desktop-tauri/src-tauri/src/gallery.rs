@@ -37,6 +37,11 @@ impl Gallery {
         }
     }
 
+    /// The wall's shared preview settings.
+    pub fn stream_settings(&self) -> Result<cacrremote_core::gallery::StreamSettings, String> {
+        self.workspace().map(|workspace| workspace.stream_settings)
+    }
+
     fn workspace(&self) -> Result<Workspace, String> {
         self.inner
             .lock()

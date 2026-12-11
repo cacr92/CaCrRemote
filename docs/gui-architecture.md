@@ -69,7 +69,7 @@ apps/desktop-tauri/
 | --- | --- |
 | 设置与身份 | `settings`、`save_settings`、`identity`、`local_identity`、`trusted_devices` |
 | 控制端会话 | `start_session`、`connect_lan`、`stop_session`、`session_snapshot`、`session_pointer`、`session_key`、`session_text`、`session_set_control`、`session_set_audio`、`session_select_display`、`session_resolution`、`session_video_settings`、`session_toggle_privacy`、`session_group_control` |
-| 多会话/桌面墙 | `open_session_window`、`session_connect_pending`、`session_set_group_control`、`sessions_set_audio`、`sessions_queue_files`、`sessions_close` |
+| 多会话/桌面墙 | `open_session_window`、`session_connect_pending`、`session_set_group_control`、`sessions_set_audio`、`sessions_queue_files`、`sessions_close`、`gallery_previews`、`apply_wall_previews` |
 | 帧与音频 | `subscribe_frames`、`subscribe_audio` |
 | 文件 | `session_files`、`session_file_progress`、`session_file_browser`、`file_transfers` |
 | 被控端 | `start_host`、`stop_host`、`host_snapshot`、`lan_status`、`lan_update`、`lan_new_password`、`announcements` |
@@ -130,6 +130,8 @@ GalleryView 连接 / 批量连接
   → 连接目标写入该 label 的 Session；帧、音频和 session 事件只发给这个窗口
   → 会话中的“群控”开启后，session_pointer / session_key / session_text 同时发送到其他已连接会话
   → 批量断开调用 sessions_close：停止会话并关闭对应窗口
+  → 会话按桌面墙的分辨率/帧率/带宽设置订阅低分辨率预览；gallery_previews 每 2 秒返回最新 NV12 转成的 PNG
+  → 修改桌面墙画面设置后调用 apply_wall_previews，立即更新已打开的墙会话
 ```
 
 ### 被控端采集与输入

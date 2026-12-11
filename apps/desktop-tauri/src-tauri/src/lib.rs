@@ -674,6 +674,27 @@ fn connect_id_session(
     )
 }
 
+/// Applies the wall's saved stream settings to a wall session's preview.
+fn apply_wall_preview(state: &AppState, session: &session::Session) {
+    let Ok(settings) = state.gallery.stream_settings() else {
+        return;
+    };
+    let (width, height) = match settings.resolution {
+        0 | 7 => (640, 360),
+        index => {
+            let resolution = &cacrremote_core::gallery::STREAM_RESOLUTIONS[index as usize];
+            (resolution.width, resolution.height)
+        }
+    };
+    let fps = cacrremote_core::gallery::STREAM_FRAME_RATES
+        .get(settings.frame_rate as usize)
+        .copied()
+        .unwrap_or(15)
+        .clamp(1, 60);
+    let bitrate = settings.bandwidth_mbps.max(1) * 125_000;
+    let _ = session.with(|controller| controller.set_preview(fps, width, height, 0, bitrate));
+}
+
 fn connect_lan_session(
     app: &tauri::AppHandle,
     state: &AppState,
@@ -733,6 +754,8 @@ fn session_connect_pending(
         .map_err(|_| "Session unavailable")?
         .remove(window.label());
     let session = state.session_for(window.label());
+    session.set_wall(true);
+    apply_wall_preview(&state, &session);
     match pending {
         Some(PendingConnect::Id {
             remote_id,
@@ -1260,6 +1283,35 @@ fn sessions_close(
         }
     }
     closed
+}
+
+/// Live preview images for the device wall, keyed by device id.
+#[tauri::command]
+fn gallery_previews(state: tauri::State<'_, AppState>) -> HashMap<String, String> {
+    let mut previews = HashMap::new();
+    for session in state.sessions.all() {
+        let id = session.remote_id();
+        if id.is_empty() || !session.connected() {
+            continue;
+        }
+        if let Some(image) = session.preview_base64() {
+            previews.insert(id, image);
+        }
+    }
+    previews
+}
+
+/// Re-applies the wall's stream settings to every session it opened.
+#[tauri::command]
+fn apply_wall_previews(state: tauri::State<'_, AppState>) -> u32 {
+    let mut applied = 0u32;
+    for session in state.sessions.all() {
+        if session.wall() {
+            apply_wall_preview(&state, &session);
+            applied += 1;
+        }
+    }
+    applied
 }
 
 /// Starts hosting for the active identity; shared by the command and launch.
@@ -2416,6 +2468,8 @@ pub fn run() {
             sessions_set_audio,
             sessions_queue_files,
             sessions_close,
+            gallery_previews,
+            apply_wall_previews,
             start_host,
             stop_host,
             unattended_status,

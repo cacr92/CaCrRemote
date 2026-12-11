@@ -17,7 +17,10 @@ use cacrremote_controller::controller_session::{
     SignalStatus as SessionSignal, Transport, TraversalMode as SessionTraversal,
 };
 use cacrremote_controller::device_trust::DeviceTrustIdentity;
-use cacrremote_controller::frame_image::nv12_to_rgba;
+use cacrremote_controller::frame_image::{
+    encode_frame_image, image_base64, nv12_to_rgba, ImageRegion,
+};
+use cacrremote_controller::latest_frame::DecodedFrame;
 use cacrremote_controller::macos_modifier_swap;
 use cacrremote_core::clipboard_controller::ClipboardController;
 use cacrremote_core::config_center::TurnMode as ConfigTurnMode;
@@ -47,6 +50,9 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::ipc::{Channel, Response};
 use tauri::Emitter;
+
+/// Long edge of a DeskHub wall preview, in pixels.
+const WALL_PREVIEW_EDGE: i32 = 640;
 
 use crate::viewer_clipboard::{ViewerClipboard, ViewerState};
 
@@ -211,6 +217,8 @@ pub struct Session {
     emit_label: String,
     /// Whether pointer and keyboard input is mirrored to every session.
     group_control: AtomicBool,
+    /// Opened from DeskHub, so wall preview settings apply.
+    wall: AtomicBool,
 }
 
 /// Per-remote-device resolution preferences and live video settings.
@@ -273,6 +281,7 @@ impl Session {
             scroll: Mutex::new(ScrollAccumulator::default()),
             emit_label: label.to_string(),
             group_control: AtomicBool::new(false),
+            wall: AtomicBool::new(false),
         }
     }
 
@@ -739,6 +748,34 @@ impl Session {
 
     pub fn set_group_control(&self, enabled: bool) {
         self.group_control.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn wall(&self) -> bool {
+        self.wall.load(Ordering::Relaxed)
+    }
+
+    pub fn set_wall(&self, wall: bool) {
+        self.wall.store(wall, Ordering::Relaxed);
+    }
+
+    /// Encodes the latest video frame as a wall preview.
+    pub fn preview_base64(&self) -> Option<String> {
+        let (width, height, nv12) = {
+            let slot = self.preview.lock().ok()?;
+            let preview = slot.as_ref()?;
+            (preview.width, preview.height, preview.nv12.clone())
+        };
+        let frame = DecodedFrame {
+            width,
+            height,
+            generation: 0,
+            frame_id: 0,
+            queued: Instant::now(),
+            nv12,
+        };
+        let image =
+            encode_frame_image(&frame, ImageRegion::default(), WALL_PREVIEW_EDGE, 400_000).ok()?;
+        Some(image_base64(&image.png))
     }
 
     /// Queues local files for the controlled host's receive directory.
@@ -2052,5 +2089,19 @@ mod tests {
             ""
         );
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn wall_previews_encode_the_latest_frame() {
+        let session = Session::new("session-1");
+        assert!(session.preview_base64().is_none());
+        *session.preview.lock().unwrap() = Some(PreviewFrame {
+            width: 16,
+            height: 16,
+            nv12: vec![128; 16 * 16 * 3 / 2],
+        });
+        let encoded = session.preview_base64().expect("preview");
+        assert!(encoded.len() > 32);
+        assert!(!encoded.contains(' '));
     }
 }
