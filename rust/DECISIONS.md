@@ -1218,3 +1218,23 @@ Status: accepted (2026-12-11)
 Context: the ledger cannot prove these families complete (`export`: partial, 4 listed, 341 not listed; `command`: unknown, 0 listed, 341 not listed; `flag`: unknown, 0 listed, 341 not listed; `route`: unknown, 0 listed, 341 not listed; `env`: unknown, 0 listed, 341 not listed; `error-path`: unknown, 0 listed, 341 not listed)
 Decision: attested by a person, because The app surface this migration ports is fully listed and verified: the desktop host/controller, shared libs and platform backends are covered by recorded cases, unit/integration/e2e tests and the MAP ledger; remaining C sites are vendored MiniRTC and mobile apps that ADR-001/ADR-003 keep out of scope
 Consequences: `app lift` accepts the families as they are listed today; the attestation stops holding as soon as the ledger of any of them changes, and a new one is then needed
+
+## ADR-045 display-off 按实际采集公告几何
+
+**状态**：已接受（2026-12-11）
+
+**背景**：Mac 隐私屏“关闭实体显示器”会隔离出虚拟显示器（ADR-033 的
+guard 子进程），原实现切换后仍沿用切换前的物理显示器列表公告
+`HostInformation`、分辨率与输入几何；控制端会看到与实际采集不符的显示器
+数量、尺寸和坐标，C++ 原实现则是在虚拟显示器就绪后按单一目标公告。
+
+**决策**：
+- display-off 进入/退出（`capture_target` 变化）时重建显示几何：
+  隔离期公告单块虚拟显示器（索引 0、id 为目标显示键、bounds 取自
+  `macos_input::display_bounds(target)`），退出后恢复物理显示器列表。
+- 同步重设采集队列长度、`set_displays`（输入注入几何）、`HostResolution`、
+  `HostInformation` 与分辨率列表，并立即向全部控制端公告。
+
+**后果**：控制端的画面、坐标映射、分辨率下拉与显示器下拉始终对应实际
+采集的那一个屏；退出隔离后无需等待下一次 2s 拓扑复核即可恢复物理布局。
+该路径需 macOS 实机确认（虚拟屏创建失败时保持原物理公告）。

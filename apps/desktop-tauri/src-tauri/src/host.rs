@@ -2236,10 +2236,8 @@ fn spawn(
             }
 
             // Display-off privacy captures the isolated desktop alone; a mode
-            // switch restarts the streams instead of pausing them.
-            // shortcut: the announced display list stays the physical one;
-            // C++ defers geometry publication until the virtual display is
-            // ready, upgrade when display-off geometry must match exactly.
+            // switch restarts the streams instead of pausing them and
+            // republishes geometry once the virtual display is the target.
             #[cfg(target_os = "macos")]
             {
                 let mut lost = false;
@@ -2277,6 +2275,7 @@ fn spawn(
                 if (capture_down || wanted != capture_target)
                     && capture_retry.is_none_or(|at| now >= at)
                 {
+                    let mode_changed = wanted != capture_target;
                     capture_retry = None;
                     capture_target = wanted;
                     capturers = match wanted {
@@ -2294,6 +2293,28 @@ fn spawn(
                         capture_retry = Some(now + Duration::from_secs(2));
                     } else {
                         privacy.controller.capture_changed(true);
+                    }
+                    // Publish only what is streamed: the isolated desktop's
+                    // single display during display-off, the physical list
+                    // after it ends.
+                    if mode_changed {
+                        let shown = match wanted {
+                            Some(target) => display_off_displays(target),
+                            None => displays.clone(),
+                        };
+                        queues.resize(shown.len());
+                        host.set_display_count(shown.len());
+                        host.input_mut().backend_mut().set_displays(&shown);
+                        resolution = HostResolution::new(
+                            shown
+                                .iter()
+                                .map(|display| NativeDisplay::new(display.id, display.handle))
+                                .collect(),
+                            crate::display_modes::PlatformResolution,
+                        );
+                        host.set_host_information(host_information(&shown, fps));
+                        host.set_display_resolutions(resolution.announced().to_vec());
+                        host.announce_host_information();
                     }
                 }
                 // Native cover exclusions must reach every stream; incomplete
@@ -3211,6 +3232,23 @@ fn capture_displays() -> Result<Vec<DisplaySpec>, String> {
             }
         })
         .collect())
+}
+
+/// The isolated desktop is one display at the virtual target's bounds.
+#[cfg(target_os = "macos")]
+fn display_off_displays(target: u32) -> Vec<DisplaySpec> {
+    let bounds = cacrremote_platform::macos_input::display_bounds(target);
+    vec![DisplaySpec {
+        index: 0,
+        id: target,
+        handle: 0,
+        bounds: Bounds {
+            x: bounds.x,
+            y: bounds.y,
+            width: bounds.width,
+            height: bounds.height,
+        },
+    }]
 }
 
 #[cfg(target_os = "windows")]
