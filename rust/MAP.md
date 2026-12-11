@@ -3,7 +3,8 @@
 目标：把 CaCrRemote 的桌面端与共享库迁移到 Rust + Tauri，
 **功能不变、功能完整**，逐单元验证，全部通过后才合并到 `main`。
 
-工作分支：`rust-migration`（隔离工作树 `../CaCrRemote-rust`），`main` 不受影响。
+工作分支：`rust-migration-lan`（隔离工作树 `../CaCrRemote-rust`）；2026-12-11
+已 fast-forward 合并到 `main` 并推送，后续修正继续在该工作树进行。
 
 迁移规则与 Rust/Tauri 技能清单见 `rust/RULES.md`；开始任何单元前必须先读该文件。
 
@@ -22,6 +23,10 @@ CLI 客户端已按用户要求移除（ADR-015），不再迁移；所有代码
 ## 单元索引
 
 状态：`todo` / `porting` / `gated`（单元测试+差分+clippy 全绿）/ `done`（已合并）
+
+合并状态（2026-12-11）：`rust-migration-lan` 已合并到 `main`。单元 6/7/8/9
+的代码迁移已完成并通过本地全量测试；其 `porting` 标记只反映 Windows 实机
+验证与 rust-anything obligations 收尾尚未完成（见「开放问题」6/7）。
 
 | # | 单元 | 目标 | 状态 | 验证 |
 | ---: | --- | --- | --- | --- |
@@ -244,7 +249,14 @@ zod 校验由 serde 结构体 + 显式校验替代，错误码与字段名保持
    单元 1 的差分测试是这条保证的基础。
 4. **桌面端 17.6 万行**：这是最大的风险。必须按 `runtime/` 和 `features/` 逐模块推进，
    每个模块单独 gate，不能一次性重写。
-5. **MiniRTC 构建依赖**：`libminirtc.a` 由 xmake 构建（macOS arm64 release），
+5. **rust-anything 收尾**：vendored `deps/minirtc/src/inih/ini.c` 的 4 个
+   export 没有已记录 case、6 个 family 未 attest；按工具规则 waive/attest
+   只能由用户决定，`app lift` 待这些项关闭后运行。
+6. **Windows 实机验证**：服务、无人值守主机、安全桌面输入、端点静音、
+   分辨率与虚拟显示器等已通过交叉 check/clippy 与单测，仍需 Windows 实机
+   跑通；8b 的 display-off 几何公告时机与 C++ 不同（延后到虚拟屏就绪的
+   行为未移植）。
+7. **MiniRTC 构建依赖**：`libminirtc.a` 由 xmake 构建（macOS arm64 release），
    `cacrremote-minirtc-sys/build.rs` 从 `~/.xmake/packages` 解析全部静态依赖
    （可用 `MINIRTC_DEPS_DIR` 覆盖）。Windows 的包路径与系统框架尚未适配，
    单元 8/9 的跨平台 gate 需在对应平台补跑。
