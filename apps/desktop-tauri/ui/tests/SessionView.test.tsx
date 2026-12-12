@@ -21,7 +21,7 @@ describe("SessionView", () => {
     expect(document.querySelector("#session-rtt")?.textContent).toBe("12 ms");
     expect(document.querySelector("#session-bitrate")?.textContent).toBe("250 kbps");
     expect(
-      document.querySelector<HTMLButtonElement>("#session-connect")?.disabled,
+      document.querySelector<HTMLButtonElement>("#lan-connect")?.disabled,
     ).toBe(true);
     expect(document.querySelector<HTMLButtonElement>("#session-stop")?.disabled).toBe(false);
     expect(document.querySelector("#session-display-field")?.hasAttribute("hidden")).toBe(
@@ -158,54 +158,6 @@ describe("SessionView", () => {
             call.command === "session_set_clipboard_sync" && call.args?.enabled === false,
         ),
       ).toBe(true);
-    });
-  });
-
-  it("passes the device ID and password to start_session", async () => {
-    const mock = createMockApi({ start_session: connectedSession() });
-    render(<App api={mock.api} />);
-    const user = userEvent.setup();
-
-    const id = await waitFor(() => {
-      const found = document.querySelector<HTMLInputElement>("#remote-id");
-      if (!found) throw new Error("id input missing");
-      return found;
-    });
-    await user.type(id, "987654321");
-    await user.type(
-      document.querySelector<HTMLInputElement>("#id-connect-password")!,
-      "Abc123",
-    );
-    await user.click(document.querySelector<HTMLButtonElement>("#session-connect")!);
-
-    await waitFor(() => {
-      expect(
-        mock.calls.some(
-          (call) =>
-            call.command === "start_session" &&
-            call.args?.remoteId === "987654321@Abc123",
-        ),
-      ).toBe(true);
-    });
-  });
-
-  it("asks the backend to remember the device password", async () => {
-    const mock = createMockApi({ start_session: connectedSession() });
-    render(<App api={mock.api} />);
-    const user = userEvent.setup();
-
-    const id = await waitFor(() => {
-      const found = document.querySelector<HTMLInputElement>("#remote-id");
-      if (!found) throw new Error("id input missing");
-      return found;
-    });
-    await user.type(id, "987654321");
-    await user.click(document.querySelector<HTMLInputElement>("#id-remember")!);
-    await user.click(document.querySelector<HTMLButtonElement>("#session-connect")!);
-
-    await waitFor(() => {
-      const call = mock.calls.find((entry) => entry.command === "start_session");
-      expect(call?.args).toEqual({ remoteId: "987654321", remember: true });
     });
   });
 

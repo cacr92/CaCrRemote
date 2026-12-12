@@ -89,8 +89,6 @@ export interface AppContextValue {
   startHost(): Promise<void>;
   stopHost(): Promise<void>;
 
-  connectionMode: "id" | "lan";
-  setConnectionMode(mode: "id" | "lan"): void;
   lanAddress: string;
   setLanAddress(value: string): void;
   lanPort: string;

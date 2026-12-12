@@ -41,7 +41,6 @@ test("connects over LAN and manages the host listening state", async ({ page }) 
   await expect(page.locator("#lan-status")).toHaveText("已开启");
   await expect(page.locator("#lan-addresses")).toContainText("192.168.1.10:52888");
 
-  await page.getByRole("tab", { name: "IP 连接" }).click();
   await page.locator("#lan-address").fill("192.168.1.20");
   await page.locator("#lan-connect-password").fill("ab12CD");
   await page.locator("#lan-connect").click();

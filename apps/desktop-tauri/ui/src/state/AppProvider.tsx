@@ -112,7 +112,6 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     }, 2000);
     return () => clearInterval(timer);
   }, [api, host?.managed]);
-  const [connectionMode, setConnectionMode] = useState<"id" | "lan">("id");
   const [lanAddress, setLanAddress] = useState("");
   const [lanPort, setLanPort] = useState("");
   const [lanPassword, setLanPassword] = useState("");
@@ -120,9 +119,6 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const [lan, setLan] = useState<LanStatus | null>(null);
   const [lanError, setLanError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (settings && !settings.enableIpDirect) setConnectionMode("id");
-  }, [settings]);
 
   const [transfers, setTransfers] = useState<FileTransferDto[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementSnapshot | null>(null);
@@ -635,7 +631,6 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const selectLanRecent = useCallback((address: string, port: number) => {
     setLanAddress(address);
     setLanPort(String(port));
-    setConnectionMode("lan");
   }, []);
 
   // ---- announcements ------------------------------------------------------
@@ -1452,7 +1447,6 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
 
         setSettings(loadedSettings);
         setLanguageSelection(loadedSettings.languageSetting);
-        setConnectionMode(loadedSettings.directIpMode ? "lan" : "id");
         const languageIndex = languageIndexFromSetting(loadedSettings.languageSetting);
         if (languageIndex >= 0) i18n.setLanguage(languageIndex);
         else i18n.followSystem();
@@ -1596,8 +1590,6 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     host,
     startHost,
     stopHost,
-    connectionMode,
-    setConnectionMode,
     lanAddress,
     setLanAddress,
     lanPort,

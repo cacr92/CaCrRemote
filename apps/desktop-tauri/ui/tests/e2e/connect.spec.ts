@@ -9,7 +9,7 @@ test("connect view renders and screenshots", async ({ page }, testInfo) => {
   page.on("pageerror", (error) => pageErrors.push(String(error)));
   await page.goto("/");
   await expect(page.locator("#device-id")).toHaveText("123456789");
-  await expect(page.locator("#signal-host")).toHaveText("signal.example");
+  await expect(page.locator("#local-endpoint")).toHaveText("192.168.1.10:52888");
   await expect(page.locator("#host-status")).toHaveText("未连接");
   await page.addStyleTag({
     content: "*,*::before,*::after{animation:none!important;transition:none!important}",

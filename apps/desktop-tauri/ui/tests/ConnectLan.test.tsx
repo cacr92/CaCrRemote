@@ -5,21 +5,15 @@ import { App } from "../src/App";
 import { connectedSession, createMockApi, sampleSettings } from "./testUtils";
 
 describe("LAN connect", () => {
-  it("shows the ID/IP mode switch only when IP direct is enabled", async () => {
-    const disabled = createMockApi();
-    const first = render(<App api={disabled.api} />);
+  it("connects directly without an ID mode switch", async () => {
+    const mock = createMockApi();
+    render(<App api={mock.api} />);
     await waitFor(() => {
       expect(document.querySelector("#device-id")?.textContent).toBe("123456789");
     });
-    expect(screen.queryByRole("tab", { name: "IP 连接" })).toBeNull();
-    first.unmount();
-
-    const enabled = createMockApi({
-      settings: { ...sampleSettings, enableIpDirect: true },
-    });
-    render(<App api={enabled.api} />);
-    expect(await screen.findByRole("tab", { name: "IP 连接" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "ID 连接" })).toBeInTheDocument();
+    expect(document.querySelector("#lan-connect-form")).not.toBeNull();
+    expect(document.querySelector("#remote-id")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "ID 连接" })).toBeNull();
   });
 
   it("connects through connect_lan with the default port and remember flag", async () => {
@@ -30,8 +24,7 @@ describe("LAN connect", () => {
     render(<App api={mock.api} />);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("tab", { name: "IP 连接" }));
-    const address = document.querySelector<HTMLInputElement>("#lan-address");
+        const address = document.querySelector<HTMLInputElement>("#lan-address");
     const password = document.querySelector<HTMLInputElement>("#lan-connect-password");
     if (!address || !password) throw new Error("LAN form inputs missing");
     await user.type(address, "192.168.1.20");
@@ -57,7 +50,6 @@ describe("LAN connect", () => {
     });
     render(<App api={mock.api} />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("tab", { name: "IP 连接" }));
 
     const address = document.querySelector<HTMLInputElement>("#lan-address");
     if (!address) throw new Error("LAN form inputs missing");
@@ -83,7 +75,6 @@ describe("LAN connect", () => {
     });
     render(<App api={mock.api} />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("tab", { name: "IP 连接" }));
 
     await user.click(document.querySelector<HTMLButtonElement>("#lan-connect")!);
     expect(
@@ -134,10 +125,6 @@ describe("LAN connect", () => {
     );
     expect(document.querySelector<HTMLInputElement>("#lan-connect-port")?.value).toBe(
       "6001",
-    );
-    expect(screen.getByRole("tab", { name: "IP 连接" })).toHaveAttribute(
-      "aria-selected",
-      "true",
     );
   });
 

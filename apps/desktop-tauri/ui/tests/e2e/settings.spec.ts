@@ -8,24 +8,18 @@ test("settings form saves the gathered values", async ({ page }) => {
 
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.locator("#settings-form")).toBeVisible();
-  await page.getByRole("radio", { name: "IP 连接" }).check();
-  await page.getByRole("checkbox", { name: "启用 IP 连接" }).check();
-  await page.locator("#signal-port-input").fill("9443");
+  await page.locator("#trusted-only").check();
   await page.locator("#save").click();
 
   await expect.poll(async () => (await tauri.callsOf("save_settings")).length).toBe(1);
   const [saved] = await tauri.callsOf("save_settings");
   expect(saved.args?.settings).toMatchObject({
-    directIpMode: true,
-    enableIpDirect: true,
-    signalServerPort: 9443,
-    signalServerHost: "signal.example",
     languageSetting: 0,
+    trustedDevicesOnly: true,
+    signalServerHost: "signal.example",
   });
 
   await expect(page.locator("#save-status")).toHaveText("已保存并生效。");
-  await expect(page.locator("#signal-port-input")).toHaveValue("9443");
-  await expect(page.getByRole("radio", { name: "IP 连接" })).toBeChecked();
 });
 
 test("language selection saves immediately and updates the UI", async ({ page }) => {

@@ -6,18 +6,24 @@ const remoteId = "987654321";
 test("connect starts a session and the audio toggle sends its command", async ({ page }) => {
   const tauri = await installTauriMock(page, {
     responses: {
-      start_session: connectedSession({ remoteId, connection: "direct" }),
+      connect_lan: connectedSession({ remoteId, connection: "direct" }),
     },
   });
   await page.goto("/");
   await expect(page.locator("#device-id")).toHaveText("123456789");
 
-  await page.locator("#remote-id").fill(remoteId);
-  await page.locator("#session-connect").click();
+  await page.locator("#lan-address").fill("192.168.1.20");
+  await page.locator("#lan-connect-password").fill("Ab12Cd");
+  await page.locator("#lan-connect").click();
 
-  await expect.poll(async () => (await tauri.callsOf("start_session")).length).toBe(1);
-  const [started] = await tauri.callsOf("start_session");
-  expect(started.args).toEqual({ remoteId, remember: false });
+  await expect.poll(async () => (await tauri.callsOf("connect_lan")).length).toBe(1);
+  const [started] = await tauri.callsOf("connect_lan");
+  expect(started.args).toEqual({
+    address: "192.168.1.20",
+    port: 52888,
+    password: "Ab12Cd",
+    remember: false,
+  });
 
   await expect(page.locator("#session-status")).toHaveText("已连接");
   await expect(page.locator("#session-local")).toHaveText(

@@ -170,8 +170,7 @@ final class NativeSession implements AutoCloseable {
         proxyRemoteSession = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE)
                 .getBoolean(SESSION_PROXY_PREFERENCE, false);
         signalingProxy = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(PROXY_PREFERENCE, "");
-        timeout = () -> fail(remote.isEmpty() ? L10n.tr("服务器连接超时，请检查服务器地址和网络")
-                : L10n.tr("连接超时，请检查设备 ID、服务器及远端在线状态"));
+        timeout = () -> fail(L10n.tr("IP 直连失败，请检查电脑的直连地址和网络。"));
         direct = remote.contains(":");
         scope = host.toLowerCase(java.util.Locale.ROOT) + ":" + port;
         secrets = new SecretStore(this.context);
@@ -196,9 +195,6 @@ final class NativeSession implements AutoCloseable {
                 if (surface != null && surface.isValid()) nSurface(handle, surface);
             } catch (Exception error) { fail(L10n.tr("安全存储或证书初始化失败，请重试或清除应用数据")); }
         });
-    }
-    void connectAs(String deviceId) {
-        if (!direct && !remote.isEmpty() && !deviceId.isEmpty()) execute(() -> join(deviceId));
     }
     boolean isClosed() { return closed; }
     // Called only on RTC, shared by every foreground/background session and UI export.
@@ -301,7 +297,7 @@ final class NativeSession implements AutoCloseable {
                     if (status == 6) fail(L10n.tr("服务器 TLS 证书校验失败"));
                     else if (status == 2) fail(L10n.tr("服务器登录失败，请检查服务器地址和网络"));
                     else if (!remote.isEmpty() && status == 7) ui(() -> listener.status(L10n.tr("服务器升级中")));
-                    else if (!remote.isEmpty() && (status == 0 || status == 4)) ui(() -> listener.status(L10n.tr("正在连接信令服务器…")));
+                    else if (!remote.isEmpty() && (status == 0 || status == 4)) ui(() -> listener.status(L10n.tr("正在建立远程连接")));
                 } else if (type == 11 && !connected && remote.equals(event.optString("transmission_id"))) {
                     remoteUnresponsive = "REMOTE_UNRESPONSIVE".equals(event.optString("error_code"));
                     if (!remoteUnresponsive) {

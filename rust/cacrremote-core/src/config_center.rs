@@ -300,12 +300,13 @@ impl ConfigCenter {
             slint_backend: SlintBackendPreference::Automatic,
             invalid_start_bitrates: Vec::new(),
             language: Language::System,
-            connection_mode: ConnectionMode::DeviceId,
+            // Direct-connect build: no ID signaling service and no TURN relay.
+            connection_mode: ConnectionMode::DirectIp,
             enable_ip_direct: true,
-            ip_direct_only: false,
+            ip_direct_only: true,
             desktop_realtime_rate_control: true,
             video_encode_format: VideoEncodeFormat::H265,
-            turn_mode: TurnMode::AutoUdpTcp,
+            turn_mode: TurnMode::Disabled,
             direct_start_bitrate_bps: DEFAULT_DIRECT_START_BITRATE_BPS,
             relay_start_bitrate_bps: DEFAULT_RELAY_START_BITRATE_BPS,
             disable_receiver_padding_probing: true,
@@ -407,6 +408,17 @@ impl ConfigCenter {
         } else {
             ConnectionMode::DeviceId
         };
+        // This build connects directly only: migrate any stored ID-mode
+        // configuration so no signaling service is contacted.
+        if !self.enable_ip_direct || !self.ip_direct_only {
+            self.enable_ip_direct = true;
+            self.ip_direct_only = true;
+            self.connection_mode = ConnectionMode::DirectIp;
+            self.ini.set_bool(SECTION, "enable_ip_direct", true);
+            self.ini.set_bool(SECTION, "ip_direct_only", true);
+            self.ini.set(SECTION, "connection_mode", "ip");
+            persist = true;
+        }
 
         // Windows selects the capture backend automatically; discard old choices.
         persist |= self.ini.delete(SECTION, "screen_capture_method");
@@ -456,6 +468,14 @@ impl ConfigCenter {
                     .set_long(SECTION, "turn_mode", self.turn_mode as i64);
                 persist = true;
             }
+        }
+        // No relay server is used: keep every connection on the direct path.
+        if self.turn_mode != TurnMode::Disabled {
+            self.turn_mode = TurnMode::Disabled;
+            self.ini
+                .set_long(SECTION, "turn_mode", TurnMode::Disabled as i64);
+            self.ini.set_bool(SECTION, "enable_turn", false);
+            persist = true;
         }
         // The current application always requests encrypted native media.
         if !self.ini.get_bool(SECTION, "enable_srtp", false) {
@@ -1959,14 +1979,17 @@ mod tests {
         assert!(text.starts_with('\u{feff}'));
         assert!(text.contains("[Settings]"));
         assert!(text.contains("video_encode_format = 2"));
-        assert!(text.contains("turn_mode = 1"));
+        assert!(text.contains("turn_mode = 0"));
+        assert!(text.contains("ip_direct_only = true"));
         assert!(text.contains("enable_srtp = true"));
         assert!(text.contains("direct_start_bitrate_bps = 2500000"));
 
         let reloaded = reload(&config, &path);
         assert_eq!(reloaded.language(), Language::System);
         assert_eq!(reloaded.video_encode_format(), VideoEncodeFormat::H265);
-        assert_eq!(reloaded.turn_mode(), TurnMode::AutoUdpTcp);
+        assert_eq!(reloaded.turn_mode(), TurnMode::Disabled);
+        assert_eq!(reloaded.connection_mode(), ConnectionMode::DirectIp);
+        assert!(reloaded.is_ip_direct_only());
         assert!(reloaded.is_srtp_enabled());
         assert_eq!(reloaded.signal_server_host(), "");
         assert_eq!(reloaded.signal_server_port(), 0);
@@ -2044,7 +2067,7 @@ mod tests {
     fn connection_policy_keeps_lan_until_acknowledged() {
         let (mut config, path) = center("connection");
         load_repair(&mut config);
-        assert_eq!(config.connection_mode(), ConnectionMode::DeviceId);
+        assert_eq!(config.connection_mode(), ConnectionMode::DirectIp);
         assert!(config.is_ip_direct_enabled());
 
         assert!(config.set_network_access(false, true));
@@ -2188,7 +2211,7 @@ mod tests {
         assert_eq!(reloaded.language(), Language::Japanese);
         assert_eq!(reloaded.slint_backend(), SlintBackendPreference::Software);
         assert_eq!(reloaded.video_encode_format(), VideoEncodeFormat::Av1);
-        assert_eq!(reloaded.turn_mode(), TurnMode::AutoUdpTcp);
+        assert_eq!(reloaded.turn_mode(), TurnMode::Disabled);
         assert!(reloaded.is_autostart_enabled());
         assert!(reloaded.is_daemon_enabled());
         assert!(reloaded.is_privacy_screen_enabled());
@@ -2315,7 +2338,7 @@ mod tests {
         assert!(target.is_self_hosted());
         assert_eq!(target.signal_server_host(), "example.org");
         assert_eq!(target.signal_server_port(), 9443);
-        assert_eq!(target.turn_mode(), TurnMode::ForceTcp);
+        assert_eq!(target.turn_mode(), TurnMode::Disabled);
         assert_eq!(target.video_encode_format(), VideoEncodeFormat::H264);
         assert!(target.is_trusted_devices_only());
         assert!(target.is_lock_on_disconnect());

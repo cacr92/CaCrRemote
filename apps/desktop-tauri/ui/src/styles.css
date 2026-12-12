@@ -197,6 +197,8 @@ main {
   letter-spacing: 2px;
   font-weight: 650;
   color: var(--accent);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ghost,

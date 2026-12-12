@@ -73,9 +73,8 @@ public class PrivacyConsentTest {
                 assertFalse(action(dialog,"同意并继续").isEnabled());
                 action(dialog,"同意并继续").performClick();
                 assertTrue(dialog.isShowing());assertFalse(preferences.getBoolean("networkConsent",false));
-                assertNull(field(activity,"signaling"));
-                decline(activity);assertFalse(dialog.isShowing());assertNull(field(activity,"signaling"));
-                assertNotNull(findText(activity.getWindow().getDecorView(),L10n.tr("等待隐私授权")));
+                assertNull(field(activity,"session"));
+                decline(activity);assertFalse(dialog.isShowing());assertNull(field(activity,"session"));
             });
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));
         }finally{identities.edit().putString(scope,previous).commit();}
@@ -84,14 +83,14 @@ public class PrivacyConsentTest {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(PrivacyConsentTest::decline);
             scenario.moveToState(Lifecycle.State.STARTED).moveToState(Lifecycle.State.RESUMED);
-            scenario.onActivity(activity->{assertNull(field(activity,"privacyDialog"));assertNull(field(activity,"signaling"));});
+            scenario.onActivity(activity->{assertNull(field(activity,"privacyDialog"));assertNull(field(activity,"session"));});
             for(int visit=0;visit<3;visit++){
                 scenario.moveToState(Lifecycle.State.CREATED).moveToState(Lifecycle.State.RESUMED);
-                scenario.onActivity(activity->{notice(activity);assertNull(field(activity,"signaling"));decline(activity);});
+                scenario.onActivity(activity->{notice(activity);assertNull(field(activity,"session"));decline(activity);});
             }
         }
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-            scenario.onActivity(activity->{notice(activity);assertNull(field(activity,"signaling"));});
+            scenario.onActivity(activity->{notice(activity);assertNull(field(activity,"session"));});
         }
     }
     @Test public void backgroundDismissesOldDialogAndClearsTheCheckbox(){
@@ -101,12 +100,12 @@ public class PrivacyConsentTest {
             scenario.moveToState(Lifecycle.State.CREATED);
             assertFalse(original[0].isShowing());
             scenario.moveToState(Lifecycle.State.RESUMED);
-            scenario.onActivity(activity->{Dialog next=notice(activity);assertNotSame(original[0],next);assertFalse(action(next,"同意并继续").isEnabled());assertNull(field(activity,"signaling"));});
+            scenario.onActivity(activity->{Dialog next=notice(activity);assertNotSame(original[0],next);assertFalse(action(next,"同意并继续").isEnabled());assertNull(field(activity,"session"));});
         }
     }
     @Test public void agreementPersistsAndStopsAutomaticPrompts(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-            scenario.onActivity(activity->{Dialog dialog=notice(activity);agree(activity);assertTrue(preferences.getBoolean("networkConsent",false));assertFalse(dialog.isShowing());assertNotNull(field(activity,"signaling"));});
+            scenario.onActivity(activity->{Dialog dialog=notice(activity);agree(activity);assertTrue(preferences.getBoolean("networkConsent",false));assertFalse(dialog.isShowing());assertNull(field(activity,"session"));});
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));
             scenario.moveToState(Lifecycle.State.CREATED).moveToState(Lifecycle.State.RESUMED);
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));
@@ -116,7 +115,7 @@ public class PrivacyConsentTest {
             scenario.moveToState(Lifecycle.State.CREATED);
             preferences.edit().putBoolean("networkConsent",false).commit();
             scenario.moveToState(Lifecycle.State.RESUMED);
-            scenario.onActivity(activity->{notice(activity);assertNull(field(activity,"signaling"));});
+            scenario.onActivity(activity->{notice(activity);assertNull(field(activity,"session"));});
         }
     }
     @Test public void bundledPolicyUsesAppLanguageAndMissingPolicyCannotAuthorize(){
@@ -135,7 +134,7 @@ public class PrivacyConsentTest {
                 try{
                     missing.show();action(missing,"我已阅读并同意《隐私政策》").performClick();
                     assertFalse(action(missing,"同意并继续").isEnabled());action(missing,"同意并继续").performClick();
-                    assertEquals(0,accepted[0]);assertFalse(preferences.getBoolean("networkConsent",false));assertNull(field(activity,"signaling"));
+                    assertEquals(0,accepted[0]);assertFalse(preferences.getBoolean("networkConsent",false));assertNull(field(activity,"session"));
                     action(missing,"暂不同意").performClick();assertFalse(missing.isShowing());
                 }finally{missing.dismiss();}
             });

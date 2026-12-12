@@ -1,45 +1,55 @@
+import { useEffect } from "react";
 import { useApp } from "../state/AppContext";
 
 export function IdentityPanel() {
-  const { t, settings, deviceId, copyDeviceId } = useApp();
-  const idMode = !settings?.directIpMode;
+  const { t, settings, deviceId, lan, lanStatus, showToast } = useApp();
+  const visible = Boolean(settings);
+
+  useEffect(() => {
+    if (!visible) return;
+    void lanStatus();
+    const timer = setInterval(() => void lanStatus(), 1000);
+    return () => clearInterval(timer);
+  }, [visible, lanStatus]);
+
+  const identity = lan?.identity || deviceId;
+  const addresses = Array.isArray(lan?.addresses) ? lan.addresses : [];
+  const endpoints = addresses.map((entry) => entry.address + ":" + entry.port);
+  const endpoint = endpoints.join(", ") || "—";
+
+  const copyEndpoint = async () => {
+    try {
+      await navigator.clipboard.writeText(endpoints.join(", "));
+      showToast(t("IP 和端口已复制"));
+    } catch (error) {
+      showToast(String(error), true);
+    }
+  };
+
   return (
     <article className="panel identity">
       <div className="panel-heading">
         <h2 data-i18n="设备 ID">{t("设备 ID")}</h2>
         <span id="connection-mode" className="badge">
-          {settings ? t(idMode ? "ID 连接" : "IP 连接") : ""}
+          {settings ? t("IP 连接") : ""}
         </span>
       </div>
       <div className="device-id-row">
-        <code id="device-id">{deviceId}</code>
+        <code id="device-id">{identity || "—"}</code>
         <button
           id="copy-id"
           className="ghost"
           data-i18n="复制 IP 和端口"
-          disabled={deviceId === "—"}
-          onClick={() => void copyDeviceId()}
+          disabled={endpoints.length === 0}
+          onClick={() => void copyEndpoint()}
         >
           {t("复制 IP 和端口")}
         </button>
       </div>
-      <p className="muted" data-i18n="9 位设备 ID">
-        {t("9 位设备 ID")}
-      </p>
       <dl className="facts">
         <div>
-          <dt data-i18n="服务器地址">{t("服务器地址")}</dt>
-          <dd id="signal-host">{settings?.signalServerHost ?? "—"}</dd>
-        </div>
-        <div>
-          <dt data-i18n="信令服务端口">{t("信令服务端口")}</dt>
-          <dd id="signal-port">{settings ? String(settings.signalServerPort) : "—"}</dd>
-        </div>
-        <div>
           <dt data-i18n="本机 IP / 端口">{t("本机 IP / 端口")}</dt>
-          <dd id="local-endpoint">
-            {settings ? t(idMode ? "未连接服务器" : "IP 连接未就绪") : "—"}
-          </dd>
+          <dd id="local-endpoint">{endpoint}</dd>
         </div>
       </dl>
     </article>

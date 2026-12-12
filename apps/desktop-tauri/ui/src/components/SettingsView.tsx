@@ -3,12 +3,10 @@ import type { PermissionStatus, SettingsDto } from "../lib/types";
 import {
   formToSettings,
   isMacController,
-  isValidSignalPort,
   settingsToForm,
   swapModifierText,
 } from "../lib/settings";
 import type { SettingsForm } from "../lib/settings";
-import { SelfHostView } from "./SelfHostView";
 import { useApp } from "../state/AppContext";
 
 const EMPTY_SETTINGS: SettingsDto = {
@@ -151,84 +149,9 @@ export function SettingsView() {
             ...formToSettings(form, settings),
             languageSetting: languageSelection,
           };
-          if (!isValidSignalPort(next.signalServerPort)) {
-            showToast(t("请输入 1–65535 范围内的信令端口。"), true);
-            return;
-          }
           void saveSettings(next);
         }}
       >
-        <article className="panel">
-          <h2 data-i18n="连接模式">{t("连接模式")}</h2>
-          <label className="row">
-            <span data-i18n="ID 连接">{t("ID 连接")}</span>
-            <input
-              type="radio"
-              name="connection-mode"
-              value="id"
-              checked={form.connectionMode === "id"}
-              onChange={() => update("connectionMode", "id")}
-            />
-          </label>
-          <label className="row">
-            <span data-i18n="IP 连接">{t("IP 连接")}</span>
-            <input
-              type="radio"
-              name="connection-mode"
-              value="ip"
-              checked={form.connectionMode === "ip"}
-              onChange={() => update("connectionMode", "ip")}
-            />
-          </label>
-          <label className="row">
-            <span data-i18n="启用 IP 连接">{t("启用 IP 连接")}</span>
-            <input
-              type="checkbox"
-              id="enable-ip"
-              checked={form.enableIpDirect}
-              onChange={(event) => update("enableIpDirect", event.target.checked)}
-            />
-          </label>
-          <label className="row">
-            <span data-i18n="仅 IP 直连模式下不能通过 ID 连接。">
-              {t("仅 IP 直连模式下不能通过 ID 连接。")}
-            </span>
-            <input
-              type="checkbox"
-              id="ip-only"
-              checked={form.ipDirectOnly}
-              onChange={(event) => update("ipDirectOnly", event.target.checked)}
-            />
-          </label>
-          <label className="row">
-            <span data-i18n="强制中继连接">{t("强制中继连接")}</span>
-            <input
-              type="checkbox"
-              id="force-relay"
-              checked={form.forceRelay}
-              onChange={(event) => update("forceRelay", event.target.checked)}
-            />
-          </label>
-          <label className="field">
-            <span data-i18n="服务器地址">{t("服务器地址")}</span>
-            <input id="signal-host-input" type="text" readOnly value={form.signalServerHost} />
-          </label>
-          <label className="field">
-            <span data-i18n="信令服务端口">{t("信令服务端口")}</span>
-            <input
-              id="signal-port-input"
-              type="number"
-              min={1}
-              max={65535}
-              value={form.signalServerPort}
-              onChange={(event) => update("signalServerPort", event.target.value)}
-            />
-          </label>
-          <SelfHostView
-            checked={form.selfHosted}
-            onChange={(checked) => update("selfHosted", checked)}
-          />
-        </article>
 
         <article className="panel">
           <h2 data-i18n="画面设置">{t("画面设置")}</h2>

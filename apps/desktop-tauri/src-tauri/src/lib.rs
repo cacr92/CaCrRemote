@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use cacrremote_core::build_identity::build_identity;
 use cacrremote_core::config_center::{
     ConfigCenter, ConnectionMode, Language, LoadMode, PrivacyScreenMode, ProxyMode, ProxySettings,
-    VIDEO_ENCODE_FORMATS,
+    TurnMode, VIDEO_ENCODE_FORMATS,
 };
 use cacrremote_core::diagnostic_export::{self, DiagnosticLogDirectories, ExportError};
 use cacrremote_core::identity_cache::IdentityCache;
@@ -275,17 +275,15 @@ impl SettingsDto {
 
     fn apply(&self, config: &mut ConfigCenter) -> Result<(), String> {
         config.set_language(Language::from_setting(self.language_setting));
-        config.set_connection_mode(if self.direct_ip_mode {
-            ConnectionMode::DirectIp
-        } else {
-            ConnectionMode::DeviceId
-        });
-        config.set_network_access(self.enable_ip_direct, self.ip_direct_only);
+        // Direct-connect build: ignore any stored ID-mode, IP-disable or relay
+        // choice so a stale client cannot bring the server paths back.
+        config.set_connection_mode(ConnectionMode::DirectIp);
+        config.set_network_access(true, true);
         if let Some(format) = VIDEO_ENCODE_FORMATS.get(self.video_encode_format) {
             config.set_video_encode_format(*format);
         }
-        if config.is_force_relay() != self.force_relay {
-            config.set_force_relay(self.force_relay);
+        if config.turn_mode() != TurnMode::Disabled {
+            config.set_turn_mode(TurnMode::Disabled);
         }
         config.set_desktop_realtime_rate_control(self.desktop_realtime_rate_control);
         config.set_proxy_settings(ProxySettings {
@@ -645,17 +643,35 @@ struct LocalIdentityDto {
     registered: bool,
 }
 
-/// The device ID the signaling service knows, never the credential half.
+/// The local device ID used by direct connections, never the credential half.
 #[tauri::command]
 fn local_identity(state: tauri::State<'_, AppState>) -> Result<LocalIdentityDto, String> {
-    let self_hosted = state
-        .config
-        .lock()
-        .map_err(|_| "Settings unavailable")?
-        .is_self_hosted();
+    let (direct_only, self_hosted) = {
+        let config = state.config.lock().map_err(|_| "Settings unavailable")?;
+        (config.is_ip_direct_only(), config.is_self_hosted())
+    };
     let identity = state.identity.lock().map_err(|_| "Identity unavailable")?;
-    let active = identity.active_identity(self_hosted);
-    let device_id = active.split('@').next().unwrap_or_default().to_string();
+    // Direct connections use the LAN identity created on this machine; no
+    // signaling service assigns one.
+    let device_id = if direct_only {
+        let running = state.host.lan_status().identity;
+        if running.is_empty() {
+            // The identity exists even before the listener starts, so the ID
+            // is visible on first launch.
+            cacrremote_core::lan_identity_store::LanIdentity::open(&state.paths.lan_dir)
+                .map(|identity| identity.id().to_string())
+                .unwrap_or_default()
+        } else {
+            running
+        }
+    } else {
+        identity
+            .active_identity(self_hosted)
+            .split('@')
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
     Ok(LocalIdentityDto {
         registered: !device_id.is_empty(),
         device_id,
