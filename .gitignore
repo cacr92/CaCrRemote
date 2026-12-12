@@ -32,3 +32,6 @@ rust/.rust-anything/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# CodeGraph local index (per-machine database, daemon files, sockets)
+.codegraph/

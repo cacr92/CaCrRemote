@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"Uzak bilgisayarın sanal mikrofonu kullanılamıyor. O bilgisayardaki ses aygıtlarını kontrol edip tekrar deneyin."</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"Bu mikrofon kullanılamıyor. Bu bilgisayardaki varsayılan girişi ve mikrofon iznini kontrol edin."</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"Mikrofon bağlanamadı. Yeniden denemek için tıklayın."</string>
+    <string name="text_f772d5111327076c" formatted="false">"Bağlantı linki geçersiz. Kontrol edip yeniden deneyin."</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"Bir IP / ana bilgisayar adı girin veya bağlantı linki yapıştırın"</string>
 </resources>

@@ -4,7 +4,7 @@ import { i18n, languageIndexFromSetting } from "../lib/i18n";
 import { createTauriApi } from "../lib/tauri";
 import type { TauriApi, TauriChannel } from "../lib/tauri";
 import { fileStateLabel, remoteDropPoint, toArrayBuffer } from "../lib/format";
-import { isValidLanPassword, normalizeLanPassword, parseLanPort } from "../lib/lan";
+import { isValidLanPassword, normalizeLanPassword, parseConnectionLink, parseLanPort } from "../lib/lan";
 import { diagnosticsErrorMessage, describeUpdate, updateStateView } from "../lib/update";
 import type {
   AnnouncementItem,
@@ -116,6 +116,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   const [lanPort, setLanPort] = useState("");
   const [lanPassword, setLanPassword] = useState("");
   const [lanRemember, setLanRemember] = useState(false);
+  const [lanLink, setLanLink] = useState("");
   const [lan, setLan] = useState<LanStatus | null>(null);
   const [lanError, setLanError] = useState<string | null>(null);
 
@@ -578,19 +579,26 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
   }, [api, showToast]);
 
   const connectLan = useCallback(async () => {
-    const address = lanAddress.trim();
+    // A link (cacr://host:port?p=...) bundles all three fields; it wins when set.
+    const link = lanLink.trim();
+    const target = link ? parseConnectionLink(link) : null;
+    if (link && !target) {
+      showToast(i18n.t("连接链接无效，请检查后重试。"), true);
+      return;
+    }
+    const address = target ? target.address : lanAddress.trim();
     if (!address) {
       showToast(i18n.t("填写主机名或 IPv4 地址，不含协议和路径"), true);
       return;
     }
-    const port = parseLanPort(lanPort);
+    const port = target ? target.port : parseLanPort(lanPort);
     if (port === null) {
       showToast(i18n.t("请输入 1–65535 之间的整数端口。"), true);
       return;
     }
-    const password = normalizeLanPassword(lanPassword);
+    const password = target ? target.password : normalizeLanPassword(lanPassword);
     // An empty field reuses the password the backend saved for this endpoint.
-    if (password && !isValidLanPassword(password)) {
+    if (!target && password && !isValidLanPassword(password)) {
       showToast(i18n.t("密码必须为 6 位英文字母或数字。"), true);
       return;
     }
@@ -622,6 +630,7 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     lanAddress,
     lanPassword,
     lanPort,
+    lanLink,
     lanRemember,
     showToast,
     subscribeAudio,
@@ -1598,6 +1607,8 @@ export function AppProvider({ api: apiProp, children }: { api?: TauriApi; childr
     setLanPassword,
     lanRemember,
     setLanRemember,
+    lanLink,
+    setLanLink,
     selectLanRecent,
     connectLan,
     lan,

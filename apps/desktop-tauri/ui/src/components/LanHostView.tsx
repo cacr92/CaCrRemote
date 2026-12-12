@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  buildConnectionLink,
   DEFAULT_LAN_PORT,
   isValidLanPassword,
   normalizeLanPassword,
@@ -178,16 +179,33 @@ export function LanHostView() {
         ) : (
           addresses.map((entry) => {
             const label = entry.address + ":" + entry.port;
+            const link = password
+              ? buildConnectionLink(entry.address, entry.port, password)
+              : "";
             return (
-              <div key={label} className="lan-address-row">
-                <code>{label}</code>
-                <button
-                  className="ghost"
-                  type="button"
-                  onClick={() => void copy(label, t("IP 和端口已复制"))}
-                >
-                  {t("复制 IP 和端口")}
-                </button>
+              <div key={label} className="lan-address-entry">
+                <div className="lan-address-row">
+                  <code>{label}</code>
+                  <button
+                    className="ghost"
+                    type="button"
+                    onClick={() => void copy(label, t("IP 和端口已复制"))}
+                  >
+                    {t("复制 IP 和端口")}
+                  </button>
+                </div>
+                {link ? (
+                  <div className="lan-address-row">
+                    <code>{link}</code>
+                    <button
+                      className="ghost"
+                      type="button"
+                      onClick={() => void copy(link, t("已复制到剪贴板"))}
+                    >
+                      {t("复制连接链接")}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })

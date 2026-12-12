@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"Das virtuelle Mikrofon auf dem entfernten Computer ist nicht verfügbar. Dort die Audiogeräte prüfen und erneut versuchen."</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"Mikrofon nicht verfügbar. Standardeingang und Mikrofonberechtigung auf diesem Computer prüfen."</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"Mikrofonverbindung fehlgeschlagen. Zum Wiederholen klicken."</string>
+    <string name="text_f772d5111327076c" formatted="false">"Der Verbindungslink ist ungültig. Prüfen Sie ihn und versuchen Sie es erneut."</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"IP / Hostnamen eingeben oder Verbindungslink einfügen"</string>
 </resources>

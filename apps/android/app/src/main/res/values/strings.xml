@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"The virtual microphone is unavailable on the remote computer. Check its audio devices and try again."</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"Cannot use this microphone. Check the default input and microphone permission on this computer."</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"Couldn’t connect the microphone. Click to retry."</string>
+    <string name="text_f772d5111327076c" formatted="false">"The connection link is invalid. Check it and try again."</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"Enter an IP / hostname, or paste a connection link"</string>
 </resources>

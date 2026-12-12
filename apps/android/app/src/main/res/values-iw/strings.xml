@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"המיקרופון הווירטואלי במחשב המרוחק אינו זמין. בדקו את התקני השמע במחשב המרוחק ונסו שוב."</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"המיקרופון אינו זמין. יש לבדוק את התקן הקלט המוגדר כברירת מחדל ואת הרשאת המיקרופון במחשב הזה."</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"חיבור המיקרופון נכשל. לחצו כדי לנסות שוב."</string>
+    <string name="text_f772d5111327076c" formatted="false">"קישור ההתחברות אינו חוקי. בדקו אותו ונסו שוב."</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"הזינו IP / שם מארח או הדביקו קישור התחברות"</string>
 </resources>

@@ -97,6 +97,8 @@ export interface AppContextValue {
   setLanPassword(value: string): void;
   lanRemember: boolean;
   setLanRemember(value: boolean): void;
+  lanLink: string;
+  setLanLink(value: string): void;
   selectLanRecent(address: string, port: number): void;
   connectLan(): Promise<void>;
   lan: LanStatus | null;

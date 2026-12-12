@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"El micrófono virtual del equipo remoto no está disponible. Revisa sus dispositivos de audio y vuelve a intentarlo."</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"No se puede usar este micrófono. Revisa la entrada predeterminada y el permiso del micrófono en este equipo."</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"No se pudo conectar el micrófono. Haz clic para reintentar."</string>
+    <string name="text_f772d5111327076c" formatted="false">"El enlace de conexión no es válido. Compruébalo e inténtalo de nuevo."</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"Introduce una IP / nombre de host o pega un enlace de conexión"</string>
 </resources>

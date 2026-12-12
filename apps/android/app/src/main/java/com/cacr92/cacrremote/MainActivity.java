@@ -276,7 +276,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         LinearLayout connection=column();connection.setPadding(dp(18),dp(18),dp(18),dp(18));content.addView(ui.shadowCard(connection,20));
         connection.addView(text(L10n.tr("远程桌面"),20,true));ui.gap(connection,16);
         LinearLayout entry=row();connection.addView(entry,ui.size(-1,54));
-        remote=field(L10n.tr("输入 IP 或域名，可指定端口"), InputType.TYPE_CLASS_TEXT
+        remote=field(L10n.tr("输入 IP / 域名，或粘贴连接链接"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         remote.setImeOptions(remote.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
         remote.setTextSize(20);remote.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
@@ -496,10 +496,40 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
+        String[] link = parseConnectionLink(id);
+        if (link != null) {
+            // A connection link carries the endpoint and password, so skip the password sheet.
+            final String endpoint = NativeSession.directEndpoint(link[0]);
+            if (endpoint.isEmpty()) { remote.setError(L10n.tr("连接链接无效，请检查后重试。")); remote.requestFocus(); return; }
+            final String secret = link[1];
+            expectedHostKey = history.fingerprint(serverKey(), endpoint);
+            rememberPassword = false;
+            if(!preferences.getBoolean("networkConsent",false)){consent(()->begin(endpoint,secret));return;}begin(endpoint,secret);
+            return;
+        }
+        if (id != null && id.trim().startsWith("cacr://")) {
+            remote.setError(L10n.tr("连接链接无效，请检查后重试。")); remote.requestFocus(); return;
+        }
         final String target = NativeSession.directEndpoint(id);
         if (target.isEmpty()) { remote.setError(L10n.tr("请输入有效的 IP 或域名")); remote.requestFocus(); return; }
         if (!target.equals(id())) remote.setText(target);
         if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target));return;}connectOrPrompt(target);
+    }
+    /** Parses `cacr://host:port?p=password`; returns {endpoint, password} or null. */
+    private static String[] parseConnectionLink(String text){
+        if (text == null) return null;
+        String value = text.trim();
+        if (!value.startsWith("cacr://")) return null;
+        java.util.regex.Matcher match = java.util.regex.Pattern
+                .compile("^cacr://(.+):(\\d+)\\?p=([a-zA-Z0-9]{6})$").matcher(value);
+        if (!match.matches()) return null;
+        String host = match.group(1);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        if (host.isEmpty() || host.contains(" ")) return null;
+        int port;
+        try { port = Integer.parseInt(match.group(2)); } catch (NumberFormatException error) { return null; }
+        if (port < 1 || port > 65535) return null;
+        return new String[]{(host.contains(":") ? "[" + host + "]" : host) + ":" + port, match.group(3)};
     }
     private void connectOrPrompt(String id){
         expectedHostKey=history.fingerprint(serverKey(),id);

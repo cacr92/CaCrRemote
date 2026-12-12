@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
   formatBitrate,
@@ -10,6 +10,7 @@ import {
 } from "../lib/format";
 import { keyboardMode, scanCodeFor, sendsText, typedText } from "../lib/keyboard";
 import type { KeyboardMode } from "../lib/keyboard";
+import { parseConnectionLink } from "../lib/lan";
 import { useApp } from "../state/AppContext";
 
 export function SessionView() {
@@ -32,6 +33,8 @@ export function SessionView() {
     setLanPassword,
     lanRemember,
     setLanRemember,
+    lanLink,
+    setLanLink,
     connectLan,
     wheelSensitivity,
     fileProgress,
@@ -62,6 +65,17 @@ export function SessionView() {
   const keyboardModeRef = useRef<KeyboardMode>("physical");
   // Keys whose key-down travelled as text, so their key-up must stay silent.
   const textKeysRef = useRef(new Set<number>());
+
+  const linkTarget = useMemo(() => parseConnectionLink(lanLink), [lanLink]);
+  const linkActive = linkTarget !== null;
+
+  // A pasted connection link fills the three fields and locks them as a preview.
+  useEffect(() => {
+    if (!linkTarget) return;
+    setLanAddress(linkTarget.address);
+    setLanPort(String(linkTarget.port));
+    setLanPassword(linkTarget.password);
+  }, [linkTarget, setLanAddress, setLanPort, setLanPassword]);
 
   const connected = session?.signal === "connected";
   const displays = Array.isArray(session?.displays) ? session.displays : [];
@@ -317,6 +331,21 @@ export function SessionView() {
           }}
         >
           <label className="field">
+            <span data-i18n="连接链接">{t("连接链接")}</span>
+            <input
+              id="lan-link"
+              type="text"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t("粘贴被控端生成的连接链接")}
+              data-i18n-placeholder="粘贴被控端生成的连接链接"
+              value={lanLink}
+              disabled={connectBusy}
+              onChange={(event) => setLanLink(event.target.value)}
+            />
+          </label>
+          <label className="field">
             <span data-i18n="地址">{t("地址")}</span>
             <input
               id="lan-address"
@@ -327,7 +356,7 @@ export function SessionView() {
               placeholder={t("填写主机名或 IPv4 地址，不含协议和路径")}
               data-i18n-placeholder="填写主机名或 IPv4 地址，不含协议和路径"
               value={lanAddress}
-              disabled={connectBusy}
+              disabled={connectBusy || linkActive}
               onChange={(event) => setLanAddress(event.target.value)}
             />
           </label>
@@ -343,7 +372,7 @@ export function SessionView() {
                 placeholder={t("填写端口")}
                 data-i18n-placeholder="填写端口"
                 value={lanPort}
-                disabled={connectBusy}
+                disabled={connectBusy || linkActive}
                 onChange={(event) => setLanPort(event.target.value)}
               />
             </label>
@@ -358,7 +387,7 @@ export function SessionView() {
                 placeholder={t("密码必须为 6 位英文字母或数字。")}
                 data-i18n-placeholder="密码必须为 6 位英文字母或数字。"
                 value={lanPassword}
-                disabled={connectBusy}
+                disabled={connectBusy || linkActive}
                 onChange={(event) => setLanPassword(event.target.value)}
               />
             </label>

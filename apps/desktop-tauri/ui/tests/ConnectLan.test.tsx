@@ -155,4 +155,44 @@ describe("LAN connect", () => {
     expect(within(row).getByText("123456789")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "连接" })).toBeNull();
   });
+
+  it("connects from a pasted connection link and locks the parsed fields", async () => {
+    const mock = createMockApi({
+      settings: { ...sampleSettings, enableIpDirect: true },
+      connect_lan: connectedSession(),
+    });
+    render(<App api={mock.api} />);
+    const user = userEvent.setup();
+
+    const link = document.querySelector<HTMLInputElement>("#lan-link");
+    if (!link) throw new Error("connection link field missing");
+    await user.type(link, "cacr://10.0.0.9:6001?p=Zx9Y8w");
+
+    await waitFor(() => {
+      expect(document.querySelector<HTMLInputElement>("#lan-address")?.value).toBe(
+        "10.0.0.9",
+      );
+    });
+    expect(document.querySelector<HTMLInputElement>("#lan-connect-port")?.value).toBe(
+      "6001",
+    );
+    expect(
+      document.querySelector<HTMLInputElement>("#lan-connect-password")?.value,
+    ).toBe("Zx9Y8w");
+    expect(document.querySelector<HTMLInputElement>("#lan-address")?.disabled).toBe(
+      true,
+    );
+
+    await user.click(document.querySelector<HTMLButtonElement>("#lan-connect")!);
+    await waitFor(() => {
+      expect(mock.calls.some((call) => call.command === "connect_lan")).toBe(true);
+    });
+    const call = mock.calls.find((entry) => entry.command === "connect_lan");
+    expect(call?.args).toEqual({
+      address: "10.0.0.9",
+      port: 6001,
+      password: "Zx9Y8w",
+      remember: false,
+    });
+  });
 });

@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"被控电脑的虚拟麦克风不可用。请检查该电脑的音频设备后重试。"</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"无法使用本机麦克风。请检查默认输入设备和麦克风权限。"</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"麦克风连接失败，点击重试"</string>
+    <string name="text_f772d5111327076c" formatted="false">"连接链接无效，请检查后重试。"</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"输入 IP / 域名，或粘贴连接链接"</string>
 </resources>

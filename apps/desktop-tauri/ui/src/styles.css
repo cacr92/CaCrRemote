@@ -372,6 +372,12 @@ input[type="radio"] {
   margin: 12px 0;
 }
 
+.lan-address-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .lan-address-row {
   display: flex;
   align-items: center;

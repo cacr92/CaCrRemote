@@ -3416,6 +3416,76 @@
       "tr": "IP adresinizi ve parolanızı paylaşın",
       "he": "שתפו את ה-IP והסיסמה עם מי שמתחבר"
     },
+    "连接链接": {
+      "zh-Hans": "连接链接",
+      "en": "Connection link",
+      "ru": "Ссылка подключения",
+      "zh-Hant": "連線連結",
+      "ja": "接続リンク",
+      "ko": "연결 링크",
+      "de": "Verbindungslink",
+      "fr": "Lien de connexion",
+      "es": "Enlace de conexión",
+      "pt-BR": "Link de conexão",
+      "tr": "Bağlantı linki",
+      "he": "קישור התחברות"
+    },
+    "粘贴被控端生成的连接链接": {
+      "zh-Hans": "粘贴被控端生成的连接链接",
+      "en": "Paste the connection link from the host",
+      "ru": "Вставьте ссылку подключения с управляемого компьютера",
+      "zh-Hant": "貼上被控端產生的連線連結",
+      "ja": "被制御側が生成した接続リンクを貼り付け",
+      "ko": "호스트에서 생성한 연결 링크를 붙여넣으세요",
+      "de": "Fügen Sie den Verbindungslink des Hosts ein",
+      "fr": "Collez le lien de connexion généré par l’hôte",
+      "es": "Pega el enlace de conexión generado por el host",
+      "pt-BR": "Cole o link de conexão gerado pelo host",
+      "tr": "Ana bilgisayarın oluşturduğu bağlantı linkini yapıştırın",
+      "he": "הדביקו את קישור ההתחברות שנוצר במחשב הנשלט"
+    },
+    "复制连接链接": {
+      "zh-Hans": "复制连接链接",
+      "en": "Copy connection link",
+      "ru": "Копировать ссылку подключения",
+      "zh-Hant": "複製連線連結",
+      "ja": "接続リンクをコピー",
+      "ko": "연결 링크 복사",
+      "de": "Verbindungslink kopieren",
+      "fr": "Copier le lien de connexion",
+      "es": "Copiar enlace de conexión",
+      "pt-BR": "Copiar link de conexão",
+      "tr": "Bağlantı linkini kopyala",
+      "he": "העתק קישור התחברות"
+    },
+    "连接链接无效，请检查后重试。": {
+      "zh-Hans": "连接链接无效，请检查后重试。",
+      "en": "The connection link is invalid. Check it and try again.",
+      "ru": "Ссылка подключения недействительна. Проверьте её и повторите попытку.",
+      "zh-Hant": "連線連結無效，請檢查後重試。",
+      "ja": "接続リンクが無効です。確認して再試行してください。",
+      "ko": "연결 링크가 유효하지 않습니다. 확인 후 다시 시도하세요.",
+      "de": "Der Verbindungslink ist ungültig. Prüfen Sie ihn und versuchen Sie es erneut.",
+      "fr": "Le lien de connexion est invalide. Vérifiez-le et réessayez.",
+      "es": "El enlace de conexión no es válido. Compruébalo e inténtalo de nuevo.",
+      "pt-BR": "O link de conexão é inválido. Verifique-o e tente novamente.",
+      "tr": "Bağlantı linki geçersiz. Kontrol edip yeniden deneyin.",
+      "he": "קישור ההתחברות אינו חוקי. בדקו אותו ונסו שוב."
+    },
+    "输入 IP / 域名，或粘贴连接链接": {
+      "zh-Hans": "输入 IP / 域名，或粘贴连接链接",
+      "en": "Enter an IP / hostname, or paste a connection link",
+      "ru": "Введите IP / имя хоста или вставьте ссылку подключения",
+      "zh-Hant": "輸入 IP / 網域名稱，或貼上連線連結",
+      "ja": "IP / ホスト名を入力するか、接続リンクを貼り付け",
+      "ko": "IP / 호스트 이름을 입력하거나 연결 링크를 붙여넣으세요",
+      "de": "IP / Hostnamen eingeben oder Verbindungslink einfügen",
+      "fr": "Saisissez une IP / un nom d’hôte ou collez un lien de connexion",
+      "es": "Introduce una IP / nombre de host o pega un enlace de conexión",
+      "pt-BR": "Insira um IP / nome de host ou cole um link de conexão",
+      "tr": "Bir IP / ana bilgisayar adı girin veya bağlantı linki yapıştırın",
+      "he": "הזינו IP / שם מארח או הדביקו קישור התחברות"
+    },
     "将停止远程连接、关闭画面预览保存并清除已有预览。连接记录和密码会保留，重新连接前需再次授权。": {
       "zh-Hans": "将停止远程连接、关闭画面预览保存并清除已有预览。连接记录和密码会保留，重新连接前需再次授权。",
       "en": "Will stop the remote connection, close the screen preview save and clear the existing preview. The connection record and password will be retained, and authorization is required again before reconnecting.",
@@ -18466,7 +18536,9 @@
       "另一会话正在共享麦克风，请稍后重试",
       "被控电脑的虚拟麦克风不可用。请检查该电脑的音频设备后重试。",
       "无法使用本机麦克风。请检查默认输入设备和麦克风权限。",
-      "麦克风连接失败，点击重试"
+      "麦克风连接失败，点击重试",
+      "连接链接无效，请检查后重试。",
+      "输入 IP / 域名，或粘贴连接链接"
     ],
     "ios": [
       "切换应用时进入画中画",

@@ -39,3 +39,43 @@ export function parseLanRecentId(remoteId: string): LanRecentTarget | null {
 export function isIncomingRecord(kind: string): boolean {
   return kind === "incoming_cloud" || kind === "incoming_lan";
 }
+
+/** Bundles the three LAN connection fields into a single paste-able token. */
+export interface ConnectionLink {
+  address: string;
+  port: number;
+  password: string;
+}
+
+/**
+ * Builds `cacr://<host>:<port>?p=<password>`. IPv6 hosts are bracketed so the
+ * link stays a valid URI; the password is always the 6-char LAN password.
+ */
+export function buildConnectionLink(
+  address: string,
+  port: number,
+  password: string,
+): string {
+  const host =
+    address.includes(":") && !address.startsWith("[")
+      ? `[${address}]`
+      : address;
+  return `cacr://${host}:${port}?p=${password}`;
+}
+
+/** Parses a `cacr://` connection link; null when the text is not a valid link. */
+export function parseConnectionLink(text: string): ConnectionLink | null {
+  const trimmed = text.trim();
+  const match = /^cacr:\/\/(.+):(\d+)\?p=([A-Za-z0-9]{6})$/.exec(trimmed);
+  if (!match) return null;
+  const rawHost = match[1];
+  // IPv6 hosts are bracketed in the link; strip them back for the address field.
+  const address =
+    rawHost.startsWith("[") && rawHost.endsWith("]")
+      ? rawHost.slice(1, -1)
+      : rawHost;
+  if (!address || address.includes(" ")) return null;
+  const port = parseLanPort(match[2]);
+  if (port === null) return null;
+  return { address, port, password: match[3] };
+}

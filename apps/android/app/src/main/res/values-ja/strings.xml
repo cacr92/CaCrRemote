@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"リモートのコンピュータで仮想マイクを使用できません。そちらのオーディオデバイスを確認して再試行してください。"</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"このマイクを使用できません。このコンピュータの既定の入力デバイスとマイクの権限を確認してください。"</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"マイクを接続できません。クリックして再試行してください。"</string>
+    <string name="text_f772d5111327076c" formatted="false">"接続リンクが無効です。確認して再試行してください。"</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"IP / ホスト名を入力するか、接続リンクを貼り付け"</string>
 </resources>

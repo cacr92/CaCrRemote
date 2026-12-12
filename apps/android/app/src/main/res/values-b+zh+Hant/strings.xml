@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"被控電腦的虛擬麥克風無法使用。請檢查該電腦的音訊裝置後再試。"</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"無法使用本機麥克風。請檢查預設輸入裝置和麥克風權限。"</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"麥克風連線失敗，點一下重試"</string>
+    <string name="text_f772d5111327076c" formatted="false">"連線連結無效，請檢查後重試。"</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"輸入 IP / 網域名稱，或貼上連線連結"</string>
 </resources>

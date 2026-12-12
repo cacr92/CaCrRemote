@@ -470,6 +470,8 @@ final class LocalizationKeys {
         IDS.put("被控电脑的虚拟麦克风不可用。请检查该电脑的音频设备后重试。", R.string.text_30e6acee013bae58);
         IDS.put("无法使用本机麦克风。请检查默认输入设备和麦克风权限。", R.string.text_a4348376c4aaa42e);
         IDS.put("麦克风连接失败，点击重试", R.string.text_151d2bfd6318f62f);
+        IDS.put("连接链接无效，请检查后重试。", R.string.text_f772d5111327076c);
+        IDS.put("输入 IP / 域名，或粘贴连接链接", R.string.text_c9840e015c62e0ca);
     }
     private LocalizationKeys() {}
 }

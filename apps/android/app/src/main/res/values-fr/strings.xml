@@ -464,4 +464,6 @@
     <string name="text_30e6acee013bae58" formatted="false">"Le micro virtuel est indisponible sur l’ordinateur distant. Vérifiez ses périphériques audio et réessayez."</string>
     <string name="text_a4348376c4aaa42e" formatted="false">"Micro indisponible. Vérifiez l’entrée par défaut et l’autorisation du micro sur cet ordinateur."</string>
     <string name="text_151d2bfd6318f62f" formatted="false">"Connexion du micro impossible. Cliquez pour réessayer."</string>
+    <string name="text_f772d5111327076c" formatted="false">"Le lien de connexion est invalide. Vérifiez-le et réessayez."</string>
+    <string name="text_c9840e015c62e0ca" formatted="false">"Saisissez une IP / un nom d’hôte ou collez un lien de connexion"</string>
 </resources>
